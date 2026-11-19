@@ -74,7 +74,7 @@ def classify_error(error):
     if 'repeatedprotocolfailure' in value or '同类协议错误重复' in value:
         return 'protocol_repeat', '同类协议错误重复，已停止自动修复；没有新增修复扣数或产品调用。'
     if 'software_repair' in value and 'allowance exhausted' in value:
-        return 'software_repair', '自动纠错额度已用尽；受影响的生成动作停止。'
+        return 'software_repair', '当前阶段的自动纠错次数已用尽。'
     if any(word in value for word in ('wall-clock', 'deadline', 'hard time', 'budget expired')):
         return 'time', '硬总截止已到；停止新增执行。'
     if 'read_idle_timeout' in value:
@@ -509,7 +509,9 @@ class Console:
                     self.output('基线源码SHA256：' + row['source_sha256'])
                 capability = row.get('input_capability') or {}
                 from .case_asym2_family import FAMILY as ASYM2_FAMILY
-                if self.catalog.get('support',{}).get('family')==ASYM2_FAMILY:
+                if self.catalog.get('support',{}).get('family')=='b560_stair_car_v1':
+                    self.output('B560 六轮小车：共享阶高、踏步深度，支持车身原质心增载。上楼与正向下楼独立运行。')
+                elif self.catalog.get('support',{}).get('family')==ASYM2_FAMILY:
                     self.output('输入支持范围：固定Asym2非均匀20级模型；仅独立改变原重心点载总质量或主体楼梯高/深，尾阶、车辆、接触和控制冻结；实际任务结果须由新运行的可信检查判定，真实车辆能力未验证。')
                 elif capability.get('message'):
                     self.output('输入支持范围：' + capability['message'])
@@ -534,7 +536,7 @@ class Console:
         if plan.get('support') == 'NEEDS_INPUT' and self.ctx.get('access_mode') != 'RESULT_REVIEW_ONLY':
             return '补充缺项（同账）'
         if (self.ctx.get('last_failure') or {}).get('stopped_action'):
-            return '生成停止（查看 /status）'
+            return '方案生成停止（查看 /status）' if self.ctx['last_failure'].get('stage')=='plan' else '生成停止（查看 /status）'
         if plan.get('intent') == 'CHANGE' and plan.get('support') == 'SUPPORTED' and not plan.get('missing') and not plan.get('unsupported') and self.ctx.get('access_mode') != 'RESULT_REVIEW_ONLY':
             return '方案已确认，待执行' if self.ctx.get('confirmation_path') else '方案待确认执行'
         if plan:
@@ -607,6 +609,8 @@ class Console:
             if failure.get('stopped_action'):
                 self.output(failure['stopped_action'])
             self.output('最后校验原因：' + str(failure.get('error', '未知')))
+            if failure.get('stage')=='plan' and failure.get('error')=='ValueError: complete product design required':
+                self.output('产品回复缺少完整方案说明、假设或参数清单；尚未编译和仿真。')
             if failure.get('revalidation_error'):
                 self.output(failure['revalidation_error'])
             self.output('失败证据：' + str(failure.get('evidence_path', '未知')))
@@ -731,6 +735,8 @@ class Console:
                 summary = f"总质量{value('m')}kg；主轮直径{value('R_main', 2000)}mm；主体H×D={value('stepH', 1000)}×{value('stepD', 1000)}mm；{value('n_steps')}级"
                 if support.get('family') == 'sixwheel_full_mission_asym2_v1':
                     summary += '；非均匀：前18级＋尾阶'
+                if support.get('family') == 'b560_stair_car_v1':
+                    summary += '；B560 六轮小车，上楼 Up 和正向下楼 Down'
                 self.output('     ' + summary)
             else:
                 reasons = support.get('reasons') or ['当前未验证支持此模型。']
@@ -867,7 +873,15 @@ class Console:
         self.show_context()
         self.output('已只读打开；未调用模型或恢复执行。')
 
-    def budget_guard(self, *, execute=False):
+    def b560_exact_order(self):
+        if not self.ctx or (self.catalog or {}).get('support',{}).get('family')!='b560_stair_car_v1':
+            return False
+        from .case_b560_plan import PARAMETERS
+        from .b560_chinese_orders import exact_order
+        before=self.ctx.get('baseline_parameters') or {}
+        return all(k in before for k in PARAMETERS) and exact_order(self.ctx['raw_request'],before,'preview') is not None
+
+    def budget_guard(self, *, execute=False, local_plan=False):
         self.refresh()
         if not self.ctx or not self.ctx.get('budget'):
             self.output('尚无明确批准的有限预算，请用 /budget。')
@@ -882,7 +896,7 @@ class Console:
         if execute and self.ctx.get('execution_state') in ('RUNNING', 'UNCERTAIN'):
             self.output('任务仍在运行或结果UNKNOWN；请只读核实，不能重复执行。')
             return False
-        if not execute and budget.get('http_blocked'):
+        if not execute and not local_plan and budget.get('http_blocked'):
             self.output(budget['http_blocked'] + '；停止新增产品HTTP，已有结果和其他动作分别检查。')
             return False
         if execute and (self.ctx.get('last_failure') or {}).get('stopped_action'):
@@ -902,12 +916,13 @@ class Console:
         if brief:
             self.output('当前没有已保存方案；请先用 /plan 提出并完整审阅方案。摘要不会调用模型。')
             return
-        if not self.budget_guard():
+        local=self.b560_exact_order()
+        if not self.budget_guard(local_plan=local):
             return
         if self.ctx.get('terminal_saved'):
             self.output('已有终态结果，使用 /result 或只读追问；不自动恢复执行。')
             return
-        self.output('阶段：产品理解需求并提出方案，尚不生成源码或执行。')
+        self.output('阶段：根据明确参数指令列出本次B560方案。' if local else '阶段：产品理解需求并提出方案，尚不生成源码或执行。')
         result = self.runner.call('plan-request', request_id=self.ctx['request_id'])
         self.refresh()
         self.show_plan(result.get('plan') or self.ctx.get('plan'))
@@ -963,6 +978,8 @@ class Console:
 
         changed = [key for key in proposed if key not in parameters or proposed[key] != parameters[key]]
         has_target = executable and bool(proposed)
+        if has_target and (self.catalog or {}).get('support',{}).get('family')=='b560_stair_car_v1' and 'm' in parameters:
+            emit(f"B560载荷：当前总质量 {parameters['m']:g} kg，加 {proposed['m']-parameters['m']:g} kg，目标总质量 {proposed['m']:g} kg。")
         section('一、本次变更参数' if has_target else '一、方案列明的目标参数（尚无可执行目标）')
         if not changed:
             emit('无已列明的参数变更。', indent='  ')
@@ -1110,8 +1127,12 @@ class Console:
             return
         self.output('有限预算设置：以下只是建议，最后必须单独输入“确认预算”才创建本请求授权。')
         hours, http, money, compile_cap, simulation, candidates, repairs, revisions, extensions = 2, 6, 35, 2, 2, 1, 1, 0, 0
+        local=self.b560_exact_order()
+        if local:
+            http,money=0,0
+            self.output('本条明确参数指令可在本机完成。建议上楼、下楼各编译及仿真一次，产品HTTP和费用上限为零。')
         while True:
-            if hours <= 0 or http <= 0 or money <= 0:
+            if hours <= 0 or (not local and (http<=0 or money<=0)) or ((http==0)!=(money==0)):
                 self.output('硬墙钟、HTTP与金额必须大于0；未创建批准。')
                 return
             caps = dict(http_requests=http, product_cny=money, total_tokens=http * 1000000, total_output_tokens=http * 393216, compile=compile_cap, simulation=simulation, candidates=candidates, software_repair_rounds=repairs, parameter_revision_rounds=revisions, observation_extensions=extensions)

@@ -21,7 +21,7 @@ def read(path):
 def parameters(snapshot):
     from .case_scope import modelica_parameters
     values = modelica_parameters(snapshot['frozen_spec']['artifact']['modelica_source'])[0]
-    return {key: values.get(key) for key in ('m', 'I_pitch', 'T_main_max', 'T_nose_max', 'stepH', 'stepD')}
+    return {key: values[key] for key in ('m', 'I_pitch', 'T_main_max', 'T_nose_max', 'stepH', 'stepD') if key in values}
 
 
 def _legacy_discover():

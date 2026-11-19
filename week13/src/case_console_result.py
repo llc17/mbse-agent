@@ -97,7 +97,10 @@ def prepare_result(result,*,request_id=None,stage_context=None):
     lines=['【任务结论】'+description]
     if execution:
         from .case_contact_review import ASYM2_RULE_VERSION
-        if execution.get('current_contact_review',{}).get('rule_version')==ASYM2_RULE_VERSION:
+        from .case_b560_plan import RULE_VERSION as b560_rule
+        if execution.get('current_contact_review',{}).get('rule_version')==b560_rule:
+            lines.append('B560 的上楼和正向下楼分别从各自的初始状态运行。')
+        elif execution.get('current_contact_review',{}).get('rule_version')==ASYM2_RULE_VERSION:
             lines.append('能力限制：Asym2固定简化模型内的有效性、逐级受力和路线检查；真实车辆能力尚未验证。')
         else:
             from .case_contact_validity import CAPABILITY_LIMITATION
@@ -106,6 +109,8 @@ def prepare_result(result,*,request_id=None,stage_context=None):
     lines+=stage_lines(stage_context,request_id=expected)
     if not conflict and (passed or (summary.get('route_status')=='PASS' and summary.get('current_review_state')=='CURRENT_BOUND_REVIEW' and summary.get('current_contact_review',{}).get('execution_evidence_status')=='PASS')):
         detail=('完成情况：' if passed else '轨迹覆盖观测：')+'前向上楼20级、前向下楼20级，末轮驶出出口后继续前行。'
+        if execution['current_contact_review'].get('rule_version')==b560_rule:
+            detail='完成情况：上楼与正向下楼分场检查全车驶出、逐阶计数及各自保护。'
         value=execution['mission'].get('completion_time')
         if isinstance(value,(int,float)) and not isinstance(value,bool):
             import math
@@ -116,7 +121,9 @@ def prepare_result(result,*,request_id=None,stage_context=None):
     status=explanation.get('status')
     # An old validation report is an old report, not permission to display its
     # body. Re-evaluate the untouched provider text against this display fact.
-    if status=='NOT_CHECKED_USE_RESULT_FULL':
+    if status=='LOCAL_DIRECTION_RESULTS':
+        pass  # The directional results are already reported from the tool evidence.
+    elif status=='NOT_CHECKED_USE_RESULT_FULL':
         lines.append('简洁结果未核查解释正文；如需核查说明，请用/result full（只读）')
     elif isinstance(raw_answer,str) and (status in (None,'PASS','COMPLETE_SAVED_PRODUCT_RESPONSE') or explanation.get('explanation_validation')):
         from .case_semantic_guard import protect_explanation
@@ -179,6 +186,23 @@ def concise_result_lines(view,execution,reviewed,headlines,*,evidence_root=None)
                 and review.get('execution_evidence_status')=='PASS' and execution.get('tool_status')=='PASS')
         condition_label='执行记录工况（绑定待核）：' if conflict else '实际工况：' if actual else '执行记录工况：'
         lines.append(condition_label+'总质量 '+number('m')+' kg；'+('主体楼梯高度 ' if asym2 else '楼梯高度 ')+number('stepH',1000)+' mm × 深度 '+number('stepD',1000)+' mm。')
+        if not conflict and review.get('rule_version')=='b560-separate-up-down-v1':
+            directions=(review.get('current_assessment') or {}).get('directions',{})
+            for way,label in [('up','上楼'),('down','正向下楼')]:
+                row=directions.get(way,{})
+                t=row.get('first_complete_sample_s')
+                status={'PASS':'通过','FAIL':'未完成','UNKNOWN':'未确定'}.get(row.get('task_status'),'未确定')
+                counts=row.get('completed_step_counts')
+                details=[status]
+                if isinstance(counts,list) and len(counts)==3 and all(type(n) in (int,float) for n in counts):
+                    details.append('鼻轮/前主轮/后主轮阶数 '+'/'.join(format(n,'g') for n in counts))
+                if type(t) in (int,float):
+                    details.append(f'首次满足驶出及计数条件 {t:g} 模型秒')
+                if row.get('reason') not in (None,'PASS'):
+                    details.append(str(row['reason']))
+                if row.get('stopReason'):
+                    details.append(f"模型停止码 {row['stopReason']:g}")
+                lines.append(label+'：'+'，'.join(details)+'。')
         if asym2:
             lines.append('固定尾阶：77.5/65 mm；尾段间距220/80 mm，20级；主体H/D不代表均匀全梯。')
             assessment=review.get('current_assessment') or {}

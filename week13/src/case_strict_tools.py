@@ -47,7 +47,8 @@ def flat_plan_schema(schema):
         raise ValueError('flat PLAN requires the declared full/empty design branches')
     if set(packet.get('required', [])) != set(packet['properties']):
         raise ValueError('flat PLAN cannot omit optional business fields')
-    props['design_state'] = dict(type='string', enum=['EMPTY', 'OBJECT'])
+    props['design_state'] = dict(type='string', enum=['EMPTY', 'OBJECT'],
+        description='CHANGE+SUPPORTED必须为OBJECT并提交本次待确认的完整方案；QUESTION/NEEDS_INPUT/UNSUPPORTED才为EMPTY。不是询问输入旧设计是否存在。')
     for source, target in _FLAT_DESIGN.items():
         if target in props: raise ValueError('flat PLAN field collision')
         props[target] = deepcopy(branches[0]['properties'][source])
@@ -59,8 +60,8 @@ def flat_plan_schema(schema):
 def plan_transport_guide(tool):
     schema = flat_plan_schema(tool['function']['parameters'])
     return ('浅层PLAN运输格式：arguments直接包含全部字段 '+', '.join(schema['required'])+
-        '。禁止packet或design对象包装。design_state=OBJECT时用design_summary、design_assumptions、design_parameters表达原设计；'
-        '原design为空时design_state=EMPTY且design_summary=""、design_assumptions=[]、design_parameters=[]。其余字段原样，包括完整proposed_parameters和scope；'
+        '。禁止packet或design对象包装。intent=CHANGE且support=SUPPORTED时design_state必须为OBJECT，用非空design_summary、design_assumptions、design_parameters提出本次待确认的完整方案，design_parameters逐项包含proposed_parameters全部数值且一致；'
+        '这不是要求输入已有旧设计，不能因缺少旧design而用EMPTY。只有QUESTION、NEEDS_INPUT或UNSUPPORTED的非执行答复用design_state=EMPTY且design_summary=""、design_assumptions=[]、design_parameters=[]，requirements=[]、proposed_parameters和scope使用空对象运输编码。其余字段原样，包括可执行方案的完整proposed_parameters和scope；'
         '所有原业务约束、来源和数值仍适用。缺项/不支持不能伪造方案。不得返回嵌套包装、JSON字符串或不完整JSON。')
 
 

@@ -9,7 +9,8 @@ from .service_adapter import _verify_manifest
 
 def _check_outcome_acceptance(spec,outcome):
     from ..case_asym2_family import is_asym2_source
-    asym2=is_asym2_source(spec['artifact']['modelica_source'])
+    from ..case_b560_family import is_b560_source
+    asym2=is_b560_source(spec['artifact']['modelica_source']) or is_asym2_source(spec['artifact']['modelica_source'])
     # In Asym2 this existing field names the simulated mission, independently
     # of hardware acceptance. Keep the historical family's UNKNOWN contract.
     vehicle_task=outcome.get('vehicle_task_status')

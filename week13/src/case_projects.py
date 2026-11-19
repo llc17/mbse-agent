@@ -119,6 +119,9 @@ def _docx(path):
 
 def support_for_source(source):
     """Conservative inherited-equation family, not parameter-name detection."""
+    from .case_b560_family import support_for_source as b560_support
+    b560=b560_support(source)
+    if b560 is not None:return b560
     from .case_asym2_family import support_for_source as asym2_support
     asym2=asym2_support(source)
     if asym2 is not None:return asym2
@@ -188,6 +191,9 @@ def verify_case(case):
         if not path.is_relative_to(original_root) or _sha(path)!=item['sha256']:raise ValueError('original snapshot source drift')
     imported=_read(root/'imported-reference.json')
     if _sha(root/'imported-reference.json')!=case['imported_reference_sha256'] or _sha(root/'baseline-original.mo')!=imported['source_sha256'] or _sha(root/'imported-manifest.json')!=imported['manifest_sha256'] or _digest(imported['frozen_spec'])!=imported['spec_digest']:raise ValueError('imported reference source/spec/manifest drift')
+    if imported.get('tool_sysml_sha256'):
+        if _sha(root/'baseline-generated.sysml')!=imported['tool_sysml_sha256'] or hashlib.sha256(imported['frozen_spec']['artifact']['sysml_source'].encode()).hexdigest()!=imported['tool_sysml_sha256']:
+            raise ValueError('tool-mapped baseline SysML source drift')
     return case
 
 
@@ -196,16 +202,30 @@ def inspect_case(path, model=None):
     models=[];documents=[]
     for item in files:
         if item['kind']=='mo':
-            if item['bytes']>131072:raise ValueError('Modelica source exceeds supported parser limit')
-            source=(root/item['path']).read_text(encoding='utf-8-sig')
+            from .case_b560_family import is_b560_source,MODEL_NAME as B560_MODEL,ENTRYPOINTS
+            # Preserve unrelated large models as references without parsing or
+            # widening the ordinary 128 KiB artifact execution boundary.
+            try:source=(root/item['path']).read_text(encoding='utf-8-sig') if item['bytes']<=512*1024 else None
+            except UnicodeError:
+                if item['bytes']<=131072:raise
+                source=None
+            b560=source is not None and is_b560_source(source)
+            if item['bytes']>131072 and not b560:
+                models.append(dict(path=item['path'],model_name=None,sha256=item['sha256'],reference_only=True,
+                    support=dict(status='UNSUPPORTED',family=None,reasons=['超出普通128 KiB解析范围；原件仅作参考保存，不阻断已锁定B560完整包。'])))
+                continue
             names=re.findall(r'^\s*model\s+([A-Za-z_]\w*)',source,re.M)
-            models.append(dict(path=item['path'],model_name=names[0] if len(names)==1 else None,sha256=item['sha256'],support=support_for_source(source)))
+            candidate=dict(path=item['path'],model_name=B560_MODEL if b560 else names[0] if len(names)==1 else None,sha256=item['sha256'],support=support_for_source(source))
+            if b560:candidate.update(kind='SOURCE_BOUND_BIDIRECTIONAL_PACKAGE',entrypoints=list(ENTRYPOINTS))
+            models.append(candidate)
         elif item['kind']=='docx':documents.append(dict(path=item['path'],**_docx(root/item['path'])))
         elif item['kind'] in ('txt','md','sysml'):
             if item['bytes']>MAX_XML:raise ValueError('input text exceeds finite context limit')
             documents.append(dict(path=item['path'],text=(root/item['path']).read_text(encoding='utf-8-sig'),status='UNVERIFIED_SOURCE_PAIR' if item['kind']=='sysml' else 'TEXT_EXTRACTED',ocr_performed=False))
         else:documents.append(dict(path=item['path'],status='SOURCE_PRESERVED_NOT_AUTOMATICALLY_INTERPRETED',ocr_performed=False))
-    selected=next((x for x in models if x['path']==model),None) if model else models[0] if len(models)==1 else None
+    from .case_b560_family import FAMILY as B560_FAMILY
+    packages=[x for x in models if x['support'].get('family')==B560_FAMILY]
+    selected=next((x for x in models if x['path']==model),None) if model else packages[0] if len(packages)==1 else models[0] if len(models)==1 else None
     if model and selected is None:raise ValueError('selected Modelica path is not an inspected candidate')
     input_hash=_digest([dict(path=x['path'],sha256=x['sha256']) for x in files])
     duplicates=[]
@@ -217,7 +237,8 @@ def inspect_case(path, model=None):
     if not models:missing.append('缺少Modelica模型文件。')
     elif selected is None:missing.append('目录含多个Modelica模型，请明确选择完整流程模型；不会静默合并上楼/下楼/功率文件。')
     # Raw SysML files are preserved; selecting a pair is not inferred from names.
-    missing.append('提供的SysML尚未验证与所选Modelica的关联；确认方案后由产品模型核验并补齐。' if any(item['kind']=='sysml' for item in files) else '尚无基准SysML文件；确认方案后由产品模型补齐并独立验证。')
+    if not selected or selected['support'].get('family')!=B560_FAMILY:
+        missing.append('提供的SysML尚未验证与所选Modelica的关联；确认方案后由产品模型核验并补齐。' if any(item['kind']=='sysml' for item in files) else '尚无基准SysML文件；确认方案后由产品模型补齐并独立验证。')
     return dict(path=str(root),files=files,excluded=excluded,model_candidates=models,selected_model=selected,documents=documents,duplicates=duplicates,input_sha256=input_hash,support=selected['support'] if selected else dict(status='NEEDS_INPUT',reasons=['必须明确完整流程模型。']),missing=missing,source_facts=dict(kind='ORIGINAL_INPUT_ONLY',model_parameters=selected['support'].get('parameters',{}) if selected else {},documents_interpreted='TEXT_ONLY_NO_OCR'),historical_success=dict(status='USER_PROVIDED_REFERENCE_HISTORY_NOT_INDEPENDENTLY_VERIFIED',execution_verified=False))
 
 
@@ -248,7 +269,10 @@ def import_case(path,name,model=None,success_statement='',duplicate_mode=None,*,
     db=root/'projects.sqlite';sid='import_'+uuid.uuid4().hex
     store=module('artifact_service').ArtifactStore(db);store.ensure_session(sid)
     project=store.create_project(sid,name.strip())
-    facts='原始用户案例来源（不是本次改型要求）：'+json.dumps(dict(input_sha256=inspected['input_sha256'],selected_model=inspected['selected_model'],historical_success_statement=success_statement,historical_success_verified=False,documents=inspected['documents']),ensure_ascii=False)+'\n原样Modelica：\n'+source
+    from .case_b560_family import FAMILY as B560_FAMILY,OUTPUT_NAMES as B560_OUTPUT_NAMES,SYSML_ORIGIN,render_sysml,context_contract
+    b560=inspected['support'].get('family')==B560_FAMILY
+    facts='原始用户案例来源（不是本次改型要求）：'+json.dumps(dict(input_sha256=inspected['input_sha256'],selected_model=inspected['selected_model'],historical_success_statement=success_statement,historical_success_verified=False,documents=inspected['documents']),ensure_ascii=False)
+    facts+=('\n工具核验的锁定B560参数映射（完整源码在冻结工件，不发送给产品模型）：\n'+json.dumps(context_contract(source),ensure_ascii=False)) if b560 else '\n原样Modelica：\n'+source
     row=store.record_source(sid,facts);sources=[dict(id=row['source_id'],text=row['text'])]
     requirements=[dict(text='用户提供的原始参考案例；历史范围未独立核实，本次尚未执行。',source_id=row['source_id'],source_text='原始用户案例来源')]
     from .case_scope import NUMBER,strip_comments
@@ -257,12 +281,27 @@ def import_case(path,name,model=None,success_statement='',duplicate_mode=None,*,
         values=re.findall(r'\b'+key+r'\s*=\s*('+NUMBER+')',clean)
         if len(values)==1:settings[key]=float(values[0])
     from .case_asym2_family import FAMILY as ASYM2_FAMILY,OUTPUT_NAMES as ASYM2_OUTPUT_NAMES
-    output_names=ASYM2_OUTPUT_NAMES if inspected['support'].get('family')==ASYM2_FAMILY else OUTPUT_NAMES
+    output_names=B560_OUTPUT_NAMES if b560 else ASYM2_OUTPUT_NAMES if inspected['support'].get('family')==ASYM2_FAMILY else OUTPUT_NAMES
+    if b560:settings=dict(StopTime=300.,Interval=.005)
     spec=dict(schema_version='v11-model-artifact-1',backend='model-artifact',artifact=dict(model_name=inspected['selected_model']['model_name'] or 'UnknownModel',modelica_source=source),sources=sources,requirements=requirements,design=dict(summary='原样导入；设计结论和缺失SysML待产品模型补齐。',assumptions=[],parameters=[]),libraries=[],settings=dict(stop_time=settings.get('StopTime',0),intervals=round(settings['StopTime']/settings['Interval']) if settings.get('Interval',0)>0 and 'StopTime' in settings else 0),outputs={key:key for key in output_names} if inspected['support']['status']=='SUPPORTED' else {},checks=[])
+    tool_sysml=None
+    if b560:
+        spec['artifact']['sysml_source']=render_sysml(source,requirements)
+        spec['design']['summary']='原样导入锁定B560四阶双方向包；基准SysML由工具映射生成，仅核有限参数及需求来源，不是用户原件或物理通过。'
+        from .inherited.artifact_sysml import inspect_dual_source
+        syntax,dual=inspect_dual_source(spec)
+        if syntax.get('status')!='PASS' or dual.get('status')!='PASS':raise ValueError('tool-mapped B560 baseline SysML validation failed: '+json.dumps(dual,ensure_ascii=False))
+        (root/'baseline-generated.sysml').write_text(spec['artifact']['sysml_source'],encoding='utf8',newline='')
+        tool_sysml=dict(origin=SYSML_ORIGIN,source_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            sysml_sha256=_sha(root/'baseline-generated.sysml'),syntax=syntax,dual_source_check=dual,
+            execution_status='NOT_RUN',user_original=False,equation_semantic_equivalence='UNKNOWN')
+        _write(root/'baseline-sysml-mapping.json',tool_sysml)
     source_hash=hashlib.sha256(source.encode('utf8')).hexdigest()
     manifest=dict(schema='v12-imported-reference-manifest-1',record_kind='IMPORTED_REFERENCE',project_id=project['project_id'],source_sha256=source_hash,spec_digest=_digest(spec),original_input_sha256=inspected['input_sha256'],historical_success_scope=success_statement,task_status='NOT_RUN',sysml_origin='MISSING_PENDING_CONFIRMED_PRODUCT_COMPLETION')
+    if tool_sysml:manifest.update(sysml_origin=SYSML_ORIGIN,tool_sysml_sha256=tool_sysml['sysml_sha256'])
     _write(root/'imported-manifest.json',manifest)
     imported=dict(record_kind='IMPORTED_REFERENCE',project_id=project['project_id'],task_id='reference_'+source_hash[:24],version_id='v000000',spec_digest=_digest(spec),source_sha256=source_hash,manifest_sha256=_sha(root/'imported-manifest.json'),frozen_spec=spec,evidence_status='IMPORTED_REFERENCE',state='not_run',tool_status='NOT_RUN',chain_status='NOT_RUN',task_status='NOT_RUN',vehicle_task_status='UNKNOWN',physical_acceptance_status='NOT_VERIFIED',recorded_conclusions_verified=False,published=False,read_only=True,status='IMPORTED_REFERENCE_NOT_RUN',source_files=dict(Modelica=str(root/'baseline-original.mo'),SysML=None),data_files=dict(CSV=None),outcome=dict(historical_success_scope=success_statement,historical_success_verified=False),support=inspected['support'],missing=inspected['missing'])
+    if tool_sysml:imported.update(tool_sysml_sha256=tool_sysml['sysml_sha256'],sysml_origin=SYSML_ORIGIN,source_files=dict(Modelica=str(root/'baseline-original.mo'),SysML=str(root/'baseline-generated.sysml')))
     _write(root/'imported-reference.json',imported)
     missing=list(inspected['missing'])
     case=dict(schema='v12-case-project-1',case_id=cid,name=name.strip(),project_id=project['project_id'],project_root=str(root),db_path=str(db),session_id=sid,kind='INDEPENDENT_REPLAY' if origin_case_id else 'IMPORTED_CASE',origin_case_id=origin_case_id,status='IMPORTED_REFERENCE_NOT_RUN',created_at_utc=datetime.now(timezone.utc).isoformat(),original_input_root=inspected['path'],selected_model=inspected['selected_model']['path'],input_sha256=inspected['input_sha256'],original_model_sha256=inspected['selected_model']['sha256'],normalized_model_sha256=source_hash,normalization=dict(original_bytes_preserved_in='original/'+inspected['selected_model']['path'],baseline_text='UTF8_WITHOUT_BOM_UNIVERSAL_NEWLINES',source_bytes_equal=inspected['selected_model']['sha256']==source_hash),original_manifest_sha256=_sha(root/'original-manifest.json'),imported_reference_sha256=_sha(root/'imported-reference.json'),historical_success_statement=success_statement,historical_success_verified=False,support=inspected['support'],missing=missing,authority_inherited=False)

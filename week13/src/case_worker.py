@@ -233,7 +233,9 @@ def execute_task(db_path,task_id,owner,context_path):
                 baseline_operation.before_launch()
                 from .case_toolchain import execute_model
                 from .case_asym2_family import is_asym2_source
-                extra=dict(confirmed_spec=spec) if is_asym2_source(spec['artifact']['modelica_source']) else {}
+                from .case_b560_family import is_b560_source
+                mo=spec['artifact']['modelica_source']
+                extra=dict(confirmed_spec=spec) if is_b560_source(mo) or is_asym2_source(mo) else {}
                 tool=execute_model(spec['artifact']['modelica_source'],spec['artifact']['model_name'],base/'tool',spec['settings']['stop_time'],spec['settings']['intervals'],simulation_timeout_s=context.simulation_timeout_s,**extra)
                 if tool.get('source_sha256')!=checked['source_sha256']:raise ValueError('toolchain actual source hash mismatch')
                 csv_path=base/'tool/model_res.csv'

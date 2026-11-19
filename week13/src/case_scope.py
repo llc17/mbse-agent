@@ -27,6 +27,9 @@ def expression_value(expression, values):
     return value
 
 def modelica_parameters(source):
+    from .case_b560_family import is_b560_source, modelica_parameters as b560_parameters
+    if is_b560_source(source):
+        return b560_parameters(source)
     from .case_asym2_family import MODEL_NAME,modelica_parameters as asym2_parameters
     if re.search(r'\bmodel\s+'+MODEL_NAME+r'\b',strip_comments(source)):
         return asym2_parameters(source)
@@ -143,6 +146,12 @@ def validate_request_plan(packet,baseline,sources,*,task_context=None):
         return dict(executable=False,intent=packet['intent'],support=packet['support'])
     if packet['missing'] or packet['unsupported']:raise ValueError('supported plan still has unresolved critical changes')
     p=packet['proposed_parameters'];before,expressions,_=modelica_parameters(baseline['artifact']['modelica_source'])
+    from .case_b560_family import is_b560_source
+    if is_b560_source(baseline['artifact']['modelica_source']):
+        from .case_b560_plan import validate_target
+        evidence=validate_target(packet,before)
+        _validate_plan_sources_and_design(packet,sources,p)
+        return evidence
     from .case_contact_family import is_contact_scope,validate_contact_plan
     from .case_asym2_family import is_asym2_source,PLAN_PARAMETERS as ASYM2_PLAN_PARAMETERS,derived_values
     asym2=is_asym2_source(baseline['artifact']['modelica_source'])
@@ -167,6 +176,12 @@ def validate_request_plan(packet,baseline,sources,*,task_context=None):
         torque_ranges={name:[before[name],before[name] if asym2 else before[name]*p['m']/before['m']] for name in ('T_main_max','T_nose_max')}
         for name,(low,high) in torque_ranges.items():
             if not 0<low<=p[name]<=high:raise UnsupportedRequestDesign('torque is outside baseline-to-mass-ratio family envelope: '+name)
+    _validate_plan_sources_and_design(packet,sources,p)
+    result=dict(executable=True,before={k:before[k] for k in names},after=p,torque_ranges=torque_ranges,scope=packet['scope'],direct_parameters=list(STAIR_PARAMETERS if stairs else ('m',) if asym2 else ('m','T_main_max','T_nose_max')))
+    if stairs:result.update(derived_before={k:before[k] for k in derived},derived_after=derived,derived_expressions={k:expressions[k] for k in derived})
+    return result
+
+def _validate_plan_sources_and_design(packet,sources,p):
     declared={s['id']:s['text'] for s in sources}
     if not packet['requirements']:raise ValueError('new source-bound requirements required')
     for row in packet['requirements']:
@@ -176,9 +191,6 @@ def validate_request_plan(packet,baseline,sources,*,task_context=None):
     for name,value in p.items():
         rows=[x for x in design['parameters'] if isinstance(x,dict) and x.get('name')==name]
         if len(rows)!=1 or rows[0].get('value')!=value:raise ValueError('design and parameter commitment differ: '+name)
-    result=dict(executable=True,before={k:before[k] for k in names},after=p,torque_ranges=torque_ranges,scope=packet['scope'],direct_parameters=list(STAIR_PARAMETERS if stairs else ('m',) if asym2 else ('m','T_main_max','T_nose_max')))
-    if stairs:result.update(derived_before={k:before[k] for k in derived},derived_after=derived,derived_expressions={k:expressions[k] for k in derived})
-    return result
 
 def check_request_delta(service,spec,ctx):
     baseline=ctx['baseline_snapshot']['frozen_spec'];plan=ctx['plan'];raw=baseline['artifact']['modelica_source']
@@ -189,6 +201,14 @@ def check_request_delta(service,spec,ctx):
     if selection(service)!=ctx['baseline_ref']:raise ValueError('request baseline selection changed')
     actual=resolve(service,ctx['baseline_ref'])
     if actual['frozen_spec']!=baseline:raise ValueError('request baseline snapshot differs from actual version evidence')
+    from .case_b560_family import is_b560_source
+    if is_b560_source(raw):
+        from .case_b560_family import build_candidate
+        expected,_=build_candidate(ctx)
+        if expected!=spec:raise ValueError('B560 candidate differs from the exact dual-source edit of the selected baseline')
+        return dict(status='PASS_REQUEST_FAMILY_DELTA',parameters=modelica_parameters(spec['artifact']['modelica_source'])[0],
+                    request_id=ctx['request_id'],baseline_ref=ctx['baseline_ref'],change_scope=plan['scope'],
+                    direct_parameters=evidence['direct_parameters'],displayed_digest=ctx['displayed_digest'])
     changed=evidence['direct_parameters']
     from .case_contact_family import is_contact_scope,check_contact_source
     contact=is_contact_scope(plan['scope'])

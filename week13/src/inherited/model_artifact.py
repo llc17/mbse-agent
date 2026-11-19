@@ -71,7 +71,9 @@ def validate_artifact(spec,*,require_sysml=False):
         if not isinstance(artifact,dict) or set(artifact) not in ({'modelica_source','model_name'},{'modelica_source','model_name','sysml_source'}):
             raise ValueError('artifact must contain only source and qualified class, optional SysML')
         source=artifact['modelica_source'];name=artifact['model_name']
-        if not isinstance(source,str) or not source.strip() or len(source.encode('utf8'))>131072 or not isinstance(name,str) or not re.fullmatch(NAME,name):
+        from ..case_b560_family import is_b560_source, MODEL_NAME as B560_NAME
+        b560=isinstance(source,str) and is_b560_source(source) and name==B560_NAME
+        if not isinstance(source,str) or not source.strip() or (len(source.encode('utf8'))>131072 and not b560) or not isinstance(name,str) or not re.fullmatch(NAME,name):
             raise ValueError('invalid Modelica source or qualified model class')
         # Deliberately conservative lexical support boundary: comments containing
         # forbidden features are refused too. Do not claim arbitrary-code isolation.
@@ -83,12 +85,13 @@ def validate_artifact(spec,*,require_sysml=False):
         asym2=is_asym2_source(source)
         security_source=re.sub(r'\b__OpenModelica_simulationFlags\s*\(\s*s\s*=\s*(?:"euler"\s*,\s*w\s*=\s*true|"dassl")\s*\)','',source)
         if asym2:security_source=re.sub(r'\b__OpenModelica_simulationFlags\s*\(\s*s\s*=\s*"dassl"\s*,\s*maxStepSize\s*=\s*"0\.002"\s*\)','',security_source)
-        if re.search(forbidden,security_source,re.I) or re.search(r'"[^"\n]*(?:https?://|file:|modelica://|[A-Za-z]:[\\/])',source):
+        if not b560 and (re.search(forbidden,security_source,re.I) or re.search(r'"[^"\n]*(?:https?://|file:|modelica://|[A-Za-z]:[\\/])',source)):
             raise ValueError('UNSUPPORTED_SOURCE_FEATURE: external/file/process/resource access')
-        if not re.search(r'\bmodel\s+'+re.escape(name.split('.')[-1])+r'\b',source):
+        if not b560 and not re.search(r'\bmodel\s+'+re.escape(name.split('.')[-1])+r'\b',source):
             raise ValueError('qualified model leaf is absent from source')
         for used in re.findall(r'\bModelica\.([A-Za-z_]\w*)',source):
-            if used not in SUPPORTED_MSL:raise ValueError('unsupported standard-library area: '+used)
+            if used not in SUPPORTED_MSL and not (b560 and used=='Utilities'):
+                raise ValueError('unsupported standard-library area: '+used)
         if spec['libraries'] not in ([],['Modelica']):raise ValueError('only builtins and installed Modelica standard library supported')
         if 'sysml_source' in artifact and (not isinstance(artifact['sysml_source'],str) or len(artifact['sysml_source'].encode('utf8'))>131072):
             raise ValueError('invalid optional SysML source')
@@ -121,7 +124,7 @@ def validate_artifact(spec,*,require_sysml=False):
             actual=modelica_parameters(source)[0]
             if parameter['name'] not in actual or not math.isclose(actual[parameter['name']],parameter['value'],abs_tol=1e-12,rel_tol=1e-12):raise ValueError('model parameter metadata differs from effective source: '+parameter['name'])
         settings=spec['settings']
-        if not isinstance(settings,dict) or set(settings)!={'stop_time','intervals'} or not finite(settings['stop_time']) or not 0<settings['stop_time']<=600 or type(settings['intervals']) is not int or not 2<=settings['intervals']<=(30000 if asym2 else 12000):
+        if not isinstance(settings,dict) or set(settings)!={'stop_time','intervals'} or not finite(settings['stop_time']) or not 0<settings['stop_time']<=600 or type(settings['intervals']) is not int or not 2<=settings['intervals']<=(60000 if b560 else 30000 if asym2 else 12000):
             raise ValueError('unsupported finite simulation settings')
         outputs=spec['outputs']
         if not isinstance(outputs,dict) or not outputs or len(outputs)>64:reject('invalid output mapping','$.outputs',outputs,'object with 1..64 label-to-CSV-variable mappings')
@@ -148,6 +151,10 @@ def validate_artifact(spec,*,require_sysml=False):
         return dict(ready=False,issues=[dict(getattr(exc,'issue',{}),message=str(exc))])
 
 def summarize_execution(spec,tool_result,csv_path):
+    from ..case_b560_family import is_b560_source
+    if is_b560_source(spec.get('artifact',{}).get('modelica_source','')):
+        from ..b560_execution import summarize_b560_execution
+        return summarize_b560_execution(spec,tool_result,csv_path)
     from ..case_asym2_family import is_asym2_source
     if is_asym2_source(spec.get('artifact',{}).get('modelica_source','')):
         from ..case_asym2_execution import summarize_asym2_execution

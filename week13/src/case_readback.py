@@ -104,6 +104,14 @@ def execution_progress(service, task_id):
                 returncode=receipt.get('returncode'), timed_out=receipt.get('timed_out'),
                 uncertain=receipt.get('uncertain'), elapsed_s=receipt.get('elapsed_s'),
                 evidence_path=str(base / 'tool' / name), content_verified=False)
+        else:
+            for direction in ('up','down'):
+                folder=base/'tool'/direction
+                item=_small_json(folder/name)
+                if item:
+                    if item.get('task_id')!=task_id or Path(item.get('cwd','')).resolve()!=folder.resolve():
+                        raise ValueError('directional process receipt identity differs')
+                    stages.setdefault('b560_directions',{}).setdefault(direction,{})[kind]=_exit_status(item,task['state'])
     exit_path = root / 'projects' / task['project_id'] / 'task-logs' / (task_id + '.process-exit.json')
     exit_receipt = _small_json(exit_path)
     if exit_receipt:

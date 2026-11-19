@@ -867,6 +867,9 @@ class TaskFlow:
             validation=self._validate_plan_packet(self.ctx['plan'])
             return dict(reused=True,plan=self.ctx['plan'],displayed_digest=self.ctx.get('displayed_digest'),validation=validation)
         baseline=self.ctx['baseline_snapshot']['frozen_spec']
+        from .case_b560_family import is_b560_source
+        if is_b560_source(baseline['artifact']['modelica_source']) and self.ctx.get('access_mode')!='RESULT_REVIEW_ONLY':
+            return await self._b560_plan(baseline,attempt)
         obligations=imported_obligations(self.ctx);facts=self._plan_source_facts(obligations)
         completion_rule='原v0本体与已验证SysML侧证分别保存；已有可信侧证或本体SysML时只同步生成候选双源码，不重新生成原侧证。' if facts['validated_baseline_sysml_available'] else '缺少原基准SysML时，SUPPORTED方案defaults必须明确披露确认后补齐原始基准和候选两份SysML，并分别绑定原资料与新需求；不能跳过，不要求用户手写。'
         current_import={key:deepcopy(value) for key,value in obligations.items() if not key.startswith('historical_')}
@@ -904,6 +907,70 @@ class TaskFlow:
             # Runtime remains strict/rejected; only this known planning suffix
             # may become a source-bound proposal pending human review.
             return self._revalidate_plan_suffix(attempt)
+        return self._accept_plan_response(response,attempt=attempt)
+
+    def _b560_order_history(self,authority,packet):
+        """Attach prior complete format failures to a local plan without spending another repair."""
+        now=datetime.now(timezone.utc)
+        if not datetime.fromisoformat(authority['started_at_utc'])<=now<datetime.fromisoformat(authority['hard_deadline_utc']):
+            raise PermissionError('request shared authorization wall-clock interval is not active')
+        ledger=self.http_state() or {}
+        if ledger.get('frozen') or ledger.get('unknown_requests'):
+            raise PermissionError('B560 request has a frozen or unresolved product call; readback only')
+        history=[]
+        for failure_path in sorted((self.root/'failures').glob('plan-*.json')):
+            failure=read_json(failure_path)
+            index=failure['attempt']
+            if type(index) is not int or index<0 or failure_path.name!=f'plan-{index}.json' or failure.get('stage')!='plan':
+                raise ValueError('B560 saved plan attempt binding differs')
+            stage='plan' if index==0 else f'plan_repair_{index}'
+            response=read_json(self.root/'turns'/stage/'response.json')
+            if (not ledger or self.ctx.get('stage')!='DRAFT' or failure.get('review_rejection')
+                    or not failure.get('repairable') or failure.get('response')!=response
+                    or response.get('finish_reason') not in ('tool_calls','stop')):
+                raise PermissionError('only completed unconfirmed B560 plan format failures can be resolved locally')
+            previous=parse_tool(response,'case_request_plan','packet')
+            if any(previous.get(key)!=packet[key] for key in ('intent','support','scope','proposed_parameters','missing','unsupported')):
+                raise ValueError('saved B560 target or scope differs from the explicit user order')
+            history.append(dict(attempt=index,failure_sha256=sha_file(failure_path)))
+        return history
+
+    async def _b560_plan(self,baseline,attempt):
+        from . import case_b560_plan as planner
+        from .b560_chinese_orders import exact_order
+        from .case_requests import authority_for, save_plan
+        from .case_b560_family import modelica_parameters as b560_parameters
+        authority=authority_for(self.ctx)
+        before=b560_parameters(baseline['artifact']['modelica_source'])[0]
+        source=self.ctx['sources'][0]
+        packet=exact_order(self.ctx['raw_request'], before,source['id'])
+        if packet is not None:
+            history=self._b560_order_history(authority,packet)
+            validation=self._validate_plan_packet(packet)
+            self.ctx=save_plan(self.ctx['request_id'],packet)
+            path=self._save_plan_validation(validation,attempt=attempt)
+            save_json(self.root/'b560-parameter-order.json',
+                      dict(origin='USER_EXPLICIT_PARAMETER_ORDER',request_digest=self.ctx['request_digest'],
+                           displayed_digest=self.ctx['displayed_digest'],product_http_added=0,
+                           **({'prior_format_failures':history} if history else {})),immutable=True)
+            return dict(plan=packet,displayed_digest=self.ctx['displayed_digest'],requires_local_confirmation=True,
+                        validation=validation,validation_path=str(path))
+        from . import case_b560_planning as online_planner
+        tool=online_planner.plan_tool(PLAN_TOOL)
+        profile=transport_profile(authority['model_controls'])['profile']
+        prompt=online_planner.prompt(tool,profile)
+        context=dict(raw_request=self.ctx['raw_request'],request_source=source,
+                     baseline_ref=self.ctx['baseline_ref'],baseline_parameters=before,
+                     scopes=[planner.MASS_SCOPE,STAIR_SCOPE_PACKET])
+        if attempt:context['bounded_protocol_repair']=online_planner.repair_feedback(self.feedback('plan',attempt),tool,profile)
+        emit_progress('plan','正在由产品模型理解B560需求。',attempt=attempt)
+        response=await self.call('plan' if not attempt else 'plan_repair_'+str(attempt),
+                                 [dict(role='system',content=prompt),dict(role='user',content=json.dumps(context,ensure_ascii=False))],[tool])
+        try:
+            packet=normalize_empty_nonexecutable_defaults(parse_tool(response,'case_request_plan','packet'))
+            packet,_=normalize_plan_rationale(packet)
+            online_planner.validate_packet(packet,tool)
+        except (ValueError,TypeError,KeyError) as exc:self.failure('plan',attempt,exc,response);raise
         return self._accept_plan_response(response,attempt=attempt)
 
     def _accept_plan_response(self,response,attempt=0):
@@ -1263,9 +1330,11 @@ class TaskFlow:
         CaseBudget(self.ctx['runtime_authority']['ledger_path'],task_context=self.ctx).consume('candidate','request_candidate_'+self.ctx['request_id'],dict(request_id=self.ctx['request_id'],displayed_digest=self.ctx['displayed_digest']))
         base=self.ctx['baseline_snapshot']['frozen_spec'];plan=self.ctx['plan'];validate_import_plan(self.ctx,plan)
         from .case_parameter_edit import edit_mode,apply_confirmed_plan
-        if edit_mode(self.ctx) is not None:
+        from .case_b560_family import is_b560_source,build_candidate
+        b560=is_b560_source(base['artifact']['modelica_source'])
+        if b560 or edit_mode(self.ctx) is not None:
             emit_progress('generate','正在由工具应用已确认产品方案，同步完整SysML与Modelica。',attempt=attempt,origin='TOOL_APPLIED_CONFIRMED_PRODUCT_PLAN')
-            spec,audit=apply_confirmed_plan(self.ctx)
+            spec,audit=(build_candidate if b560 else apply_confirmed_plan)(self.ctx)
             spec,delta,checked,completion=self._validate_generation(None,'parameter_tool',needs_baseline=False,local_spec=spec)
             if checked['spec_digest']!=audit['candidate_spec_digest']:raise ValueError('parameter tool candidate changed during ordinary validation')
             save_json(self.root/'parameter-edit-provenance.json',audit,immutable=True)
@@ -1318,6 +1387,9 @@ class TaskFlow:
         path=self.root/'parameter-edit-provenance.json'
         if not path.exists():return None
         from . import case_parameter_edit as tool
+        from . import case_b560_family
+        if case_b560_family.is_b560_source(spec['artifact']['modelica_source']):
+            tool=case_b560_family
         audit=read_json(path)
         expected=dict(schema='v12-confirmed-parameter-tool-1',origin=tool.ORIGIN,tool_source_sha256=sha_file(tool.__file__),request_id=self.ctx['request_id'],request_digest=self.ctx['request_digest'],displayed_digest=self.ctx['displayed_digest'],baseline_ref=self.ctx['baseline_ref'],baseline_snapshot_sha256=sha_value(self.ctx['baseline_snapshot']),confirmed_product_plan_sha256=sha_value(self.ctx['plan']),candidate_spec_digest=sha_value(spec),candidate_source_sha256=__import__('hashlib').sha256(spec['artifact']['modelica_source'].encode()).hexdigest(),candidate_sysml_sha256=__import__('hashlib').sha256(spec['artifact']['sysml_source'].encode()).hexdigest(),product_generated_source=False,product_http_added=0,execution_added=0)
         if any(audit.get(key)!=value for key,value in expected.items()):raise ValueError('parameter tool provenance/current candidate binding drift')
@@ -1720,10 +1792,68 @@ class TaskFlow:
         except BaseException as exc:
             save_json(self.root/'repair-execution-1-stopped.json',dict(error=type(exc).__name__+': '+str(exc),binding=binding,status='STOPPED_NO_AUTOMATIC_RETRY'),immutable=True)
             raise
+    async def _current_b560_execution_proposal(self,svc,original):
+        """Re-present the identical unexecuted candidate after another proposal made it stale."""
+        receipt=self.root/'b560-rebound-proposal.json'
+        if receipt.is_file():
+            record=read_json(receipt)
+            if record['previous_id']!=original['proposal_id'] or record['request_digest']!=self.ctx['request_digest']:
+                raise ValueError('B560 replacement proposal request binding differs')
+            current=svc.store.proposal(record['proposal_id'])
+            if current['spec']!=original['spec'] or current['spec_digest']!=record['spec_digest']:
+                raise ValueError('B560 replacement candidate changed')
+            return current
+        if original['state'] not in ('stale','invalidated'):
+            return original
+        from .case_budget import CaseBudget, connection
+        with svc.store.reading() as db:
+            prior=db.execute('SELECT 1 FROM tasks WHERE proposal_id=? OR request_id=?',
+                (original['proposal_id'],'case_execute_'+self.ctx['request_id'])).fetchone()
+            active=db.execute("SELECT 1 FROM tasks WHERE state IN ('queued','running','cancel_requested','uncertain')").fetchone()
+        budget=CaseBudget(self.ctx['runtime_authority']['ledger_path'],task_context=self.ctx)
+        with connection(budget.path) as db:
+            reserved=db.execute('SELECT 1 FROM process_attempts LIMIT 1').fetchone()
+        if prior or active or reserved:
+            raise ValueError('原提案已有任务、进程占用，或项目中仍有运行任务；请先查看任务状态。')
+        if original['spec'].get('baseline_ref')!=self.ctx['baseline_ref']:
+            raise ValueError('B560 stale proposal refers to a different baseline')
+        if not self._parameter_edit_provenance(original['spec']):
+            raise ValueError('B560 confirmed candidate provenance missing')
+        # Claim once. An interrupted prepare leaves the receipt for inspection
+        # and cannot automatically submit another mutation.
+        intent=self.root/'b560-rebind-intent.json'
+        with intent.open('x',encoding='utf8') as handle:
+            json.dump(dict(previous_id=original['proposal_id'],request_digest=self.ctx['request_digest'],
+                           spec_digest=original['spec_digest']),handle)
+        async with self.channel():
+            prepared=await self.mcp('proposal_prepare',dict(spec=original['spec']))
+            new_id=prepared['proposal']['proposal_id']
+            await self.mcp('proposal_get',dict(proposal_id=new_id))
+        current=svc.store.proposal(new_id)
+        if (current['state']!='awaiting_confirmation' or current['spec']!=original['spec']
+                or current['spec_digest']!=original['spec_digest']
+                or any(current[k]!=original[k] for k in ('session_id','project_id','operation'))):
+            raise ValueError('replacement must preserve the exact confirmed B560 candidate')
+        save_json(receipt,dict(previous_id=original['proposal_id'],proposal_id=new_id,
+                  request_digest=self.ctx['request_digest'],spec_digest=current['spec_digest']),immutable=True)
+        return current
+
+    def _check_b560_project_available(self):
+        if (self.root/'b560-parameter-order.json').is_file():
+            with self.open(read_only=True).store.reading() as db:
+                active=db.execute("SELECT version_id FROM tasks WHERE project_id=? AND request_id<>? AND state IN ('queued','running','cancel_requested') LIMIT 1",
+                    (self.ctx['project_id'],'case_execute_'+self.ctx['request_id'])).fetchone()
+            if active:
+                raise ValueError('本案例已有活动任务 '+active['version_id']+'。请查看其状态，结束后可用当前原请求和预算执行。')
+
     async def execute(self):
         from .case_requests import require_execution,remaining_request
-        self.refresh();require_execution(self.ctx['request_id']);generated=await self.generate();svc=self.open()
+        self.refresh();require_execution(self.ctx['request_id'])
+        self._check_b560_project_available()
+        generated=await self.generate();svc=self.open()
         proposal=svc.store.proposal(generated['proposal_id']);check_delta(svc,proposal['spec'],task_context=self.ctx)
+        if (self.root/'b560-parameter-order.json').is_file():
+            proposal=await self._current_b560_execution_proposal(svc,proposal)
         # Local trusted user approved the displayed design, not a product tool.
         # Its digest, exact new sources and concrete double source commitments
         # are rechecked before the ordinary Store confirmation.
@@ -1744,6 +1874,12 @@ class TaskFlow:
                 compiled=(facts.get('compile') or {}).get('status')=='FINISHED_EXIT_0'
                 simulated=(facts.get('simulation') or {}).get('status')=='FINISHED_EXIT_0'
                 message='编译与仿真进程已结束，正在等待独立检查及终态回执。' if simulated else '编译进程已结束，正在等待仿真阶段完成回执。' if compiled else '正在等待编译阶段完成回执。'
+                directions=facts.get('b560_directions')
+                if directions:
+                    way='down' if 'down' in directions else 'up'
+                    step='simulation' if 'simulation' in directions[way] else 'compile'
+                    state_label={'FINISHED_EXIT_0':'已结束','WAITING_EXIT_RECEIPT':'进行中'}.get(directions[way][step],'已有进程回执')
+                    message='B560'+('正向下楼' if way=='down' else '上楼')+('仿真' if step=='simulation' else '编译')+state_label+'。'
                 emit_progress('independent_check' if simulated else 'simulation' if compiled else 'compile',message,request_id=self.ctx['request_id'],task_id=task_id,state=current['task']['state'],stage_facts=facts)
                 if current['task']['state'] not in ('queued','running','cancel_requested'):break
                 if time.monotonic()>=limit:raise ValueError('execution UNKNOWN after bounded polling; read task without relaunch')
@@ -1835,6 +1971,7 @@ class TaskFlow:
         from .case_requests import require_execution
         try:require_execution(self.ctx['request_id'])
         except (ValueError,RuntimeError,PermissionError) as exc:return dict(stage='AWAITING_CONFIRMATION_OR_EXECUTION_AUTHORITY',proposal=planned,reason=str(exc))
+        self._check_b560_project_available()
         generated=await self.bounded('generate',self.generate)
         if generated.get('status')=='REVIEW_REQUIRED':return dict(stage='CONTACT_SOURCE_REVIEW_REQUIRED',proposal=planned,generation=generated)
         executed=await self.execute()
@@ -1848,6 +1985,11 @@ class TaskFlow:
             path=self.root/'pipeline-partial.json';latest=current.get('latest_request_execution') or {}
             if path.is_file():
                 emit_progress('result_available','本次任务结果已核对并保存，正在处理可选结果说明。',request_id=self.ctx['request_id'],result_ready=dict(path=str(path.resolve()),sha256=sha_file(path),request_id=self.ctx['request_id'],project_id=self.ctx['project_id'],task_id=latest.get('task_id'),version_id=latest.get('version_id')))
+        if (self.root/'b560-parameter-order.json').is_file():
+            result=dict(stage='RESULT_READ_BACK',proposal=planned,generation=generated,execution=executed,
+                        explanation=dict(status='LOCAL_DIRECTION_RESULTS'),state=current)
+            save_json(completed,result,immutable=True)
+            return result
         try:explained=await self.ask('请解释本请求的参数修改、真实工具/任务结果、最近有效版本及模型限制。',explain=True)
         except Exception as exc:
             partial=self.terminal_readback(error=type(exc).__name__+': '+str(exc))

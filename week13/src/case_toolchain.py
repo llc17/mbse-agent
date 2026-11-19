@@ -106,6 +106,10 @@ def execute_model(source,model_name,out,stop,intervals=2400,simulation_timeout_s
 
     Ordinary production callers retain the exact default parameter contract.
     """
+    from .case_b560_family import is_b560_source
+    if is_b560_source(source):
+        from .b560_execution import execute_b560_model
+        return execute_b560_model(source,model_name,out,stop,intervals,simulation_timeout_s,confirmed_spec=confirmed_spec)
     from .case_asym2_family import is_asym2_source
     if is_asym2_source(source):
         from .case_asym2_execution import execute_asym2_model

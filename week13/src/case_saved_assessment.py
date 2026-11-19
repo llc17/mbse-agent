@@ -17,6 +17,11 @@ RESULT_META = {'saved_assessment', 'outcome_manifest_path', 'outcome_manifest_sh
 
 
 def checker_binding(spec):
+    from .case_b560_family import is_b560_source
+    if is_b560_source(spec['artifact']['modelica_source']):
+        from .case_b560_plan import RULE_VERSION as b560_rule
+        files=('case_b560_family.py','b560_execution.py','b560_results.py','case_contact_review.py','case_saved_assessment.py','case_b560_plan.py')
+        return dict(rule_version=b560_rule,checker_source_sha256={name:file_sha256(ROOT/name) for name in files})
     from .case_asym2_family import is_asym2_source
     from .case_contact_review import ASYM2_CHECKER_FILES, ASYM2_RULE_VERSION
     from .case_contact_validity import RULE_VERSION

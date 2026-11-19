@@ -97,7 +97,10 @@ def inspect_dual_source(spec):
     if syntax.get('status')!='PASS':report['issues'].append('SysML parser/minimum structure did not PASS');return syntax,report
     try:
         from ..case_asym2_family import is_asym2_source,sysml_parameters
-        values,expressions,kinds=(sysml_parameters if is_asym2_source(spec['artifact']['modelica_source']) else modelica_parameters)(spec['artifact']['modelica_source'])
+        from ..case_b560_family import is_b560_source, sysml_parameters as b560_sysml_parameters
+        mo=spec['artifact']['modelica_source']
+        parameters=b560_sysml_parameters if is_b560_source(mo) else sysml_parameters if is_asym2_source(mo) else modelica_parameters
+        values,expressions,kinds=parameters(mo)
         from sysmlpy.antlr_parser import parse
         tree=parse(source);systems=[n for n in _nodes(tree,'PartDefinitionContext') if n.getText().startswith('partdefSystem{')]
         if len(systems)!=1:raise ValueError('required unique part def System missing')

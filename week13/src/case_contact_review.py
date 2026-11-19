@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 from .case_contact_validity import RULE_VERSION, verification_disclosure
+from .case_b560_plan import RULE_VERSION as B560_RULE_VERSION, COMPLETE as B560_COMPLETE
 
 ROOT=Path(__file__).resolve().parents[1]
 SCHEMA='v12-current-contact-review-2'
@@ -51,6 +52,9 @@ def _asym2_checked_execution(spec,tool,base,manifest_sha256):
 
 def rule_for_spec(spec):
     from .case_asym2_family import is_asym2_source
+    from .case_b560_family import is_b560_source
+    if is_b560_source((spec or {}).get('artifact',{}).get('modelica_source','')):
+        return 'B560上楼与正向下楼分别运行，以各方向本次参数、轨迹及保护判据为准。'
     return ASYM2_RULE if is_asym2_source((spec or {}).get('artifact',{}).get('modelica_source','')) else RULE
 
 
@@ -64,6 +68,11 @@ def _read(path,limit):
 def mission_summary(assessment):
     keys=('schema','scope','task_status','route_status','diagnostic_status','assessment_evidence_status','overall_summary','validity_status','completion_status','completion_time','completion_row','time_start','time_end','sample_count','descent_orientation','exit_x','rear_edge_at_completion','post_exit_distinct_times','issues','limitations','physical_status','contact_source_domain','body_motion_observations','classification','stage_assessment','stage_report','blocking_stage','progress','source_family','parameter_binding')
     result={k:deepcopy(assessment[k]) for k in keys if k in assessment}
+    if 'directions' in assessment:
+        # The full MAT inspections stay in the manifest. A readback only needs
+        # the independently checked disposition and observations of each run.
+        result['directions']={way:{k:deepcopy(v) for k,v in row.items() if k!='independent_report'}
+                              for way,row in assessment['directions'].items()}
     for key in ('events','terrain_events'):
         if key in assessment:result[key+'_count']=len(assessment[key])
     return result
@@ -124,7 +133,10 @@ def review_snapshot(snapshot,project_root,*,detailed=False):
         if snapshot.get('evidence_status')!='COMPLETE' or snapshot.get('recorded_conclusions_verified') is not True:raise ValueError('complete final snapshot evidence required')
         spec=snapshot['frozen_spec'];source=spec['artifact']['modelica_source']
         from .case_asym2_family import is_asym2_source
-        asym2=is_asym2_source(source)
+        from .case_b560_family import is_b560_source
+        b560=is_b560_source(source)
+        asym2=not b560 and is_asym2_source(source)
+        if b560:result.update(rule_version=B560_RULE_VERSION,scope='B560_UP_AND_DOWN',precedence_rule=rule_for_spec(spec))
         if asym2:result.update(rule_version=ASYM2_RULE_VERSION,precedence_rule=ASYM2_RULE,scope='SOURCE_BOUND_ASYM2_STAGE_AND_VALIDITY',verification_scope='SOURCE_BOUND_ASYM2_CONTACT_ENERGY_AND_STAGES',capabilities=dict(wheel_rotation='SOURCE_BOUND_CHECK',slip='SOURCE_BOUND_CHECK',multi_contact_force_closure='SOURCE_BOUND_CHECK'),limitations=['有限简化模型诊断，不构成硬件认证。'])
         if _value(spec)!=snapshot.get('spec_digest') or _sha(source.encode('utf8'))!=snapshot.get('source_sha256'):raise ValueError('contact review frozen spec/source binding drift')
         manifest_path=base/'artifact-manifest.json';manifest_raw=_read(manifest_path,32*1024*1024)
@@ -134,7 +146,7 @@ def review_snapshot(snapshot,project_root,*,detailed=False):
         envelope_outcome=snapshot.get('outcome')
         if not isinstance(envelope_outcome,dict) or {k:v for k,v in envelope_outcome.items() if k not in ('outcome_manifest_path','outcome_manifest_sha256','worker_exit_code','worker_pid')}!=manifest.get('outcome'):
             raise ValueError('contact review snapshot outcome differs from bound manifest')
-        paths={'frozen-model.mo':131072,'spec.json':32*1024*1024,'outcome.json':32*1024*1024,'tool/model_res.csv':(512 if asym2 else 64)*1024*1024}
+        paths={'frozen-model.mo':524288 if b560 else 131072,'spec.json':32*1024*1024,'outcome.json':32*1024*1024,'tool/model_res.csv':(512 if asym2 else 64)*1024*1024}
         hashes={}
         for name,limit in paths.items():
             path=base/name
@@ -182,6 +194,9 @@ def review_snapshot(snapshot,project_root,*,detailed=False):
         checker_names=ASYM2_CHECKER_FILES if asym2 else ('case_checks.py','case_contact_validity.py','case_contact_review.py','case_contact_family.py','inherited/model_artifact.py')
         result.update(status=assessment.get('validity_status','UNKNOWN'),validity_status=assessment.get('validity_status','UNKNOWN'),task_status=assessment.get('task_status','UNKNOWN'),route_status=assessment.get('route_status','UNKNOWN'),diagnostic_status=assessment.get('diagnostic_status','UNKNOWN'),overall_summary=assessment.get('overall_summary','EVIDENCE_UNKNOWN') if execution_ok else 'EVIDENCE_UNKNOWN',completion_status=assessment.get('completion_status','CONTACT_EVIDENCE_UNKNOWN'),contact_validity=compact,route_assessment=mission_summary(assessment.get('route_assessment') or {}),current_assessment=mission_summary(assessment),execution_checks=dict(tool_status=execution.get('tool_status'),chain_status=execution.get('chain_status'),signal_check_status=execution.get('signal_check_status'),trajectory_assessment=execution.get('trajectory_assessment'),runtime_parameter_readback=execution.get('runtime_parameter_readback')),execution_evidence_status='PASS' if execution_ok else 'UNKNOWN',legacy_center_failure_reclassified=bool(legacy and execution_ok),current_chain_status=execution.get('chain_status') if execution_ok else snapshot.get('chain_status','BLOCKED_EVIDENCE'),issues=assessment.get('issues',[]),binding=dict(project_id=snapshot['project_id'],task_id=snapshot['task_id'],version_id=snapshot['version_id'],spec_digest=snapshot['spec_digest'],source_sha256=snapshot['source_sha256'],manifest_sha256=snapshot['manifest_sha256'],csv_sha256=hashes['tool/model_res.csv'],rule_version=ASYM2_RULE_VERSION if asym2 else RULE_VERSION,canonical_version_root=str(base),checker_source_sha256={name:_sha((ROOT/'src'/name).read_bytes()) for name in checker_names}))
         if detailed:result['detailed_assessment']=assessment
+        if b560:
+            from .case_saved_assessment import checker_binding
+            result['binding'].update(checker_binding(spec))
     except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError) as exc:
         result['issues']=[str(exc)]
     return result
@@ -228,7 +243,7 @@ def current_summary(snapshot,*,include_review=True):
         # Re-projecting an already fail-closed summary never upgrades it and
         # keeps its original missing-file/conflict explanation stable.
         review_state=review['review_state']
-    elif review is not None and (review.get('schema')!=SCHEMA or review.get('rule_version') not in (RULE_VERSION,ASYM2_RULE_VERSION)):
+    elif review is not None and (review.get('schema')!=SCHEMA or review.get('rule_version') not in (RULE_VERSION,ASYM2_RULE_VERSION,B560_RULE_VERSION)):
         review_state='NOT_REVIEWED';review=None
     elif review is not None:
         identity=review.get('binding') or {}
@@ -245,13 +260,22 @@ def current_summary(snapshot,*,include_review=True):
             if snapshot.get(key) is not None and value is not None and snapshot.get(key)!=value:issues.append('当前复核绑定冲突：'+key)
         if not issues:
             review_state='CURRENT_BOUND_REVIEW'
-            if review.get('status') not in ('PASS','FAIL') or review.get('validity_status')!=review.get('status'):
+            directions=(review.get('current_assessment') or {}).get('directions') or {}
+            partial=(review.get('rule_version')==B560_RULE_VERSION
+                     and review.get('status')==review.get('validity_status')==review.get('task_status')=='UNKNOWN'
+                     and review.get('execution_evidence_status')=='UNKNOWN' and set(directions)=={'up','down'}
+                     and any(row.get('task_status') in ('PASS','FAIL') and row.get('evidence_status')=='PASS'
+                             for row in directions.values())
+                     and all(row.get('task_status')=='UNKNOWN' or row.get('evidence_status')=='PASS'
+                             for row in directions.values()))
+            if not partial and (review.get('status') not in ('PASS','FAIL') or review.get('validity_status')!=review.get('status')):
                 issues.append('当前复核有效性状态不足或冲突。')
             else:
                 task=review.get('task_status','UNKNOWN');completion=review.get('completion_status','UNKNOWN')
                 assessment=review.get('current_assessment') or {}
                 if any(assessment.get(k) is not None and assessment[k]!=review.get(k) for k in ('validity_status','task_status','completion_status')):issues.append('当前复核与当前检查摘要冲突。')
-                if task=='PASS' and completion!=COMPLETE or task!='PASS' and completion==COMPLETE:issues.append('当前任务状态与完成状态冲突。')
+                expected_complete=B560_COMPLETE if review.get('rule_version')==B560_RULE_VERSION else COMPLETE
+                if (task=='PASS')!=(completion==expected_complete):issues.append('当前任务状态与完成状态冲突。')
                 if task=='PASS' and review['status']=='FAIL':issues.append('严重接触异常不能归为整体任务PASS。')
                 if task=='PASS' and str(result.get('state','')).lower()=='failed' and not (review.get('legacy_center_failure_reclassified') is True and review.get('execution_evidence_status')=='PASS' and result['recorded_chain_status']=='BLOCKED_INVALID_MODEL'):
                     issues.append('当前任务通过与执行失败终态冲突。')
@@ -264,7 +288,9 @@ def current_summary(snapshot,*,include_review=True):
         if raw is not None and raw.get('review_state')=='NOT_REVIEWED' and not raw.get('binding'):review_state='NOT_REVIEWED'
         review=dict(schema=SCHEMA,rule_version=RULE_VERSION,status='UNKNOWN',validity_status='UNKNOWN',task_status='UNKNOWN',completion_status='NOT_REVIEWED' if review_state=='NOT_REVIEWED' else 'CONTACT_EVIDENCE_UNKNOWN',issues=list(dict.fromkeys(prior_issues+issues)) or ['本历史版本尚未按当前规则/源码/CSV绑定复核；原记录单列保留。'])
     review.update(physical_status='UNKNOWN',review_state=review_state,precedence_rule=ASYM2_RULE if review.get('rule_version')==ASYM2_RULE_VERSION else RULE)
-    if review.get('rule_version')!=ASYM2_RULE_VERSION:review.update(verification_disclosure())
+    if review.get('rule_version')==B560_RULE_VERSION:
+        review['precedence_rule']='B560独立双向任务检查。'
+    elif review.get('rule_version')!=ASYM2_RULE_VERSION:review.update(verification_disclosure())
     result.update(current_contact_review=review,current_review_state=review_state,task_status=review.get('task_status','UNKNOWN'),route_status=review.get('route_status','UNKNOWN'),diagnostic_status=review.get('diagnostic_status',review.get('validity_status','UNKNOWN')),overall_summary=review.get('overall_summary','EVIDENCE_UNKNOWN'),validity_status=review.get('validity_status','UNKNOWN'),completion_status=review.get('completion_status','UNKNOWN'),physical_status='UNKNOWN')
     if review_state=='CURRENT_BOUND_REVIEW' and review.get('execution_evidence_status')=='PASS':result['chain_status']=review.get('current_chain_status',result.get('chain_status'))
     if review_state=='NOT_REVIEWED':result['chain_status']='NOT_REVIEWED'
@@ -278,6 +304,16 @@ def task_conclusion(summary,*,binding_conflict=False):
     if summary.get('test_only') or summary.get('current_review_state')=='TEST_ONLY':return '仅测试数据（TEST_ONLY），不能认定真实任务完成。',False
     if binding_conflict or summary.get('current_review_state')=='BINDING_CONFLICT':return '结论未确定：结构化执行证据存在冲突，不能认定任务完成。',False
     state=str(summary.get('state','')).upper()
+    review=summary.get('current_contact_review') or {}
+    if review.get('rule_version')==B560_RULE_VERSION and summary.get('current_review_state')=='CURRENT_BOUND_REVIEW':
+        directions=(review.get('current_assessment') or {}).get('directions',{})
+        labels={'PASS':'通过','FAIL':'未完成','UNKNOWN':'未确定','NOT_RUN':'未运行'}
+        details='，'.join(label+labels.get(directions.get(key,{}).get('task_status'),'未确定') for key,label in [('up','上楼'),('down','正向下楼')])
+        passed=(state=='SUCCEEDED' and summary.get('chain_status')=='PASS' and summary.get('tool_status')=='PASS'
+                and summary.get('task_status')=='PASS' and review.get('execution_evidence_status')=='PASS'
+                and review.get('completion_status')==B560_COMPLETE and all(directions.get(k,{}).get('task_status')=='PASS' for k in ('up','down')))
+        status='任务成功' if passed else '任务未完成' if summary.get('task_status')=='FAIL' else '结果未确定'
+        return status+'（B560模型）：'+details+'。',passed
     if state in ('QUEUED','RUNNING','CANCEL_REQUESTED'):return '验证进行中，任务是否完成尚未确定。',False
     if state in ('FAILED','CANCELLED','UNCERTAIN') and summary.get('recorded_task_status')=='PASS' and summary.get('recorded_tool_status')=='PASS' and summary.get('recorded_chain_status')=='PASS':return '结论未确定：结构化执行证据存在冲突，不能认定任务完成。',False
     if state in ('CANCELLED','UNCERTAIN'):return '验证已取消或结果未确定，不能认定任务完成。',False
