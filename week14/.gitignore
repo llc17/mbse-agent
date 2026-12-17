@@ -1,0 +1,6 @@
+/projects/
+!/outputs/
+/outputs/*
+!/outputs/正式规格表/
+/outputs/正式规格表/*
+!/outputs/正式规格表/爬楼小车规格表-V2.xlsx
