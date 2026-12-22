@@ -1,0 +1,25 @@
+# V14 本地运行项目、临时产物与隐私凭据屏蔽
+/projects/
+/results/
+/m0-probe/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite3
+*.sqlite*
+*.csv
+*.log
+.studio.lock
+.env
+.env.*
+api.txt
+
+# 仅放行运行与离线单测必需的只读模板与黄金基准目录
+!/outputs/
+/outputs/*
+!/outputs/正式规格表/
+/outputs/正式规格表/*
+!/outputs/正式规格表/爬楼小车规格表-V2.xlsx
+!/outputs/导师演示_Asym2留空V2/
+!/outputs/新拟参数表_四轮极简留空V2/
+!/outputs/m1-golden/

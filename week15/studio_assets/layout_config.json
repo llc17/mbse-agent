@@ -1,0 +1,76 @@
+{
+  "schema": "v14_layout_config_v1",
+  "elkjs_version": "0.12.2",
+  "common": {
+    "elk.algorithm": "layered",
+    "elk.edgeRouting": "ORTHOGONAL",
+    "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+    "elk.randomSeed": "1",
+    "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+    "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+    "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
+    "elk.spacing.edgeEdge": "16",
+    "elk.spacing.edgeNode": "26",
+    "elk.layered.spacing.edgeEdgeBetweenLayers": "18",
+    "elk.layered.spacing.edgeNodeBetweenLayers": "28",
+    "elk.edgeLabels.placement": "CENTER",
+    "elk.spacing.labelNode": "10",
+    "elk.spacing.edgeLabel": "8"
+  },
+  "views": {
+    "GeneralView": {
+      "elk.direction": "DOWN",
+      "elk.spacing.nodeNode": "34",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "64",
+      "elk.spacing.componentComponent": "40",
+      "elk.padding": "[top=44,left=24,bottom=24,right=24]"
+    },
+    "InterconnectionView": {
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "42",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "80",
+      "elk.spacing.portPort": "22",
+      "elk.portConstraints": "FIXED_SIDE",
+      "elk.portLabels.placement": "OUTSIDE",
+      "elk.portLabels.nextToPortIfPossible": "true",
+      "elk.padding": "[top=44,left=28,bottom=28,right=28]"
+    },
+    "RequirementView": {
+      "elk.direction": "DOWN",
+      "elk.spacing.nodeNode": "32",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "76",
+      "elk.spacing.componentComponent": "36",
+      "elk.padding": "[top=44,left=24,bottom=24,right=24]"
+    }
+  },
+  "container_padding": "[top=44,left=22,bottom=22,right=22]",
+  "port_defaults": {
+    "size": 10,
+    "border_offset": 0,
+    "min_spacing": 24
+  },
+  "typography": {
+    "cjk_em": 1.0,
+    "ascii_em": 0.6,
+    "symbol_em": 0.75,
+    "bold_factor": 1.06,
+    "font_size_stereotype": 10.5,
+    "font_size_title": 13.0,
+    "font_size_subtitle": 11.5,
+    "font_size_body": 11.0,
+    "font_size_badge": 10.0,
+    "font_size_edge": 10.5,
+    "font_size_port": 9.5,
+    "line_height_stereotype": 15.0,
+    "line_height_title": 19.0,
+    "line_height_subtitle": 17.0,
+    "line_height_body": 16.5,
+    "badge_height": 18.0,
+    "badge_pad_x": 12.0,
+    "badge_gap": 6.0,
+    "pad_x": 16.0,
+    "pad_y": 10.0,
+    "section_gap": 8.0,
+    "container_header_height": 34.0
+  }
+}

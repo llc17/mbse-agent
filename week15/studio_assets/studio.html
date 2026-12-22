@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>V14 SysML 常驻交互工作台</title>
+  <link rel="stylesheet" href="/assets/studio.css" />
+</head>
+<body>
+<div class="studio-app">
+  <!-- Top Toolbar -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span id="pkg-title" class="brand-title">V14 Studio</span>
+      <span id="badge-version" class="pill pill-ver">v1</span>
+      <span id="badge-backend" class="pill pill-backend">V13MultiBody</span>
+      <span id="badge-readonly" class="pill pill-warn hidden">只读模式</span>
+      <span id="badge-dirty" class="pill pill-dirty hidden">未同步修改</span>
+      <span id="badge-struct-dirty" class="pill pill-struct hidden">结构已变更 · 需同步并重写控制区段</span>
+      <span id="badge-sse" class="pill pill-ok">实时监听中</span>
+    </div>
+    <div class="toolbar-actions">
+      <button id="btn-struct-add-part" class="btn btn-struct" title="受控新增 V14 冻结库部件（Wheel / SwingArm / Slider / Payload）">＋ 部件</button>
+      <button id="btn-struct-del-part" class="btn btn-struct" title="受控删除部件（含级联影响预览）">－ 部件</button>
+      <button id="btn-struct-conn" class="btn btn-struct" title="受控增删关节连接与 Chassis 端口">⇄ 连接/端口</button>
+      <button id="btn-struct-req" class="btn btn-struct" title="受控增删需求条款">＋ 需求</button>
+      <span class="sep"></span>
+      <button id="btn-undo" class="btn" title="撤销上次修改">↶ 撤销</button>
+      <button id="btn-redo" class="btn" title="重做修改">↷ 重做</button>
+      <span class="sep"></span>
+      <button id="btn-restore-synced" class="btn" title="还原到上次同步版">还原同步版</button>
+      <button id="btn-restore-confirmed" class="btn" title="还原到确认版">还原确认版</button>
+      <span class="sep"></span>
+      <button id="btn-drag-mode" class="btn" title="切换画布节点拖拽模式">✥ 节点拖拽: 关</button>
+      <button id="btn-reset-layout" class="btn" title="清除手动位置并重新 ELK 排版">一键重排</button>
+      <span class="sep"></span>
+      <button id="btn-confirm" class="btn" title="锁定当前 model.sysml 与 spec_audit.json 哈希">锁定确认</button>
+      <button id="btn-sync" class="btn btn-primary" title="确定性同步派生设计、Modelica 与 4 项门禁">同步修改其他</button>
+      <button id="btn-export" class="btn" title="导出 diagram.drawio 与 preview.html">导出图纸</button>
+    </div>
+  </header>
+
+  <!-- Live Validation / Conflict / Notice Banner -->
+  <div id="alert-banner" class="alert-banner hidden"></div>
+
+  <!-- Main 3-Pane Workspace -->
+  <div class="main-split">
+    <!-- Left: Model Browser Tree + Judge Summary -->
+    <aside class="left-pane">
+      <div class="pane-header">
+        <span>BrowserView · 目录树</span>
+        <button id="btn-overview" class="btn-xs">总览</button>
+      </div>
+      <div id="judge-summary" class="judge-summary hidden"></div>
+      <div id="tree-root" class="tree-scroll"></div>
+    </aside>
+
+    <!-- Center: 4 Views Canvas + Tabs -->
+    <section class="center-pane">
+      <div class="view-tabs">
+        <button class="tab-btn active" data-tab="GeneralView">1. GeneralView · 结构总览</button>
+        <button class="tab-btn" data-tab="InterconnectionView">2. InterconnectionView · 端口互联</button>
+        <button class="tab-btn" data-tab="RequirementView">3. RequirementView · 需求验证</button>
+        <button class="tab-btn" data-tab="GridView">4. GridView · 参数与追踪矩阵</button>
+        <div class="canvas-controls" id="canvas-controls">
+          <button id="btn-zoom-in" class="btn-xs">＋</button>
+          <button id="btn-zoom-out" class="btn-xs">－</button>
+          <button id="btn-fit" class="btn-xs">适应</button>
+          <button id="btn-reset-zoom" class="btn-xs">1:1</button>
+        </div>
+      </div>
+      <div class="canvas-stage" id="canvas-stage">
+        <div class="svg-viewport active" id="vp-GeneralView"></div>
+        <div class="svg-viewport" id="vp-InterconnectionView"></div>
+        <div class="svg-viewport" id="vp-RequirementView"></div>
+        <div class="grid-viewport" id="vp-GridView"></div>
+      </div>
+    </section>
+
+    <!-- Right: Controlled Inspector + Changes Panel -->
+    <aside class="right-pane">
+      <div class="pane-header">
+        <span>属性检查与受控修改</span>
+        <span id="sel-badge" class="pill pill-info">模型总览</span>
+      </div>
+      <div id="detail-panel" class="detail-scroll"></div>
+    </aside>
+  </div>
+
+  <!-- Bottom: Collapsible model.sysml Source Viewer -->
+  <section id="source-pane" class="source-pane collapsed">
+    <div class="source-header">
+      <span><strong>model.sysml</strong>（唯一物理数值正本 · 点击任意行反向定位图元）<span id="source-status"></span></span>
+      <button id="btn-toggle-source" class="btn-xs">展开源码</button>
+    </div>
+    <div id="source-scroll" class="source-scroll"></div>
+  </section>
+</div>
+
+<!-- Modal: @Locked Unlock Secondary Confirmation -->
+<div id="modal-locked" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3>🔒 二次确认：解锁用户锁定项 (@Locked)</h3>
+    <p id="modal-locked-msg"></p>
+    <div class="modal-meta" id="modal-locked-detail"></div>
+    <p class="modal-warn">确认后将移除该参数的 <code>@Locked</code> 标注、同步更新 <code>spec_audit.json</code> 并原地回写新值。</p>
+    <div class="modal-actions">
+      <button id="btn-locked-cancel" class="btn">取消</button>
+      <button id="btn-locked-confirm" class="btn btn-danger">确认解锁并修改</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Backend Switch Confirmation (V13Planar -> V13MultiBody) -->
+<div id="modal-backend" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3>⚠ 物理后端切换确认（禁止静默切换）</h3>
+    <p id="modal-backend-msg"></p>
+    <ul id="modal-backend-reasons" class="modal-list"></ul>
+    <p class="modal-warn">当前操作将把 <code>@BackendHint</code> 从 <code>V13Planar</code> 切换为 <code>V13MultiBody</code>，转换轮组平动质量并进入多体控制区段重写。是否由您明确确认切换？</p>
+    <div class="modal-actions">
+      <button id="btn-backend-cancel" class="btn">取消（保持 V13Planar）</button>
+      <button id="btn-backend-confirm" class="btn btn-danger">确认切换至 V13MultiBody</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Control Section LLM Rewrite Confirmation -->
+<div id="modal-ctrl-rewrite" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3>🧠 受控 LLM 控制区段重写确认</h3>
+    <p id="modal-ctrl-msg"></p>
+    <ul id="modal-ctrl-reasons" class="modal-list"></ul>
+    <div class="modal-meta" id="modal-ctrl-budget"></div>
+    <p class="modal-warn">LLM 仅允许输出 <code>V13_AI_CONTROL_VARS</code> 与 <code>V13_AI_CONTROL_EQUATIONS</code>，绝不改写 <code>model.sysml</code> 或锁定物理骨架，并强制过 4 项同步门禁与有限纠错上限。</p>
+    <div class="modal-actions">
+      <button id="btn-ctrl-cancel" class="btn">取消</button>
+      <button id="btn-ctrl-confirm" class="btn btn-primary">确认重写控制区段并同步</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Controlled Add Library Part -->
+<div id="modal-add-part" class="modal-backdrop hidden">
+  <div class="modal-box modal-wide">
+    <h3>＋ 受控新增库部件（仅开放 V14 冻结物理库类型）</h3>
+    <div class="form-grid">
+      <label>冻结库类型
+        <select id="ap-type">
+          <option value="Wheel">Wheel · 等效轮组</option>
+          <option value="SwingArm">SwingArm · 转动摆臂</option>
+          <option value="Slider">Slider · 直线伸缩杆</option>
+          <option value="Payload">Payload · 任务载荷</option>
+        </select>
+      </label>
+      <label>部件英文标识 (ID)
+        <input type="text" id="ap-id" placeholder="如 noseAux / frontArm / tipExt" />
+      </label>
+      <label>挂载父体
+        <select id="ap-mount"></select>
+      </label>
+      <label>中文名称（严禁含数字）
+        <input type="text" id="ap-zh" placeholder="如 前置辅助鼻轮组" />
+      </label>
+    </div>
+    <div id="ap-params-box" class="form-grid" style="margin-top:8px;"></div>
+    <p class="modal-hint">自动生成唯一短名、补齐父体 <code>MountPort</code> 与标准关节连接，并同步写入无数值重复的 <code>spec_audit.json</code>；非库自定义类型仅留在 SysML 层标为「未进入物理模型」。</p>
+    <div class="modal-actions">
+      <button id="btn-ap-cancel" class="btn">取消</button>
+      <button id="btn-ap-submit" class="btn btn-primary">原子校验并新增</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Controlled Delete Part (with Cascade Impact Preview) -->
+<div id="modal-del-part" class="modal-backdrop hidden">
+  <div class="modal-box modal-wide">
+    <h3>－ 受控删除部件（含级联影响预览）</h3>
+    <div class="form-grid">
+      <label>选择待删除部件（Chassis 不可删除）
+        <select id="dp-target"></select>
+      </label>
+    </div>
+    <div id="dp-preview-box" class="modal-meta" style="margin-top:8px;">请选择部件以查看级联影响。</div>
+    <div class="modal-actions">
+      <button id="btn-dp-cancel" class="btn">取消</button>
+      <button id="btn-dp-submit" class="btn btn-danger">确认精确删除并清理关联</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Controlled Connections & MountPorts -->
+<div id="modal-conn" class="modal-backdrop hidden">
+  <div class="modal-box modal-wide">
+    <h3>⇄ 受控管理连接与 Chassis 端口</h3>
+    <div class="detail-sec-h">新增 / 改挂关节连接</div>
+    <div class="form-grid">
+      <label>关节类型
+        <select id="cn-type">
+          <option value="RevoluteJoint">RevoluteJoint · 转动副</option>
+          <option value="PrismaticJoint">PrismaticJoint · 移动副</option>
+          <option value="FixedJoint">FixedJoint · 固连副</option>
+        </select>
+      </label>
+      <label>源部件.端口
+        <input type="text" id="cn-src" placeholder="如 chassis.auxMount 或 arm.tip" />
+      </label>
+      <label>目标部件.端口
+        <input type="text" id="cn-tgt" placeholder="如 noseWheels.hub" />
+      </label>
+      <label class="chk-label"><input type="checkbox" id="cn-replace" checked /> 替换目标部件既有挂载连接（原子改挂）</label>
+    </div>
+    <div class="modal-actions" style="margin-top:6px;">
+      <button id="btn-cn-add" class="btn btn-primary">保存连接</button>
+    </div>
+    <div class="detail-sec-h">已有连接与 Chassis 安装端口</div>
+    <div id="cn-list-box" class="modal-meta"></div>
+    <div class="edit-row" style="margin-top:8px;">
+      <input type="text" id="pt-new-name" class="edit-input" placeholder="新增 Chassis MountPort 名称（如 auxMount）" />
+      <button id="btn-pt-add" class="btn">＋ 新增端口</button>
+    </div>
+    <div class="modal-actions">
+      <button id="btn-cn-close" class="btn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Controlled Requirements -->
+<div id="modal-req" class="modal-backdrop hidden">
+  <div class="modal-box modal-wide">
+    <h3>＋ 受控管理需求条款</h3>
+    <div class="form-grid">
+      <label>需求短名（可选）
+        <input type="text" id="rq-short" placeholder="如 R_PORTABLE" />
+      </label>
+      <label>需求定义名 (ASCII)
+        <input type="text" id="rq-def" placeholder="如 PortableRequirement" />
+      </label>
+      <label>定性说明（严禁含数字）
+        <input type="text" id="rq-doc" placeholder="如 整车具备便携搬运能力" />
+      </label>
+      <label>Judge 指标键（留空标为未自动验证）
+        <input type="text" id="rq-key" placeholder="可选，如 task.conclusion" />
+      </label>
+    </div>
+    <div class="modal-actions" style="margin-top:6px;">
+      <button id="btn-rq-add" class="btn btn-primary">新增需求</button>
+    </div>
+    <div class="detail-sec-h">已有需求清单</div>
+    <div id="rq-list-box" class="modal-meta"></div>
+    <div class="modal-actions">
+      <button id="btn-rq-close" class="btn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast notification -->
+<div id="toast" class="toast hidden"></div>
+
+<script src="/assets/studio.js"></script>
+</body>
+</html>

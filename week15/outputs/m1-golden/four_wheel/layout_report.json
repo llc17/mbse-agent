@@ -1,0 +1,120 @@
+{
+  "schema": "v14_layout_report_v1",
+  "package_name": "FourWheelVehicle",
+  "elkjs_version": "0.12.2",
+  "random_seed": "1",
+  "all_views_passed": true,
+  "views": {
+    "GeneralView": {
+      "view_name": "GeneralView",
+      "all_passed": true,
+      "node_count": 17,
+      "port_count": 0,
+      "edge_count": 10,
+      "canvas_width": 1936.0,
+      "canvas_height": 1124.0,
+      "layout_ms": 423,
+      "checks": {
+        "no_node_overlap": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "ports_on_border": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_orthogonal": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_no_node_crossing": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "text_no_overflow": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        }
+      }
+    },
+    "InterconnectionView": {
+      "view_name": "InterconnectionView",
+      "all_passed": true,
+      "node_count": 4,
+      "port_count": 6,
+      "edge_count": 3,
+      "canvas_width": 1007.0,
+      "canvas_height": 606.0,
+      "layout_ms": 65,
+      "checks": {
+        "no_node_overlap": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "ports_on_border": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_orthogonal": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_no_node_crossing": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "text_no_overflow": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        }
+      }
+    },
+    "RequirementView": {
+      "view_name": "RequirementView",
+      "all_passed": true,
+      "node_count": 7,
+      "port_count": 0,
+      "edge_count": 10,
+      "canvas_width": 1631.0,
+      "canvas_height": 890.0,
+      "layout_ms": 35,
+      "checks": {
+        "no_node_overlap": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "ports_on_border": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_orthogonal": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "edges_no_node_crossing": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        },
+        "text_no_overflow": {
+          "passed": true,
+          "violation_count": 0,
+          "violations": []
+        }
+      }
+    }
+  }
+}

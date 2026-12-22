@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg class="v14-svg" data-view="RequirementView" viewBox="0 0 1671 986" width="1671" height="986" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="v14-requirementview-comp-diamond" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M1,6 L6,2.5 L11,6 L6,9.5 Z" fill="#1e3a8a" stroke="#1e3a8a" stroke-width="1"/>
+    </marker>
+    <marker id="v14-requirementview-type-tri-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M11,1.5 L2,6 L11,10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+    </marker>
+    <marker id="v14-requirementview-open-verify" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M2,2 L10,6 L2,10" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-requirementview-open-satisfy-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M10,2 L2,6 L10,10" fill="none" stroke="#b45309" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-requirementview-open-uses" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M2,2 L10,6 L2,10" fill="none" stroke="#0e7490" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-requirementview-joint-revolute" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1,2 L10,6 L1,10 Z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="v14-requirementview-joint-prismatic" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1,2 L10,6 L1,10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="v14-requirementview-joint-fixed" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M2,2 L10,6 L2,10 Z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1671" height="986" fill="#f8fafc"/>
+  <rect x="8" y="8" width="1655" height="970" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M8,8 H379.2 L369.2,34 H8 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.1"/>
+  <text x="18" y="25.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" font-weight="700" fill="#1e293b">req [package] FourWheelVehicle::Requirements</text>
+  <text x="1651" y="25.5" text-anchor="end" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" fill="#64748b">ELK 0.12.2 · seed=1 · DOWN</text>
+  <g class="v14-diagram-layer" transform="translate(20,50)">
+    <g class="v14-clickable v14-node" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>SimulationJudge (仿真轨迹与可信度自动判读) [L254-L263]</title>
+      <rect class="v14-box" x="606" y="44" width="375" height="144" rx="0" fill="#f6fffe" stroke="#0f766e" stroke-width="1.6"/>
+      <rect x="606.8" y="44.8" width="373.4" height="64.2" fill="#ccfbf1"/>
+      <line x1="606" y1="109" x2="981" y2="109" stroke="#0f766e" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="606" y="44" width="375" height="144" rx="0" fill="none" stroke="#0f766e" stroke-width="1.6"/>
+      <text x="793.5" y="64.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«verification def»</text>
+      <text x="793.5" y="82" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#134e4a">SimulationJudge</text>
+      <text x="793.5" y="99.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">仿真轨迹与可信度自动判读</text>
+      <rect x="622" y="113" width="84.5" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(627,116.5)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="639.5" y="125.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">验证需求 ×5</text>
+      <text x="622" y="150" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">subject vehicle : ClimbingVehicle</text>
+      <text x="622" y="166.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">verify: intrusionReq, compressionReq, energyReq ...</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="req:R_INTRUSION" data-view="RequirementView" data-start-line="208" data-end-line="214">
+      <title>&lt;R_INTRUSION&gt; IntrusionLimit (usage: intrusionReq) [L208-L214]</title>
+      <rect class="v14-box" x="334" y="366.5" width="276" height="177" rx="0" fill="#fffdf5" stroke="#b45309" stroke-width="1.6"/>
+      <rect x="334.8" y="367.3" width="274.4" height="64.2" fill="#fef3c7"/>
+      <line x1="334" y1="431.5" x2="610" y2="431.5" stroke="#b45309" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="334" y="366.5" width="276" height="177" rx="0" fill="none" stroke="#b45309" stroke-width="1.6"/>
+      <text x="472" y="387" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«requirement»</text>
+      <text x="472" y="404.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#78350f">&lt;R_INTRUSION&gt; IntrusionLimit</text>
+      <text x="472" y="422" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">usage: intrusionReq</text>
+      <rect x="350" y="435.5" width="65" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(355,439)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="367.5" y="448.1" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">自动验证</text>
+      <text x="350" y="472.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">各轮轮心穿入地形实体距离不超过可信度上限</text>
+      <text x="350" y="489" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">约束: maxCenterIntrusion &lt;= 1e-07</text>
+      <text x="350" y="505.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">judge: credibility.terrain_geometry_</text>
+      <text x="350" y="522" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">by_wheel.*.center_intrusion_m.value</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="req:R_COMPRESSION" data-view="RequirementView" data-start-line="215" data-end-line="221">
+      <title>&lt;R_COMPRESSION&gt; CompressionLimit (usage: compressionReq) [L215-L221]</title>
+      <rect class="v14-box" x="642" y="366.5" width="303" height="177" rx="0" fill="#fffdf5" stroke="#b45309" stroke-width="1.6"/>
+      <rect x="642.8" y="367.3" width="301.4" height="64.2" fill="#fef3c7"/>
+      <line x1="642" y1="431.5" x2="945" y2="431.5" stroke="#b45309" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="642" y="366.5" width="303" height="177" rx="0" fill="none" stroke="#b45309" stroke-width="1.6"/>
+      <text x="793.5" y="387" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«requirement»</text>
+      <text x="793.5" y="404.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#78350f">&lt;R_COMPRESSION&gt; CompressionLimit</text>
+      <text x="793.5" y="422" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">usage: compressionReq</text>
+      <rect x="658" y="435.5" width="65" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(663,439)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="675.5" y="448.1" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">自动验证</text>
+      <text x="658" y="472.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">各轮接触压入量相对半径之比不超过可信度上限</text>
+      <text x="658" y="489" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">约束: maxCompressionRatio &lt;= 0.2</text>
+      <text x="658" y="505.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">judge: credibility.terrain_geometry_</text>
+      <text x="658" y="522" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">by_wheel.*.penetration_ratio.value</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="req:R_ENERGY" data-view="RequirementView" data-start-line="222" data-end-line="228">
+      <title>&lt;R_ENERGY&gt; EnergyResidualLimit (usage: energyReq) [L222-L228]</title>
+      <rect class="v14-box" x="977" y="358" width="287" height="194" rx="0" fill="#fffdf5" stroke="#b45309" stroke-width="1.6"/>
+      <rect x="977.8" y="358.8" width="285.4" height="64.2" fill="#fef3c7"/>
+      <line x1="977" y1="423" x2="1264" y2="423" stroke="#b45309" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="977" y="358" width="287" height="194" rx="0" fill="none" stroke="#b45309" stroke-width="1.6"/>
+      <text x="1120.5" y="378.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«requirement»</text>
+      <text x="1120.5" y="396" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#78350f">&lt;R_ENERGY&gt; EnergyResidualLimit</text>
+      <text x="1120.5" y="413.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">usage: energyReq</text>
+      <rect x="993" y="427" width="65" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(998,430.5)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="1010.5" y="439.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">自动验证</text>
+      <text x="993" y="464" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">系统机械能、驱动功与耗散能量平衡残差比不超</text>
+      <text x="993" y="480.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">过可信度上限</text>
+      <text x="993" y="497" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">约束: energyResidualRatio &lt;= 0.01</text>
+      <text x="993" y="513.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">judge: credibility.integrated_energy</text>
+      <text x="993" y="530" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">_residual_ratio.value</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="req:R_TIP_OVER" data-view="RequirementView" data-start-line="229" data-end-line="235">
+      <title>&lt;R_TIP_OVER&gt; TipOverLimit (usage: tipOverReq) [L229-L235]</title>
+      <rect class="v14-box" x="1296" y="374.5" width="311" height="161" rx="0" fill="#fffdf5" stroke="#b45309" stroke-width="1.6"/>
+      <rect x="1296.8" y="375.3" width="309.4" height="64.2" fill="#fef3c7"/>
+      <line x1="1296" y1="439.5" x2="1607" y2="439.5" stroke="#b45309" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="1296" y="374.5" width="311" height="161" rx="0" fill="none" stroke="#b45309" stroke-width="1.6"/>
+      <text x="1451.5" y="395" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«requirement»</text>
+      <text x="1451.5" y="412.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#78350f">&lt;R_TIP_OVER&gt; TipOverLimit</text>
+      <text x="1451.5" y="430" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">usage: tipOverReq</text>
+      <rect x="1312" y="443.5" width="65" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(1317,447)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="1329.5" y="456.1" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">自动验证</text>
+      <text x="1312" y="480.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">全程车身俯仰角保持在非翻覆安全区间内</text>
+      <text x="1312" y="497" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">约束: pitchDeg &gt; -90.0 and pitchDeg &lt; 90.0</text>
+      <text x="1312" y="513.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">judge: tip_over.occurred</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="req:R_MISSION" data-view="RequirementView" data-start-line="236" data-end-line="240">
+      <title>&lt;R_MISSION&gt; MissionCompletion (usage: missionReq) [L236-L240]</title>
+      <rect class="v14-box" x="24" y="358" width="278" height="194" rx="0" fill="#fffdf5" stroke="#b45309" stroke-width="1.6"/>
+      <rect x="24.8" y="358.8" width="276.4" height="64.2" fill="#fef3c7"/>
+      <line x1="24" y1="423" x2="302" y2="423" stroke="#b45309" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="24" y="358" width="278" height="194" rx="0" fill="none" stroke="#b45309" stroke-width="1.6"/>
+      <text x="163" y="378.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«requirement»</text>
+      <text x="163" y="396" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#78350f">&lt;R_MISSION&gt; MissionCompletion</text>
+      <text x="163" y="413.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">usage: missionReq</text>
+      <rect x="40" y="427" width="65" height="18" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="0.9"/>
+<g transform="translate(45,430.5)"><path d="M1.5,5.8 L4.2,8.5 L8.8,2.6" fill="none" stroke="#166534" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="57.5" y="439.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#166534">自动验证</text>
+      <text x="40" y="464" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">过程判定任务完成条件，覆盖阶段：全部车轮登</text>
+      <text x="40" y="480.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">上顶部平台、顶部平台继续前行；</text>
+      <text x="40" y="497" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">最终结论由轨迹判读产出</text>
+      <text x="40" y="513.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">约束: 过程判定 (无标量阈值)</text>
+      <text x="40" y="530" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">judge: task.conclusion</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="def:ClimbingVehicle" data-view="RequirementView" data-start-line="145" data-end-line="201">
+      <title>vehicle : ClimbingVehicle (被验整车系统 (FourWheelVehicle)) [L145-L201]</title>
+      <rect class="v14-box" x="671" y="722" width="245" height="144" rx="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <path d="M681.8,722.8 H905.2 A10,10 0 0,1 915.2,732.8 V787 H671.8 V732.8 A10,10 0 0,1 681.8,722.8 Z" fill="#bae6fd"/>
+      <line x1="671" y1="787" x2="916" y2="787" stroke="#0f4c81" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="671" y="722" width="245" height="144" rx="10" fill="none" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="793.5" y="742.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«part»</text>
+      <text x="793.5" y="760" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#0c4a6e">vehicle : ClimbingVehicle</text>
+      <text x="793.5" y="777.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">被验整车系统 (FourWheelVehicle)</text>
+      <rect x="687" y="791" width="168" height="18" rx="9" fill="#e0e7ff" stroke="#4f46e5" stroke-width="0.9"/>
+      <text x="693" y="803.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#3730a3">@BackendHint: V13MultiBody</text>
+      <text x="687" y="828" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">轮组: 2 · 活动机构: 0 · 连接: 3</text>
+      <text x="687" y="844.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">地形: 纯上 · 求解器: DASSL</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>«verify» [L254-L263]</title>
+      <polyline points="731,188 731,234 472,234 472,366.5" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="731,188 731,234 472,234 472,366.5" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#v14-requirementview-open-verify)" stroke-linejoin="miter"/>
+      <rect x="398" y="264" width="66" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="431" y="277.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«verify»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>«verify» [L254-L263]</title>
+      <polyline points="793.5,188 793.5,366.5" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="793.5,188 793.5,366.5" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#v14-requirementview-open-verify)" stroke-linejoin="miter"/>
+      <rect x="719.5" y="264" width="66" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="752.5" y="277.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«verify»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>«verify» [L254-L263]</title>
+      <polyline points="856,188 856,234 1120.5,234 1120.5,358" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="856,188 856,234 1120.5,234 1120.5,358" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#v14-requirementview-open-verify)" stroke-linejoin="miter"/>
+      <rect x="1046.5" y="264" width="66" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="1079.5" y="277.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«verify»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>«verify» [L254-L263]</title>
+      <polyline points="918.5,188 918.5,216 1451.5,216 1451.5,374.5" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="918.5,188 918.5,216 1451.5,216 1451.5,374.5" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#v14-requirementview-open-verify)" stroke-linejoin="miter"/>
+      <rect x="1377.5" y="264" width="66" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="1410.5" y="277.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«verify»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="verif:SimulationJudge" data-view="RequirementView" data-start-line="254" data-end-line="263">
+      <title>«verify» [L254-L263]</title>
+      <polyline points="668.5,188 668.5,216 163,216 163,358" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="668.5,188 668.5,216 163,216 163,358" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#v14-requirementview-open-verify)" stroke-linejoin="miter"/>
+      <rect x="89" y="264" width="66" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="122" y="277.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«verify»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="req:R_INTRUSION" data-view="RequirementView" data-start-line="248" data-end-line="248">
+      <title>«satisfy» [L248-L248]</title>
+      <polyline points="472,543.5 472,674 752.67,674 752.67,722" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="472,543.5 472,674 752.67,674 752.67,722" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6,4" marker-start="url(#v14-requirementview-open-satisfy-start)" stroke-linejoin="miter"/>
+      <rect x="392" y="628" width="72" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="428" y="641.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«satisfy»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="req:R_COMPRESSION" data-view="RequirementView" data-start-line="249" data-end-line="249">
+      <title>«satisfy» [L249-L249]</title>
+      <polyline points="793.5,543.5 793.5,722" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="793.5,543.5 793.5,722" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6,4" marker-start="url(#v14-requirementview-open-satisfy-start)" stroke-linejoin="miter"/>
+      <rect x="713.5" y="628" width="72" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="749.5" y="641.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«satisfy»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="req:R_ENERGY" data-view="RequirementView" data-start-line="250" data-end-line="250">
+      <title>«satisfy» [L250-L250]</title>
+      <polyline points="1120.5,552 1120.5,674 834.33,674 834.33,722" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="1120.5,552 1120.5,674 834.33,674 834.33,722" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6,4" marker-start="url(#v14-requirementview-open-satisfy-start)" stroke-linejoin="miter"/>
+      <rect x="1040.5" y="628" width="72" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="1076.5" y="641.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«satisfy»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="req:R_TIP_OVER" data-view="RequirementView" data-start-line="251" data-end-line="251">
+      <title>«satisfy» [L251-L251]</title>
+      <polyline points="1451.5,535.5 1451.5,692 875.17,692 875.17,722" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="1451.5,535.5 1451.5,692 875.17,692 875.17,722" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6,4" marker-start="url(#v14-requirementview-open-satisfy-start)" stroke-linejoin="miter"/>
+      <rect x="1371.5" y="628" width="72" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="1407.5" y="641.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«satisfy»</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="req:R_MISSION" data-view="RequirementView" data-start-line="252" data-end-line="252">
+      <title>«satisfy» [L252-L252]</title>
+      <polyline points="163,552 163,692 711.83,692 711.83,722" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="163,552 163,692 711.83,692 711.83,722" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6,4" marker-start="url(#v14-requirementview-open-satisfy-start)" stroke-linejoin="miter"/>
+      <rect x="83" y="628" width="72" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="119" y="641.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">«satisfy»</text>
+    </g>
+  </g>
+  <text x="20" y="968" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="9.5" fill="#64748b">图例：直角框 = 定义 (def)  |  圆角框 = 用法 (part)  |  □ = 贴边端口 (MountPort)  |  橙徽章 = 等效组 (@Equivalent)  |  红锁徽章 = 用户锁定 (@Locked)</text>
+</svg>

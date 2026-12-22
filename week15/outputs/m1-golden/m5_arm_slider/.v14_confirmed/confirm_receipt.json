@@ -1,0 +1,12 @@
+{
+  "schema": "v14_confirm_receipt_v1",
+  "status": "CONFIRMED",
+  "actor": "studio_user",
+  "note": "",
+  "confirmed_utc": "2026-12-18T02:01:32.850525+00:00",
+  "package_name": "M5ArmSliderVehicle",
+  "backend_hint": "V13MultiBody",
+  "sysml_sha256": "9ac66aa32977c93c5008e0362312a13720fde710b3d091d8b426a6f50cdc9cad",
+  "spec_audit_sha256": "22dd0897e555eb91043e06ea8406c8be59324f6ebacfc962bc2dfdaede93c3ac",
+  "code_generated": false
+}

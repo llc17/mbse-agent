@@ -1,0 +1,11 @@
+{
+  "version_id": "v1",
+  "parent_version": null,
+  "backend": "V13MultiBody",
+  "created_utc": "2026-12-18T02:01:28.634240+00:00",
+  "hashes": {
+    "sysml_sha256": "9ac66aa32977c93c5008e0362312a13720fde710b3d091d8b426a6f50cdc9cad",
+    "spec_audit_sha256": "22dd0897e555eb91043e06ea8406c8be59324f6ebacfc962bc2dfdaede93c3ac"
+  },
+  "immutable": true
+}

@@ -1,0 +1,8 @@
+# V14 运行与离线测试依赖（按实际 import 与当前验证环境核对，不擅自升级）
+openpyxl>=3.1.5
+python-dotenv>=1.0.0
+sysmlpy>=0.34.1
+antlr4-python3-runtime>=4.13.2
+
+# 可选：仅显式启用 v14_core/design_tool_server.py 的 MCP stdio 通道时需要
+# mcp>=1.20.0

@@ -1,0 +1,373 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="v14-sysml" modified="2026-12-17T09:28:46Z" agent="V14-SysML-Exporter/1.0" version="1.0" type="device">
+  <diagram id="general-view" name="GeneralView-架构定义">
+    <mxGraphModel dx="2076" dy="1352" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2076" pageHeight="1352" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="general-view__frame_banner" value="gv [package] FlatCruiseVehicle" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fontStyle=1;fontSize=11;fillColor=#e2e8f0;strokeColor=#94a3b8;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="268" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__pkg_Library" value="«package» &lt;b&gt;Library&lt;/b&gt; · 元件库定义层" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;dashed=1;dashPattern=6 3;fillColor=#f8fafc;strokeColor=#94a3b8;strokeWidth=1.4;fontColor=#334155;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="64" y="92" width="1888" height="295" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__pkg_Vehicle" value="«package» &lt;b&gt;Vehicle&lt;/b&gt; · 整车部件用法层" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;dashed=1;dashPattern=6 3;fillColor=#f8fafc;strokeColor=#94a3b8;strokeWidth=1.4;fontColor=#334155;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="541.83" y="507" width="1292" height="427" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_Chassis" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Chassis&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;车架总成定义&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;bodyMass, pitchInertia&lt;br/&gt;initialBodyX/Z/Pitch, speedTarget&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1162" y="162" width="256" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_Payload" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Payload&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;任务载荷定义&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#f1f5f9;border:1px solid #94a3b8;color:#475569;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;库预留 · 本车未用&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;port base : MountPort&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;;opacity=65" vertex="1" parent="1">
+          <mxGeometry x="263" y="144" width="177" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_Wheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;等效轮组定义&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;radius, wheelMass, torqueLimit&lt;br/&gt;wheelInertia = 0.5*m*r²&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1438" y="162" width="236" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_SwingArm" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;SwingArm&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;转动摆臂定义&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;armDx, phiMin/MaxDeg&lt;br/&gt;maxTorque, maxOmega&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="716" y="162" width="170" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_Slider" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Slider&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;直线伸缩杆定义&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#f1f5f9;border:1px solid #94a3b8;color:#475569;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;库预留 · 本车未用&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;axisX/Z, sMin/sMax&lt;br/&gt;maxForce, maxSpeed&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1e40af;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;;opacity=65" vertex="1" parent="1">
+          <mxGeometry x="86" y="136" width="157" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_RevoluteJoint" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«connection def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;RevoluteJoint&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;转动副连接&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#f1f5f9;border:1px solid #94a3b8;color:#475569;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;本车实例 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;end parent / child : MountPort&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#4338ca;strokeWidth=1.6;fontColor=#312e81;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="460" y="144" width="236" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_PrismaticJoint" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«connection def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;PrismaticJoint&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;移动副连接&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#f1f5f9;border:1px solid #94a3b8;color:#475569;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;库预留 · 本车未用&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;end parent / child : MountPort&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#4338ca;strokeWidth=1.6;fontColor=#312e81;fontFamily=Microsoft YaHei;;opacity=65" vertex="1" parent="1">
+          <mxGeometry x="906" y="144" width="236" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_FixedJoint" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«connection def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;FixedJoint&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;固连副连接&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#f1f5f9;border:1px solid #94a3b8;color:#475569;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;库预留 · 本车未用&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;end parent / child : MountPort&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#4338ca;strokeWidth=1.6;fontColor=#312e81;fontFamily=Microsoft YaHei;;opacity=65" vertex="1" parent="1">
+          <mxGeometry x="1694" y="144" width="236" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__def_ClimbingVehicle" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;ClimbingVehicle&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;整车装配定义&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#e0e7ff;border:1px solid #4f46e5;color:#3730a3;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;@BackendHint: V13MultiBody&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;部件: 5 · 关节: 4&lt;br/&gt;轮组: 3 · 活动机构: 1&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.6;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="958.83" y="551" width="206" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__part_chassis" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P1&amp;gt; chassis : Chassis&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;车架-电池-任务载荷组合体&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;bodyMass = 26 kg&lt;br/&gt;pitchInertia = 1.33 kg·m²&lt;br/&gt;init = (0.5, 0.155) m&lt;br/&gt;speedTarget = 0.3 m/s&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#0369a1;strokeWidth=1.6;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1072.83" y="735" width="220" height="177" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__part_frontWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P2&amp;gt; frontWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;前主轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.12 m, dx=0.26, dz=-0.035&lt;br/&gt;主动 T≤20 N·m, μ=0.85&lt;br/&gt;Iw = 0.0144 (公式)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1575.83" y="735" width="236" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__part_rearWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P3&amp;gt; rearWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;后主轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.12 m, dx=-0.26, dz=-0.035&lt;br/&gt;主动 T≤20 N·m, μ=0.85&lt;br/&gt;Iw = 0.0144 (公式)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1312.83" y="735" width="243" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__part_noseWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P5&amp;gt; noseWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;鼻轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×1&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.07 m, dx=0, dz=0&lt;br/&gt;从动 (T=0), μ=0.85&lt;br/&gt;Iw = 0.0012 (覆写)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="563.83" y="735" width="220" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__part_armFront" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P4&amp;gt; armFront : SwingArm&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;前置同步摆臂&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×8&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;dx=0.32, dz=-0.005, L=0.18 m&lt;br/&gt;φ ∈ [-20°, 30°]&lt;br/&gt;T≤30 N·m, ω≤1.2 rad/s&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.6;fontColor=#4c1d95;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="803.83" y="735" width="237" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__pkg_Environment" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«package»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Environment&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;地形与环境参数&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;类型: 自定义折线  g=9.81 m/s²&lt;br/&gt;折线竖面: 0 处 · levels=[0]&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#0e7490;strokeWidth=1.6;fontColor=#155e75;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="828.08" y="1085" width="216" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__pkg_Solver" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«package»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;Solver&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;数值求解器配置&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;DASSL · stopTime=20 s&lt;br/&gt;dt=0.01 s, h_max=0.001 s&lt;br/&gt;tol=1e-06&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#334155;strokeWidth=1.6;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1078.08" y="1085" width="197" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="general-view__gv_comp_part_chassis" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1e3a8a;strokeWidth=1.7;startArrow=diamondThin;startFill=1;endArrow=none;endFill=0;exitX=0.62;exitY=1;exitDx=0;exitDy=0;entryX=0.33;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__part_chassis">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1087.58" y="725" />
+              <mxPoint x="1146.17" y="725" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_type_part_chassis" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.3;dashed=1;dashPattern=6 4;startArrow=block;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.67;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_Chassis" target="general-view__part_chassis">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1290" y="290" />
+              <mxPoint x="1517" y="290" />
+              <mxPoint x="1517" y="456" />
+              <mxPoint x="1219.5" y="456" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_comp_part_frontWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1e3a8a;strokeWidth=1.7;startArrow=diamondThin;startFill=1;endArrow=none;endFill=0;exitX=0.88;exitY=1;exitDx=0;exitDy=0;entryX=0.33;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__part_frontWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1139.08" y="705" />
+              <mxPoint x="1654.5" y="705" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_type_part_frontWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.3;dashed=1;dashPattern=6 4;startArrow=block;startFill=0;endArrow=none;endFill=0;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.67;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_Wheel" target="general-view__part_frontWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1615" y="420" />
+              <mxPoint x="1733.17" y="420" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_comp_part_rearWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1e3a8a;strokeWidth=1.7;startArrow=diamondThin;startFill=1;endArrow=none;endFill=0;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.33;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__part_rearWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1113.33" y="715" />
+              <mxPoint x="1393.83" y="715" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_type_part_rearWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.3;dashed=1;dashPattern=6 4;startArrow=block;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.67;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_Wheel" target="general-view__part_rearWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1556" y="474" />
+              <mxPoint x="1474.83" y="474" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_comp_part_noseWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1e3a8a;strokeWidth=1.7;startArrow=diamondThin;startFill=1;endArrow=none;endFill=0;exitX=0.12;exitY=1;exitDx=0;exitDy=0;entryX=0.67;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__part_noseWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="984.58" y="705" />
+              <mxPoint x="710.5" y="705" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_type_part_noseWheel" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.3;dashed=1;dashPattern=6 4;startArrow=block;startFill=0;endArrow=none;endFill=0;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.33;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_Wheel" target="general-view__part_noseWheel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1497" y="420" />
+              <mxPoint x="637.17" y="420" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_comp_part_armFront" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1e3a8a;strokeWidth=1.7;startArrow=diamondThin;startFill=1;endArrow=none;endFill=0;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.67;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__part_armFront">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1010.33" y="715" />
+              <mxPoint x="961.83" y="715" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_type_part_armFront" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=1.3;dashed=1;dashPattern=6 4;startArrow=block;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.33;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_SwingArm" target="general-view__part_armFront">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="801" y="300" />
+              <mxPoint x="1507" y="300" />
+              <mxPoint x="1507" y="438" />
+              <mxPoint x="882.83" y="438" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_uses_pkg_Environment" value="«uses»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0e7490;strokeWidth=1.4;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.38;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__pkg_Environment">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1036.08" y="705" />
+              <mxPoint x="1050.83" y="705" />
+              <mxPoint x="1050.83" y="967" />
+              <mxPoint x="936.08" y="967" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="general-view__gv_uses_pkg_Solver" value="«uses»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0e7490;strokeWidth=1.4;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="general-view__def_ClimbingVehicle" target="general-view__pkg_Solver">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1061.83" y="967" />
+              <mxPoint x="1176.58" y="967" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="interconnection-view" name="InterconnectionView-端口互联">
+    <mxGraphModel dx="1718" dy="827" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1718" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="interconnection-view__frame_banner" value="ibd [part def] FlatCruiseVehicle::ClimbingVehicle" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fontStyle=1;fontSize=11;fillColor=#e2e8f0;strokeColor=#94a3b8;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="420" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__part_chassis" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P1&amp;gt; chassis : Chassis&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;车架-电池-任务载荷组合体&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;bodyMass = 26 kg&lt;br/&gt;pitchInertia = 1.33 kg·m²&lt;br/&gt;init = (0.5, 0.155) m&lt;br/&gt;speedTarget = 0.3 m/s&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#0369a1;strokeWidth=1.6;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="68" y="287" width="220" height="177" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_chassis_frontAxleMount" value="frontAxleMount" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=east;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=right;align=left;verticalLabelPosition=bottom;verticalAlign=top;spacingLeft=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_chassis">
+          <mxGeometry x="220" y="36.75" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_chassis_rearAxleMount" value="rearAxleMount" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=east;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=right;align=left;verticalLabelPosition=bottom;verticalAlign=top;spacingLeft=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_chassis">
+          <mxGeometry x="220" y="130.25" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_chassis_armPivot" value="armPivot" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=east;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=right;align=left;verticalLabelPosition=bottom;verticalAlign=top;spacingLeft=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_chassis">
+          <mxGeometry x="220" y="83.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__part_frontWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P2&amp;gt; frontWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;前主轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.12 m, dx=0.26, dz=-0.035&lt;br/&gt;主动 T≤20 N·m, μ=0.85&lt;br/&gt;Iw = 0.0144 (公式)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="767" y="92" width="236" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_frontWheel_hub" value="hub" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=west;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=left;align=right;verticalLabelPosition=bottom;verticalAlign=top;spacingRight=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_frontWheel">
+          <mxGeometry x="-10" y="75.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__part_rearWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P3&amp;gt; rearWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;后主轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×4&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.12 m, dx=-0.26, dz=-0.035&lt;br/&gt;主动 T≤20 N·m, μ=0.85&lt;br/&gt;Iw = 0.0144 (公式)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="767" y="498" width="243" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_rearWheel_hub" value="hub" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=west;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=left;align=right;verticalLabelPosition=bottom;verticalAlign=top;spacingRight=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_rearWheel">
+          <mxGeometry x="-10" y="75.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__part_noseWheel" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P5&amp;gt; noseWheel : Wheel&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;鼻轮组&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#fef3c7;border:1px solid #d97706;color:#92400e;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;左右等效 ×2&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×1&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;r = 0.07 m, dx=0, dz=0&lt;br/&gt;从动 (T=0), μ=0.85&lt;br/&gt;Iw = 0.0012 (覆写)&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#1d4ed8;strokeWidth=1.6;fontColor=#1e3a8a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1370" y="295" width="220" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_noseWheel_hub" value="hub" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=west;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=left;align=right;verticalLabelPosition=bottom;verticalAlign=top;spacingRight=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_noseWheel">
+          <mxGeometry x="-10" y="75.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__part_armFront" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;P4&amp;gt; armFront : SwingArm&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;前置同步摆臂&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定 ×8&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;dx=0.32, dz=-0.005, L=0.18 m&lt;br/&gt;φ ∈ [-20°, 30°]&lt;br/&gt;T≤30 N·m, ω≤1.2 rad/s&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#6d28d9;strokeWidth=1.6;fontColor=#4c1d95;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="767" y="295" width="237" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_armFront_base" value="base" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=west;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=left;align=right;verticalLabelPosition=bottom;verticalAlign=top;spacingRight=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_armFront">
+          <mxGeometry x="-10" y="75.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__port_armFront_tip" value="tip" style="shape=rectangle;whiteSpace=wrap;html=1;connectable=1;resizable=0;portConstraint=east;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.5;fontSize=9;fontColor=#475569;fontFamily=Consolas;labelPosition=right;align=left;verticalLabelPosition=bottom;verticalAlign=top;spacingLeft=3;spacingTop=2;" vertex="1" connectable="1" parent="interconnection-view__part_armFront">
+          <mxGeometry x="237" y="75.5" width="10" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__conn_J1" value="J1 · Revolute (主动 20 N·m)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1d4ed8;strokeWidth=2.0;startArrow=none;startFill=0;endArrow=classic;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="interconnection-view__port_chassis_frontAxleMount" target="interconnection-view__port_frontWheel_hub">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="413" y="328.75" />
+              <mxPoint x="413" y="172.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="interconnection-view__conn_J2" value="J2 · Revolute (主动 20 N·m)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1d4ed8;strokeWidth=2.0;startArrow=none;startFill=0;endArrow=classic;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="interconnection-view__port_chassis_rearAxleMount" target="interconnection-view__port_rearWheel_hub">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="413" y="422.25" />
+              <mxPoint x="413" y="578.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="interconnection-view__conn_J3" value="J3 · Revolute (摆臂 30 N·m)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1d4ed8;strokeWidth=2.0;startArrow=none;startFill=0;endArrow=classic;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="interconnection-view__port_chassis_armPivot" target="interconnection-view__port_armFront_base">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="interconnection-view__conn_J4" value="J4 · Revolute (从动)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1d4ed8;strokeWidth=2.0;startArrow=none;startFill=0;endArrow=classic;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="interconnection-view__port_armFront_tip" target="interconnection-view__port_noseWheel_hub">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="requirement-view" name="RequirementView-需求与验证">
+    <mxGraphModel dx="2180" dy="1094" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2180" pageHeight="1094" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="requirement-view__frame_banner" value="req [package] FlatCruiseVehicle::Requirements" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fontStyle=1;fontSize=11;fillColor=#e2e8f0;strokeColor=#94a3b8;fontColor=#1e293b;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="388" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__verif_SimulationJudge" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«verification def»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;SimulationJudge&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;仿真轨迹与可信度自动判读&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 验证需求 ×6&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;subject vehicle : ClimbingVehicle&lt;br/&gt;verify: intrusionReq, compressionReq, energyReq ...&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ccfbf1;strokeColor=#0f766e;strokeWidth=1.6;fontColor=#134e4a;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="809.5" y="92" width="375" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_INTRUSION" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_INTRUSION&amp;gt; IntrusionLimit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: intrusionReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;各轮轮心穿入地形实体距离不超过可信度上限&lt;br/&gt;约束: maxCenterIntrusion &amp;lt;= 1e-07&lt;br/&gt;judge: credibility.terrain_geometry_&lt;br/&gt;by_wheel.*.center_intrusion_m.value&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="374" y="438.5" width="276" height="177" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_COMPRESSION" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_COMPRESSION&amp;gt; CompressionLimit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: compressionReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;各轮接触压入量相对半径之比不超过可信度上限&lt;br/&gt;约束: maxCompressionRatio &amp;lt;= 0.2&lt;br/&gt;judge: credibility.terrain_geometry_&lt;br/&gt;by_wheel.*.penetration_ratio.value&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="682" y="438.5" width="303" height="177" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_ENERGY" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_ENERGY&amp;gt; EnergyResidualLimit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: energyReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;系统机械能、驱动功与耗散能量平衡残差比不超&lt;br/&gt;过可信度上限&lt;br/&gt;约束: energyResidualRatio &amp;lt;= 0.01&lt;br/&gt;judge: credibility.integrated_energy&lt;br/&gt;_residual_ratio.value&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1017" y="430" width="287" height="194" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_STOP_PENETRATION" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_STOP_PENETRATION&amp;gt; StopPenetrationLimit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: stopPenetrationReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt; &lt;span style=&quot;background:#e0f2fe;border:1px solid #0284c7;color:#075985;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;unitScale ×0.001&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;活动机构机械硬限位最大穿入深度不超过安全上&lt;br/&gt;限&lt;br/&gt;约束: maxStopPenetration &amp;lt;= 0.002&lt;br/&gt;judge: credibility.max_stop_penetrat&lt;br/&gt;ion_mm&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1336" y="430" width="377" height="194" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_TIP_OVER" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_TIP_OVER&amp;gt; TipOverLimit&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: tipOverReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;全程车身俯仰角保持在非翻覆安全区间内&lt;br/&gt;约束: pitchDeg &amp;gt; -90.0 and pitchDeg &amp;lt; 90.0&lt;br/&gt;judge: tip_over.occurred&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="446.5" width="311" height="161" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__req_R_MISSION" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«requirement»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;&amp;lt;R_MISSION&amp;gt; MissionCompletion&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;usage: missionReq&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#dcfce7;border:1px solid #16a34a;color:#166534;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;✓ 自动验证&lt;/span&gt; &lt;span style=&quot;background:#ffe4e6;border:1px solid #e11d48;color:#9f1239;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;🔒 用户锁定&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;过程判定任务完成条件，覆盖阶段：起步、&lt;br/&gt;加速、下探、上抬、回正、巡航保持、&lt;br/&gt;全程稳定、从动鼻轮核验、零台阶地形、&lt;br/&gt;记录与数值可信度；最终结论由轨迹判读产出&lt;br/&gt;约束: 过程判定 (无标量阈值)&lt;br/&gt;judge: task.conclusion&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#fef3c7;strokeColor=#b45309;strokeWidth=1.6;fontColor=#78350f;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="64" y="422" width="278" height="210" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__def_ClimbingVehicle" value="&lt;div style=&quot;font-size:10px;color:#475569;&quot;&gt;«part»&lt;/div&gt;&lt;div style=&quot;font-size:12.5px;font-weight:700;&quot;&gt;vehicle : ClimbingVehicle&lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#334155;&quot;&gt;被验整车系统 (FlatCruiseVehicle)&lt;/div&gt;&lt;div style=&quot;margin-top:3px;&quot;&gt;&lt;span style=&quot;background:#e0e7ff;border:1px solid #4f46e5;color:#3730a3;border-radius:8px;padding:1px 5px;font-size:9.5px;margin-right:3px;&quot;&gt;@BackendHint: V13MultiBody&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;margin-top:4px;padding-top:4px;border-top:1px solid #cbd5e1;text-align:left;font-size:10.5px;color:#1e293b;&quot;&gt;轮组: 3 · 活动机构: 1 · 连接: 4&lt;br/&gt;地形: 自定义折线 · 求解器: DASSL&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingLeft=10;spacingRight=10;spacingTop=6;spacingBottom=6;fillColor=#ffffff;strokeColor=#0f4c81;strokeWidth=1.6;fontColor=#0c4a6e;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="874" y="818" width="246" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_INTRUSION" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.29;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_INTRUSION">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="916.64" y="282" />
+              <mxPoint x="512" y="282" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_COMPRESSION" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.43;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_COMPRESSION">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="970.21" y="300" />
+              <mxPoint x="833.5" y="300" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_ENERGY" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.57;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_ENERGY">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1023.79" y="300" />
+              <mxPoint x="1160.5" y="300" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_STOP_PENETRATION" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.71;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_STOP_PENETRATION">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1077.36" y="282" />
+              <mxPoint x="1524.5" y="282" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_TIP_OVER" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.86;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_TIP_OVER">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1130.93" y="264" />
+              <mxPoint x="1900.5" y="264" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_verify_SimulationJudge_R_MISSION" value="«verify»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0f766e;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=none;startFill=0;endArrow=open;endFill=0;exitX=0.14;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__verif_SimulationJudge" target="requirement-view__req_R_MISSION">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="863.07" y="264" />
+              <mxPoint x="203" y="264" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_INTRUSION" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.29;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_INTRUSION" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="512" y="772" />
+              <mxPoint x="944.29" y="772" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_COMPRESSION" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.43;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_COMPRESSION" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="833.5" y="754" />
+              <mxPoint x="979.43" y="754" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_ENERGY" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.57;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_ENERGY" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160.5" y="754" />
+              <mxPoint x="1014.57" y="754" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_STOP_PENETRATION" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.71;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_STOP_PENETRATION" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1524.5" y="772" />
+              <mxPoint x="1049.71" y="772" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_TIP_OVER" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.86;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_TIP_OVER" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1900.5" y="790" />
+              <mxPoint x="1084.86" y="790" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="requirement-view__rv_satisfy_R_MISSION" value="«satisfy»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b45309;strokeWidth=1.6;dashed=1;dashPattern=6 4;startArrow=open;startFill=0;endArrow=none;endFill=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.14;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontColor=#1e293b;labelBackgroundColor=#ffffff;fontFamily=Microsoft YaHei;" edge="1" parent="1" source="requirement-view__req_R_MISSION" target="requirement-view__def_ClimbingVehicle">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="203" y="790" />
+              <mxPoint x="909.14" y="790" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,1983 @@
+{
+  "schema": "v14_vehicle_ir_v1",
+  "package_name": "Asym2PlanarVehicle",
+  "doc": "爬楼小车系统架构与验证模型：固定高置鼻轮平面构型",
+  "mode": "v14_subset",
+  "backend_hint": "V13Planar",
+  "non_subset_reasons": [],
+  "chassis": {
+    "short_name": "P1",
+    "id": "chassis",
+    "zh_name": "整车车架、载荷与轮组平动质量等效体",
+    "body_mass": 85.0,
+    "pitch_inertia": 20.0,
+    "initial_body_x": 0.0,
+    "initial_body_z": 0.1295,
+    "initial_pitch": 0.0,
+    "initial_vx": 0.0,
+    "initial_vz": 0.0,
+    "initial_pitch_rate": 0.0,
+    "body_damping": 50.0,
+    "pitch_damping": 300.0,
+    "speed_target": 0.4,
+    "speed_scale": 0.1,
+    "ports": [
+      "noseMount",
+      "frontMount",
+      "rearMount"
+    ],
+    "locked_attrs": {},
+    "span": {
+      "start_line": 153,
+      "start_col": 12,
+      "end_line": 164,
+      "end_col": 13,
+      "start_char": 5472,
+      "end_char": 5919
+    },
+    "attr_spans": {
+      "bodyMass": {
+        "attr_span": {
+          "start_line": 155,
+          "start_col": 16,
+          "end_line": 155,
+          "end_col": 36,
+          "start_char": 5562,
+          "end_char": 5582
+        },
+        "value_span": {
+          "start_line": 155,
+          "start_col": 31,
+          "end_line": 155,
+          "end_col": 35,
+          "start_char": 5577,
+          "end_char": 5581
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "pitchInertia": {
+        "attr_span": {
+          "start_line": 156,
+          "start_col": 16,
+          "end_line": 156,
+          "end_col": 40,
+          "start_char": 5599,
+          "end_char": 5623
+        },
+        "value_span": {
+          "start_line": 156,
+          "start_col": 35,
+          "end_line": 156,
+          "end_col": 39,
+          "start_char": 5618,
+          "end_char": 5622
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "initialBodyX": {
+        "attr_span": {
+          "start_line": 157,
+          "start_col": 16,
+          "end_line": 157,
+          "end_col": 39,
+          "start_char": 5640,
+          "end_char": 5663
+        },
+        "value_span": {
+          "start_line": 157,
+          "start_col": 35,
+          "end_line": 157,
+          "end_col": 38,
+          "start_char": 5659,
+          "end_char": 5662
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "initialBodyZ": {
+        "attr_span": {
+          "start_line": 158,
+          "start_col": 16,
+          "end_line": 158,
+          "end_col": 42,
+          "start_char": 5680,
+          "end_char": 5706
+        },
+        "value_span": {
+          "start_line": 158,
+          "start_col": 35,
+          "end_line": 158,
+          "end_col": 41,
+          "start_char": 5699,
+          "end_char": 5705
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "initialPitch": {
+        "attr_span": {
+          "start_line": 159,
+          "start_col": 16,
+          "end_line": 159,
+          "end_col": 39,
+          "start_char": 5723,
+          "end_char": 5746
+        },
+        "value_span": {
+          "start_line": 159,
+          "start_col": 35,
+          "end_line": 159,
+          "end_col": 38,
+          "start_char": 5742,
+          "end_char": 5745
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "bodyDamping": {
+        "attr_span": {
+          "start_line": 160,
+          "start_col": 16,
+          "end_line": 160,
+          "end_col": 39,
+          "start_char": 5763,
+          "end_char": 5786
+        },
+        "value_span": {
+          "start_line": 160,
+          "start_col": 34,
+          "end_line": 160,
+          "end_col": 38,
+          "start_char": 5781,
+          "end_char": 5785
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "pitchDamping": {
+        "attr_span": {
+          "start_line": 161,
+          "start_col": 16,
+          "end_line": 161,
+          "end_col": 41,
+          "start_char": 5803,
+          "end_char": 5828
+        },
+        "value_span": {
+          "start_line": 161,
+          "start_col": 35,
+          "end_line": 161,
+          "end_col": 40,
+          "start_char": 5822,
+          "end_char": 5827
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "speedTarget": {
+        "attr_span": {
+          "start_line": 162,
+          "start_col": 16,
+          "end_line": 162,
+          "end_col": 38,
+          "start_char": 5845,
+          "end_char": 5867
+        },
+        "value_span": {
+          "start_line": 162,
+          "start_col": 34,
+          "end_line": 162,
+          "end_col": 37,
+          "start_char": 5863,
+          "end_char": 5866
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "speedScale": {
+        "attr_span": {
+          "start_line": 163,
+          "start_col": 16,
+          "end_line": 163,
+          "end_col": 37,
+          "start_char": 5884,
+          "end_char": 5905
+        },
+        "value_span": {
+          "start_line": 163,
+          "start_col": 33,
+          "end_line": 163,
+          "end_col": 36,
+          "start_char": 5901,
+          "end_char": 5904
+        },
+        "locked": false,
+        "lock_source": null
+      }
+    }
+  },
+  "payload": null,
+  "wheels": [
+    {
+      "short_name": "P2",
+      "id": "noseWheel",
+      "zh_name": "鼻轮组",
+      "mount": "chassis",
+      "dx": 0.54,
+      "dz": 0.0705,
+      "radius": 0.07,
+      "wheel_mass": 0.0,
+      "wheel_inertia": 0.02205,
+      "wheel_inertia_expr": "0.5 * wheelMass * radius ** 2",
+      "wheel_inertia_overridden": true,
+      "driven": true,
+      "torque_limit": 17.0,
+      "bearing_damping": 0.0,
+      "initial_rel_omega": 0.0,
+      "contact_k": 40000.0,
+      "contact_c": 3000.0,
+      "friction_mu": 0.85,
+      "slip_scale": 0.005,
+      "equivalent_count": 2,
+      "equivalent_members": [
+        "P2"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "role": "auxiliary",
+      "locked_attrs": {
+        "frictionMu": "user"
+      },
+      "span": {
+        "start_line": 165,
+        "start_col": 12,
+        "end_line": 180,
+        "end_col": 13,
+        "start_char": 5932,
+        "end_char": 6566
+      },
+      "attr_spans": {
+        "dx": {
+          "attr_span": {
+            "start_line": 168,
+            "start_col": 16,
+            "end_line": 168,
+            "end_col": 30,
+            "start_char": 6085,
+            "end_char": 6099
+          },
+          "value_span": {
+            "start_line": 168,
+            "start_col": 25,
+            "end_line": 168,
+            "end_col": 29,
+            "start_char": 6094,
+            "end_char": 6098
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "dz": {
+          "attr_span": {
+            "start_line": 169,
+            "start_col": 16,
+            "end_line": 169,
+            "end_col": 32,
+            "start_char": 6116,
+            "end_char": 6132
+          },
+          "value_span": {
+            "start_line": 169,
+            "start_col": 25,
+            "end_line": 169,
+            "end_col": 31,
+            "start_char": 6125,
+            "end_char": 6131
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "radius": {
+          "attr_span": {
+            "start_line": 170,
+            "start_col": 16,
+            "end_line": 170,
+            "end_col": 34,
+            "start_char": 6149,
+            "end_char": 6167
+          },
+          "value_span": {
+            "start_line": 170,
+            "start_col": 29,
+            "end_line": 170,
+            "end_col": 33,
+            "start_char": 6162,
+            "end_char": 6166
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelMass": {
+          "attr_span": {
+            "start_line": 171,
+            "start_col": 16,
+            "end_line": 171,
+            "end_col": 36,
+            "start_char": 6184,
+            "end_char": 6204
+          },
+          "value_span": {
+            "start_line": 171,
+            "start_col": 32,
+            "end_line": 171,
+            "end_col": 35,
+            "start_char": 6200,
+            "end_char": 6203
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelInertia": {
+          "attr_span": {
+            "start_line": 172,
+            "start_col": 16,
+            "end_line": 172,
+            "end_col": 43,
+            "start_char": 6221,
+            "end_char": 6248
+          },
+          "value_span": {
+            "start_line": 172,
+            "start_col": 35,
+            "end_line": 172,
+            "end_col": 42,
+            "start_char": 6240,
+            "end_char": 6247
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "driven": {
+          "attr_span": {
+            "start_line": 173,
+            "start_col": 16,
+            "end_line": 173,
+            "end_col": 34,
+            "start_char": 6265,
+            "end_char": 6283
+          },
+          "value_span": {
+            "start_line": 173,
+            "start_col": 29,
+            "end_line": 173,
+            "end_col": 33,
+            "start_char": 6278,
+            "end_char": 6282
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "torqueLimit": {
+          "attr_span": {
+            "start_line": 174,
+            "start_col": 16,
+            "end_line": 174,
+            "end_col": 39,
+            "start_char": 6300,
+            "end_char": 6323
+          },
+          "value_span": {
+            "start_line": 174,
+            "start_col": 34,
+            "end_line": 174,
+            "end_col": 38,
+            "start_char": 6318,
+            "end_char": 6322
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactK": {
+          "attr_span": {
+            "start_line": 175,
+            "start_col": 16,
+            "end_line": 175,
+            "end_col": 39,
+            "start_char": 6340,
+            "end_char": 6363
+          },
+          "value_span": {
+            "start_line": 175,
+            "start_col": 31,
+            "end_line": 175,
+            "end_col": 38,
+            "start_char": 6355,
+            "end_char": 6362
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactC": {
+          "attr_span": {
+            "start_line": 176,
+            "start_col": 16,
+            "end_line": 176,
+            "end_col": 38,
+            "start_char": 6380,
+            "end_char": 6402
+          },
+          "value_span": {
+            "start_line": 176,
+            "start_col": 31,
+            "end_line": 176,
+            "end_col": 37,
+            "start_char": 6395,
+            "end_char": 6401
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "frictionMu": {
+          "attr_span": {
+            "start_line": 177,
+            "start_col": 16,
+            "end_line": 177,
+            "end_col": 70,
+            "start_char": 6419,
+            "end_char": 6473
+          },
+          "value_span": {
+            "start_line": 177,
+            "start_col": 33,
+            "end_line": 177,
+            "end_col": 37,
+            "start_char": 6436,
+            "end_char": 6440
+          },
+          "locked": true,
+          "lock_source": "user"
+        },
+        "slipScale": {
+          "attr_span": {
+            "start_line": 178,
+            "start_col": 16,
+            "end_line": 178,
+            "end_col": 38,
+            "start_char": 6490,
+            "end_char": 6512
+          },
+          "value_span": {
+            "start_line": 178,
+            "start_col": 32,
+            "end_line": 178,
+            "end_col": 37,
+            "start_char": 6506,
+            "end_char": 6511
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "role": {
+          "attr_span": {
+            "start_line": 179,
+            "start_col": 16,
+            "end_line": 179,
+            "end_col": 39,
+            "start_char": 6529,
+            "end_char": 6552
+          },
+          "value_span": {
+            "start_line": 179,
+            "start_col": 27,
+            "end_line": 179,
+            "end_col": 38,
+            "start_char": 6540,
+            "end_char": 6551
+          },
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    },
+    {
+      "short_name": "P3",
+      "id": "frontMain",
+      "zh_name": "前主轮组",
+      "mount": "chassis",
+      "dx": 0.22,
+      "dz": 0.0,
+      "radius": 0.1195,
+      "wheel_mass": 0.0,
+      "wheel_inertia": 0.12852225,
+      "wheel_inertia_expr": "0.5 * wheelMass * radius ** 2",
+      "wheel_inertia_overridden": true,
+      "driven": true,
+      "torque_limit": 40.0,
+      "bearing_damping": 0.0,
+      "initial_rel_omega": 0.0,
+      "contact_k": 40000.0,
+      "contact_c": 3000.0,
+      "friction_mu": 0.85,
+      "slip_scale": 0.005,
+      "equivalent_count": 2,
+      "equivalent_members": [
+        "P3"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "role": "main",
+      "locked_attrs": {
+        "frictionMu": "user"
+      },
+      "span": {
+        "start_line": 181,
+        "start_col": 12,
+        "end_line": 196,
+        "end_col": 13,
+        "start_char": 6579,
+        "end_char": 7211
+      },
+      "attr_spans": {
+        "dx": {
+          "attr_span": {
+            "start_line": 184,
+            "start_col": 16,
+            "end_line": 184,
+            "end_col": 30,
+            "start_char": 6733,
+            "end_char": 6747
+          },
+          "value_span": {
+            "start_line": 184,
+            "start_col": 25,
+            "end_line": 184,
+            "end_col": 29,
+            "start_char": 6742,
+            "end_char": 6746
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "dz": {
+          "attr_span": {
+            "start_line": 185,
+            "start_col": 16,
+            "end_line": 185,
+            "end_col": 29,
+            "start_char": 6764,
+            "end_char": 6777
+          },
+          "value_span": {
+            "start_line": 185,
+            "start_col": 25,
+            "end_line": 185,
+            "end_col": 28,
+            "start_char": 6773,
+            "end_char": 6776
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "radius": {
+          "attr_span": {
+            "start_line": 186,
+            "start_col": 16,
+            "end_line": 186,
+            "end_col": 36,
+            "start_char": 6794,
+            "end_char": 6814
+          },
+          "value_span": {
+            "start_line": 186,
+            "start_col": 29,
+            "end_line": 186,
+            "end_col": 35,
+            "start_char": 6807,
+            "end_char": 6813
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelMass": {
+          "attr_span": {
+            "start_line": 187,
+            "start_col": 16,
+            "end_line": 187,
+            "end_col": 36,
+            "start_char": 6831,
+            "end_char": 6851
+          },
+          "value_span": {
+            "start_line": 187,
+            "start_col": 32,
+            "end_line": 187,
+            "end_col": 35,
+            "start_char": 6847,
+            "end_char": 6850
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelInertia": {
+          "attr_span": {
+            "start_line": 188,
+            "start_col": 16,
+            "end_line": 188,
+            "end_col": 46,
+            "start_char": 6868,
+            "end_char": 6898
+          },
+          "value_span": {
+            "start_line": 188,
+            "start_col": 35,
+            "end_line": 188,
+            "end_col": 45,
+            "start_char": 6887,
+            "end_char": 6897
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "driven": {
+          "attr_span": {
+            "start_line": 189,
+            "start_col": 16,
+            "end_line": 189,
+            "end_col": 34,
+            "start_char": 6915,
+            "end_char": 6933
+          },
+          "value_span": {
+            "start_line": 189,
+            "start_col": 29,
+            "end_line": 189,
+            "end_col": 33,
+            "start_char": 6928,
+            "end_char": 6932
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "torqueLimit": {
+          "attr_span": {
+            "start_line": 190,
+            "start_col": 16,
+            "end_line": 190,
+            "end_col": 39,
+            "start_char": 6950,
+            "end_char": 6973
+          },
+          "value_span": {
+            "start_line": 190,
+            "start_col": 34,
+            "end_line": 190,
+            "end_col": 38,
+            "start_char": 6968,
+            "end_char": 6972
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactK": {
+          "attr_span": {
+            "start_line": 191,
+            "start_col": 16,
+            "end_line": 191,
+            "end_col": 39,
+            "start_char": 6990,
+            "end_char": 7013
+          },
+          "value_span": {
+            "start_line": 191,
+            "start_col": 31,
+            "end_line": 191,
+            "end_col": 38,
+            "start_char": 7005,
+            "end_char": 7012
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactC": {
+          "attr_span": {
+            "start_line": 192,
+            "start_col": 16,
+            "end_line": 192,
+            "end_col": 38,
+            "start_char": 7030,
+            "end_char": 7052
+          },
+          "value_span": {
+            "start_line": 192,
+            "start_col": 31,
+            "end_line": 192,
+            "end_col": 37,
+            "start_char": 7045,
+            "end_char": 7051
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "frictionMu": {
+          "attr_span": {
+            "start_line": 193,
+            "start_col": 16,
+            "end_line": 193,
+            "end_col": 70,
+            "start_char": 7069,
+            "end_char": 7123
+          },
+          "value_span": {
+            "start_line": 193,
+            "start_col": 33,
+            "end_line": 193,
+            "end_col": 37,
+            "start_char": 7086,
+            "end_char": 7090
+          },
+          "locked": true,
+          "lock_source": "user"
+        },
+        "slipScale": {
+          "attr_span": {
+            "start_line": 194,
+            "start_col": 16,
+            "end_line": 194,
+            "end_col": 38,
+            "start_char": 7140,
+            "end_char": 7162
+          },
+          "value_span": {
+            "start_line": 194,
+            "start_col": 32,
+            "end_line": 194,
+            "end_col": 37,
+            "start_char": 7156,
+            "end_char": 7161
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "role": {
+          "attr_span": {
+            "start_line": 195,
+            "start_col": 16,
+            "end_line": 195,
+            "end_col": 34,
+            "start_char": 7179,
+            "end_char": 7197
+          },
+          "value_span": {
+            "start_line": 195,
+            "start_col": 27,
+            "end_line": 195,
+            "end_col": 33,
+            "start_char": 7190,
+            "end_char": 7196
+          },
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    },
+    {
+      "short_name": "P4",
+      "id": "rearMain",
+      "zh_name": "后主轮组",
+      "mount": "chassis",
+      "dx": -0.23,
+      "dz": 0.0,
+      "radius": 0.1195,
+      "wheel_mass": 0.0,
+      "wheel_inertia": 0.12852225,
+      "wheel_inertia_expr": "0.5 * wheelMass * radius ** 2",
+      "wheel_inertia_overridden": true,
+      "driven": true,
+      "torque_limit": 40.0,
+      "bearing_damping": 0.0,
+      "initial_rel_omega": 0.0,
+      "contact_k": 40000.0,
+      "contact_c": 3000.0,
+      "friction_mu": 0.85,
+      "slip_scale": 0.005,
+      "equivalent_count": 2,
+      "equivalent_members": [
+        "P4"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "role": "main",
+      "locked_attrs": {
+        "frictionMu": "user"
+      },
+      "span": {
+        "start_line": 197,
+        "start_col": 12,
+        "end_line": 212,
+        "end_col": 13,
+        "start_char": 7224,
+        "end_char": 7856
+      },
+      "attr_spans": {
+        "dx": {
+          "attr_span": {
+            "start_line": 200,
+            "start_col": 16,
+            "end_line": 200,
+            "end_col": 31,
+            "start_char": 7377,
+            "end_char": 7392
+          },
+          "value_span": {
+            "start_line": 200,
+            "start_col": 25,
+            "end_line": 200,
+            "end_col": 30,
+            "start_char": 7386,
+            "end_char": 7391
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "dz": {
+          "attr_span": {
+            "start_line": 201,
+            "start_col": 16,
+            "end_line": 201,
+            "end_col": 29,
+            "start_char": 7409,
+            "end_char": 7422
+          },
+          "value_span": {
+            "start_line": 201,
+            "start_col": 25,
+            "end_line": 201,
+            "end_col": 28,
+            "start_char": 7418,
+            "end_char": 7421
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "radius": {
+          "attr_span": {
+            "start_line": 202,
+            "start_col": 16,
+            "end_line": 202,
+            "end_col": 36,
+            "start_char": 7439,
+            "end_char": 7459
+          },
+          "value_span": {
+            "start_line": 202,
+            "start_col": 29,
+            "end_line": 202,
+            "end_col": 35,
+            "start_char": 7452,
+            "end_char": 7458
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelMass": {
+          "attr_span": {
+            "start_line": 203,
+            "start_col": 16,
+            "end_line": 203,
+            "end_col": 36,
+            "start_char": 7476,
+            "end_char": 7496
+          },
+          "value_span": {
+            "start_line": 203,
+            "start_col": 32,
+            "end_line": 203,
+            "end_col": 35,
+            "start_char": 7492,
+            "end_char": 7495
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "wheelInertia": {
+          "attr_span": {
+            "start_line": 204,
+            "start_col": 16,
+            "end_line": 204,
+            "end_col": 46,
+            "start_char": 7513,
+            "end_char": 7543
+          },
+          "value_span": {
+            "start_line": 204,
+            "start_col": 35,
+            "end_line": 204,
+            "end_col": 45,
+            "start_char": 7532,
+            "end_char": 7542
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "driven": {
+          "attr_span": {
+            "start_line": 205,
+            "start_col": 16,
+            "end_line": 205,
+            "end_col": 34,
+            "start_char": 7560,
+            "end_char": 7578
+          },
+          "value_span": {
+            "start_line": 205,
+            "start_col": 29,
+            "end_line": 205,
+            "end_col": 33,
+            "start_char": 7573,
+            "end_char": 7577
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "torqueLimit": {
+          "attr_span": {
+            "start_line": 206,
+            "start_col": 16,
+            "end_line": 206,
+            "end_col": 39,
+            "start_char": 7595,
+            "end_char": 7618
+          },
+          "value_span": {
+            "start_line": 206,
+            "start_col": 34,
+            "end_line": 206,
+            "end_col": 38,
+            "start_char": 7613,
+            "end_char": 7617
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactK": {
+          "attr_span": {
+            "start_line": 207,
+            "start_col": 16,
+            "end_line": 207,
+            "end_col": 39,
+            "start_char": 7635,
+            "end_char": 7658
+          },
+          "value_span": {
+            "start_line": 207,
+            "start_col": 31,
+            "end_line": 207,
+            "end_col": 38,
+            "start_char": 7650,
+            "end_char": 7657
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "contactC": {
+          "attr_span": {
+            "start_line": 208,
+            "start_col": 16,
+            "end_line": 208,
+            "end_col": 38,
+            "start_char": 7675,
+            "end_char": 7697
+          },
+          "value_span": {
+            "start_line": 208,
+            "start_col": 31,
+            "end_line": 208,
+            "end_col": 37,
+            "start_char": 7690,
+            "end_char": 7696
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "frictionMu": {
+          "attr_span": {
+            "start_line": 209,
+            "start_col": 16,
+            "end_line": 209,
+            "end_col": 70,
+            "start_char": 7714,
+            "end_char": 7768
+          },
+          "value_span": {
+            "start_line": 209,
+            "start_col": 33,
+            "end_line": 209,
+            "end_col": 37,
+            "start_char": 7731,
+            "end_char": 7735
+          },
+          "locked": true,
+          "lock_source": "user"
+        },
+        "slipScale": {
+          "attr_span": {
+            "start_line": 210,
+            "start_col": 16,
+            "end_line": 210,
+            "end_col": 38,
+            "start_char": 7785,
+            "end_char": 7807
+          },
+          "value_span": {
+            "start_line": 210,
+            "start_col": 32,
+            "end_line": 210,
+            "end_col": 37,
+            "start_char": 7801,
+            "end_char": 7806
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "role": {
+          "attr_span": {
+            "start_line": 211,
+            "start_col": 16,
+            "end_line": 211,
+            "end_col": 34,
+            "start_char": 7824,
+            "end_char": 7842
+          },
+          "value_span": {
+            "start_line": 211,
+            "start_col": 27,
+            "end_line": 211,
+            "end_col": 33,
+            "start_char": 7835,
+            "end_char": 7841
+          },
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    }
+  ],
+  "mechanisms": [],
+  "connections": [
+    {
+      "short_name": "J1",
+      "id": "noseWheelAxle",
+      "joint_type": "RevoluteJoint",
+      "source_part": "chassis",
+      "source_port": "noseMount",
+      "target_part": "noseWheel",
+      "target_port": "hub",
+      "merged_members": [
+        "J1"
+      ],
+      "equivalent_note": null,
+      "span": {
+        "start_line": 214,
+        "start_col": 12,
+        "end_line": 214,
+        "end_col": 101,
+        "start_char": 7870,
+        "end_char": 7959
+      }
+    },
+    {
+      "short_name": "J2",
+      "id": "frontMainAxle",
+      "joint_type": "RevoluteJoint",
+      "source_part": "chassis",
+      "source_port": "frontMount",
+      "target_part": "frontMain",
+      "target_port": "hub",
+      "merged_members": [
+        "J2"
+      ],
+      "equivalent_note": null,
+      "span": {
+        "start_line": 215,
+        "start_col": 12,
+        "end_line": 215,
+        "end_col": 102,
+        "start_char": 7972,
+        "end_char": 8062
+      }
+    },
+    {
+      "short_name": "J3",
+      "id": "rearMainAxle",
+      "joint_type": "RevoluteJoint",
+      "source_part": "chassis",
+      "source_port": "rearMount",
+      "target_part": "rearMain",
+      "target_port": "hub",
+      "merged_members": [
+        "J3"
+      ],
+      "equivalent_note": null,
+      "span": {
+        "start_line": 216,
+        "start_col": 12,
+        "end_line": 216,
+        "end_col": 99,
+        "start_char": 8075,
+        "end_char": 8162
+      }
+    }
+  ],
+  "terrain": {
+    "gravity": 9.81,
+    "terrain_type": "双向对称",
+    "step_count": 20,
+    "step_rise": 0.08,
+    "step_run": 0.28,
+    "step_drop": null,
+    "first_riser_x": 2.0,
+    "first_drop_x": null,
+    "landing_run": 2.0,
+    "rises": null,
+    "drops": null,
+    "gaps": null,
+    "up_rises": null,
+    "up_gaps": null,
+    "down_drops": null,
+    "down_gaps": null,
+    "faces": null,
+    "levels": null,
+    "flat_z": null,
+    "last_rise_19": 0.0775,
+    "last_rise_20": 0.065,
+    "gap_19": 0.22,
+    "gap_20": 0.08,
+    "down_entry_x": 9.34,
+    "locked_attrs": {},
+    "span": {
+      "start_line": 123,
+      "start_col": 4,
+      "end_line": 137,
+      "end_col": 5,
+      "start_char": 4445,
+      "end_char": 5024
+    },
+    "attr_spans": {
+      "gravity": {
+        "attr_span": {
+          "start_line": 125,
+          "start_col": 8,
+          "end_line": 125,
+          "end_col": 40,
+          "start_char": 4510,
+          "end_char": 4542
+        },
+        "value_span": {
+          "start_line": 125,
+          "start_col": 35,
+          "end_line": 125,
+          "end_col": 39,
+          "start_char": 4537,
+          "end_char": 4541
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "terrainType": {
+        "attr_span": {
+          "start_line": 126,
+          "start_col": 8,
+          "end_line": 126,
+          "end_col": 48,
+          "start_char": 4551,
+          "end_char": 4591
+        },
+        "value_span": {
+          "start_line": 126,
+          "start_col": 41,
+          "end_line": 126,
+          "end_col": 47,
+          "start_char": 4584,
+          "end_char": 4590
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "firstRiserX": {
+        "attr_span": {
+          "start_line": 127,
+          "start_col": 8,
+          "end_line": 127,
+          "end_col": 43,
+          "start_char": 4600,
+          "end_char": 4635
+        },
+        "value_span": {
+          "start_line": 127,
+          "start_col": 39,
+          "end_line": 127,
+          "end_col": 42,
+          "start_char": 4631,
+          "end_char": 4634
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "landingRun": {
+        "attr_span": {
+          "start_line": 128,
+          "start_col": 8,
+          "end_line": 128,
+          "end_col": 42,
+          "start_char": 4644,
+          "end_char": 4678
+        },
+        "value_span": {
+          "start_line": 128,
+          "start_col": 38,
+          "end_line": 128,
+          "end_col": 41,
+          "start_char": 4674,
+          "end_char": 4677
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "stepCount": {
+        "attr_span": {
+          "start_line": 129,
+          "start_col": 8,
+          "end_line": 129,
+          "end_col": 43,
+          "start_char": 4687,
+          "end_char": 4722
+        },
+        "value_span": {
+          "start_line": 129,
+          "start_col": 40,
+          "end_line": 129,
+          "end_col": 42,
+          "start_char": 4719,
+          "end_char": 4721
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "stepRise": {
+        "attr_span": {
+          "start_line": 130,
+          "start_col": 8,
+          "end_line": 130,
+          "end_col": 41,
+          "start_char": 4731,
+          "end_char": 4764
+        },
+        "value_span": {
+          "start_line": 130,
+          "start_col": 36,
+          "end_line": 130,
+          "end_col": 40,
+          "start_char": 4759,
+          "end_char": 4763
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "stepRun": {
+        "attr_span": {
+          "start_line": 131,
+          "start_col": 8,
+          "end_line": 131,
+          "end_col": 40,
+          "start_char": 4773,
+          "end_char": 4805
+        },
+        "value_span": {
+          "start_line": 131,
+          "start_col": 35,
+          "end_line": 131,
+          "end_col": 39,
+          "start_char": 4800,
+          "end_char": 4804
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "lastRise19": {
+        "attr_span": {
+          "start_line": 132,
+          "start_col": 8,
+          "end_line": 132,
+          "end_col": 45,
+          "start_char": 4814,
+          "end_char": 4851
+        },
+        "value_span": {
+          "start_line": 132,
+          "start_col": 38,
+          "end_line": 132,
+          "end_col": 44,
+          "start_char": 4844,
+          "end_char": 4850
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "lastRise20": {
+        "attr_span": {
+          "start_line": 133,
+          "start_col": 8,
+          "end_line": 133,
+          "end_col": 44,
+          "start_char": 4860,
+          "end_char": 4896
+        },
+        "value_span": {
+          "start_line": 133,
+          "start_col": 38,
+          "end_line": 133,
+          "end_col": 43,
+          "start_char": 4890,
+          "end_char": 4895
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "gap19": {
+        "attr_span": {
+          "start_line": 134,
+          "start_col": 8,
+          "end_line": 134,
+          "end_col": 38,
+          "start_char": 4905,
+          "end_char": 4935
+        },
+        "value_span": {
+          "start_line": 134,
+          "start_col": 33,
+          "end_line": 134,
+          "end_col": 37,
+          "start_char": 4930,
+          "end_char": 4934
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "gap20": {
+        "attr_span": {
+          "start_line": 135,
+          "start_col": 8,
+          "end_line": 135,
+          "end_col": 38,
+          "start_char": 4944,
+          "end_char": 4974
+        },
+        "value_span": {
+          "start_line": 135,
+          "start_col": 33,
+          "end_line": 135,
+          "end_col": 37,
+          "start_char": 4969,
+          "end_char": 4973
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "downEntryX": {
+        "attr_span": {
+          "start_line": 136,
+          "start_col": 8,
+          "end_line": 136,
+          "end_col": 43,
+          "start_char": 4983,
+          "end_char": 5018
+        },
+        "value_span": {
+          "start_line": 136,
+          "start_col": 38,
+          "end_line": 136,
+          "end_col": 42,
+          "start_char": 5013,
+          "end_char": 5017
+        },
+        "locked": false,
+        "lock_source": null
+      }
+    }
+  },
+  "solver": {
+    "solver_name": "DASSL",
+    "stop_time": 300.0,
+    "output_interval": 0.01,
+    "max_step": 0.002,
+    "tolerance": 1e-05,
+    "locked_attrs": {},
+    "span": {
+      "start_line": 139,
+      "start_col": 4,
+      "end_line": 146,
+      "end_col": 5,
+      "start_char": 5030,
+      "end_char": 5313
+    },
+    "attr_spans": {
+      "solverName": {
+        "attr_span": {
+          "start_line": 141,
+          "start_col": 8,
+          "end_line": 141,
+          "end_col": 48,
+          "start_char": 5090,
+          "end_char": 5130
+        },
+        "value_span": {
+          "start_line": 141,
+          "start_col": 40,
+          "end_line": 141,
+          "end_col": 47,
+          "start_char": 5122,
+          "end_char": 5129
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "stopTime": {
+        "attr_span": {
+          "start_line": 142,
+          "start_col": 8,
+          "end_line": 142,
+          "end_col": 42,
+          "start_char": 5139,
+          "end_char": 5173
+        },
+        "value_span": {
+          "start_line": 142,
+          "start_col": 36,
+          "end_line": 142,
+          "end_col": 41,
+          "start_char": 5167,
+          "end_char": 5172
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "outputInterval": {
+        "attr_span": {
+          "start_line": 143,
+          "start_col": 8,
+          "end_line": 143,
+          "end_col": 47,
+          "start_char": 5182,
+          "end_char": 5221
+        },
+        "value_span": {
+          "start_line": 143,
+          "start_col": 42,
+          "end_line": 143,
+          "end_col": 46,
+          "start_char": 5216,
+          "end_char": 5220
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "maxStep": {
+        "attr_span": {
+          "start_line": 144,
+          "start_col": 8,
+          "end_line": 144,
+          "end_col": 41,
+          "start_char": 5230,
+          "end_char": 5263
+        },
+        "value_span": {
+          "start_line": 144,
+          "start_col": 35,
+          "end_line": 144,
+          "end_col": 40,
+          "start_char": 5257,
+          "end_char": 5262
+        },
+        "locked": false,
+        "lock_source": null
+      },
+      "tolerance": {
+        "attr_span": {
+          "start_line": 145,
+          "start_col": 8,
+          "end_line": 145,
+          "end_col": 43,
+          "start_char": 5272,
+          "end_char": 5307
+        },
+        "value_span": {
+          "start_line": 145,
+          "start_col": 37,
+          "end_line": 145,
+          "end_col": 42,
+          "start_char": 5301,
+          "end_char": 5306
+        },
+        "locked": false,
+        "lock_source": null
+      }
+    }
+  },
+  "requirements": [
+    {
+      "short_name": "R_INTRUSION",
+      "def_name": "IntrusionLimit",
+      "usage_name": "intrusionReq",
+      "doc": "各轮轮心穿入地形实体距离不超过可信度上限",
+      "subject_name": "vehicle",
+      "subject_type": "ClimbingVehicle",
+      "judge_metric_key": "credibility.intrusion_by_wheel.*.value",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "metric_attr_name": "maxCenterIntrusion",
+      "metric_attr_type": "Real",
+      "constraint_expr": "maxCenterIntrusion <= 1e-07",
+      "extra_params": {},
+      "locked_attrs": {},
+      "span": {
+        "start_line": 224,
+        "start_col": 8,
+        "end_line": 230,
+        "end_col": 9,
+        "start_char": 8286,
+        "end_char": 8668
+      },
+      "usage_span": {
+        "start_line": 255,
+        "start_col": 8,
+        "end_line": 255,
+        "end_col": 50,
+        "start_char": 9974,
+        "end_char": 10016
+      },
+      "satisfy_span": {
+        "start_line": 259,
+        "start_col": 8,
+        "end_line": 259,
+        "end_col": 40,
+        "start_char": 10185,
+        "end_char": 10217
+      },
+      "attr_spans": {
+        "maxCenterIntrusion": {
+          "attr_span": {
+            "start_line": 228,
+            "start_col": 12,
+            "end_line": 228,
+            "end_col": 48,
+            "start_char": 8559,
+            "end_char": 8595
+          },
+          "value_span": null,
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    },
+    {
+      "short_name": "R_COMPRESSION",
+      "def_name": "CompressionLimit",
+      "usage_name": "compressionReq",
+      "doc": "各轮接触压入量相对半径之比不超过可信度上限",
+      "subject_name": "vehicle",
+      "subject_type": "ClimbingVehicle",
+      "judge_metric_key": "credibility.penetration_by_wheel.*.value",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "metric_attr_name": "maxCompressionRatio",
+      "metric_attr_type": "Real",
+      "constraint_expr": "maxCompressionRatio <= 0.2",
+      "extra_params": {},
+      "locked_attrs": {},
+      "span": {
+        "start_line": 231,
+        "start_col": 8,
+        "end_line": 237,
+        "end_col": 9,
+        "start_char": 8677,
+        "end_char": 9066
+      },
+      "usage_span": {
+        "start_line": 256,
+        "start_col": 8,
+        "end_line": 256,
+        "end_col": 54,
+        "start_char": 10025,
+        "end_char": 10071
+      },
+      "satisfy_span": {
+        "start_line": 260,
+        "start_col": 8,
+        "end_line": 260,
+        "end_col": 42,
+        "start_char": 10226,
+        "end_char": 10260
+      },
+      "attr_spans": {
+        "maxCompressionRatio": {
+          "attr_span": {
+            "start_line": 235,
+            "start_col": 12,
+            "end_line": 235,
+            "end_col": 49,
+            "start_char": 8957,
+            "end_char": 8994
+          },
+          "value_span": null,
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    },
+    {
+      "short_name": "R_ENERGY",
+      "def_name": "EnergyResidualLimit",
+      "usage_name": "energyReq",
+      "doc": "系统机械能、驱动功与耗散能量平衡残差比不超过可信度上限",
+      "subject_name": "vehicle",
+      "subject_type": "ClimbingVehicle",
+      "judge_metric_key": "credibility.integrated_energy_residual_ratio.value",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "metric_attr_name": "energyResidualRatio",
+      "metric_attr_type": "Real",
+      "constraint_expr": "energyResidualRatio <= 0.01",
+      "extra_params": {},
+      "locked_attrs": {},
+      "span": {
+        "start_line": 238,
+        "start_col": 8,
+        "end_line": 244,
+        "end_col": 9,
+        "start_char": 9075,
+        "end_char": 9479
+      },
+      "usage_span": {
+        "start_line": 257,
+        "start_col": 8,
+        "end_line": 257,
+        "end_col": 52,
+        "start_char": 10080,
+        "end_char": 10124
+      },
+      "satisfy_span": {
+        "start_line": 261,
+        "start_col": 8,
+        "end_line": 261,
+        "end_col": 37,
+        "start_char": 10269,
+        "end_char": 10298
+      },
+      "attr_spans": {
+        "energyResidualRatio": {
+          "attr_span": {
+            "start_line": 242,
+            "start_col": 12,
+            "end_line": 242,
+            "end_col": 49,
+            "start_char": 9369,
+            "end_char": 9406
+          },
+          "value_span": null,
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    },
+    {
+      "short_name": "R_MISSION",
+      "def_name": "MissionCompletion",
+      "usage_name": "missionReq",
+      "doc": "过程判定任务完成条件，覆盖阶段：上楼逐级通过、上楼完成、下行入口、整路离场与完成、数值可信度与物理解读；最终结论由轨迹判读产出",
+      "subject_name": "vehicle",
+      "subject_type": "ClimbingVehicle",
+      "judge_metric_key": "task.conclusion",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "metric_attr_name": null,
+      "metric_attr_type": "Real",
+      "constraint_expr": null,
+      "extra_params": {
+        "upExitX": 7.56,
+        "downExitX": 15.18,
+        "exitBaselineX": 14.68
+      },
+      "locked_attrs": {},
+      "span": {
+        "start_line": 245,
+        "start_col": 8,
+        "end_line": 252,
+        "end_col": 9,
+        "start_char": 9488,
+        "end_char": 9924
+      },
+      "usage_span": {
+        "start_line": 258,
+        "start_col": 8,
+        "end_line": 258,
+        "end_col": 51,
+        "start_char": 10133,
+        "end_char": 10176
+      },
+      "satisfy_span": {
+        "start_line": 262,
+        "start_col": 8,
+        "end_line": 262,
+        "end_col": 38,
+        "start_char": 10307,
+        "end_char": 10337
+      },
+      "attr_spans": {
+        "upExitX": {
+          "attr_span": {
+            "start_line": 249,
+            "start_col": 12,
+            "end_line": 249,
+            "end_col": 44,
+            "start_char": 9782,
+            "end_char": 9814
+          },
+          "value_span": {
+            "start_line": 249,
+            "start_col": 39,
+            "end_line": 249,
+            "end_col": 43,
+            "start_char": 9809,
+            "end_char": 9813
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "downExitX": {
+          "attr_span": {
+            "start_line": 250,
+            "start_col": 12,
+            "end_line": 250,
+            "end_col": 47,
+            "start_char": 9827,
+            "end_char": 9862
+          },
+          "value_span": {
+            "start_line": 250,
+            "start_col": 41,
+            "end_line": 250,
+            "end_col": 46,
+            "start_char": 9856,
+            "end_char": 9861
+          },
+          "locked": false,
+          "lock_source": null
+        },
+        "exitBaselineX": {
+          "attr_span": {
+            "start_line": 251,
+            "start_col": 12,
+            "end_line": 251,
+            "end_col": 51,
+            "start_char": 9875,
+            "end_char": 9914
+          },
+          "value_span": {
+            "start_line": 251,
+            "start_col": 45,
+            "end_line": 251,
+            "end_col": 50,
+            "start_char": 9908,
+            "end_char": 9913
+          },
+          "locked": false,
+          "lock_source": null
+        }
+      }
+    }
+  ],
+  "verifications": [
+    {
+      "def_name": "SimulationJudge",
+      "subject_name": "vehicle",
+      "subject_type": "ClimbingVehicle",
+      "verified_reqs": [
+        "intrusionReq",
+        "compressionReq",
+        "energyReq",
+        "missionReq"
+      ],
+      "span": {
+        "start_line": 264,
+        "start_col": 8,
+        "end_line": 272,
+        "end_col": 9,
+        "start_char": 10347,
+        "end_char": 10621
+      }
+    }
+  ],
+  "package_spans": {
+    "root": {
+      "start_line": 1,
+      "start_col": 0,
+      "end_line": 274,
+      "end_col": 1,
+      "start_char": 0,
+      "end_char": 10629
+    },
+    "Library": {
+      "start_line": 5,
+      "start_col": 4,
+      "end_line": 121,
+      "end_col": 5,
+      "start_char": 109,
+      "end_char": 4439
+    },
+    "Environment": {
+      "start_line": 123,
+      "start_col": 4,
+      "end_line": 137,
+      "end_col": 5,
+      "start_char": 4445,
+      "end_char": 5024
+    },
+    "Solver": {
+      "start_line": 139,
+      "start_col": 4,
+      "end_line": 146,
+      "end_col": 5,
+      "start_char": 5030,
+      "end_char": 5313
+    },
+    "Vehicle": {
+      "start_line": 148,
+      "start_col": 4,
+      "end_line": 218,
+      "end_col": 5,
+      "start_char": 5319,
+      "end_char": 8178
+    },
+    "Requirements": {
+      "start_line": 220,
+      "start_col": 4,
+      "end_line": 273,
+      "end_col": 5,
+      "start_char": 8184,
+      "end_char": 10627
+    }
+  },
+  "definition_spans": {
+    "MountPort": {
+      "start_line": 6,
+      "start_col": 8,
+      "end_line": 6,
+      "end_col": 27,
+      "start_char": 135,
+      "end_char": 154
+    },
+    "Locked": {
+      "start_line": 8,
+      "start_col": 8,
+      "end_line": 10,
+      "end_col": 9,
+      "start_char": 164,
+      "end_char": 234
+    },
+    "Equivalent": {
+      "start_line": 11,
+      "start_col": 8,
+      "end_line": 15,
+      "end_col": 9,
+      "start_char": 243,
+      "end_char": 394
+    },
+    "BackendHint": {
+      "start_line": 16,
+      "start_col": 8,
+      "end_line": 18,
+      "end_col": 9,
+      "start_char": 403,
+      "end_char": 479
+    },
+    "JudgeBinding": {
+      "start_line": 19,
+      "start_col": 8,
+      "end_line": 23,
+      "end_col": 9,
+      "start_char": 488,
+      "end_char": 655
+    },
+    "RevoluteJoint": {
+      "start_line": 109,
+      "start_col": 8,
+      "end_line": 112,
+      "end_col": 9,
+      "start_char": 4054,
+      "end_char": 4175
+    },
+    "PrismaticJoint": {
+      "start_line": 113,
+      "start_col": 8,
+      "end_line": 116,
+      "end_col": 9,
+      "start_char": 4184,
+      "end_char": 4306
+    },
+    "FixedJoint": {
+      "start_line": 117,
+      "start_col": 8,
+      "end_line": 120,
+      "end_col": 9,
+      "start_char": 4315,
+      "end_char": 4433
+    },
+    "Chassis": {
+      "start_line": 25,
+      "start_col": 8,
+      "end_line": 41,
+      "end_col": 9,
+      "start_char": 665,
+      "end_char": 1362
+    },
+    "Payload": {
+      "start_line": 42,
+      "start_col": 8,
+      "end_line": 44,
+      "end_col": 9,
+      "start_char": 1371,
+      "end_char": 1434
+    },
+    "Wheel": {
+      "start_line": 45,
+      "start_col": 8,
+      "end_line": 61,
+      "end_col": 9,
+      "start_char": 1443,
+      "end_char": 2174
+    },
+    "SwingArm": {
+      "start_line": 62,
+      "start_col": 8,
+      "end_line": 84,
+      "end_col": 9,
+      "start_char": 2183,
+      "end_char": 3115
+    },
+    "Slider": {
+      "start_line": 85,
+      "start_col": 8,
+      "end_line": 107,
+      "end_col": 9,
+      "start_char": 3124,
+      "end_char": 4044
+    },
+    "ClimbingVehicle": {
+      "start_line": 151,
+      "start_col": 8,
+      "end_line": 217,
+      "end_col": 9,
+      "start_char": 5381,
+      "end_char": 8172
+    }
+  }
+}

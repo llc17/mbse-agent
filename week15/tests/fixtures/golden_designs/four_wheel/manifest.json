@@ -1,0 +1,646 @@
+{
+  "design_sha256": "8ffb407e8261e009fb0e24f660642028f74b984347db8cd049059c1e4928f31b",
+  "input_sha256": "80dd8f949636ccd29a928e1a473f25950912d9b78d1978a250088d7cbd9e0949",
+  "mapping_schema": "confirmed_multibody_v1",
+  "servo_gain_policy": "rated_v1",
+  "parameters": {
+    "chassisMass": 27.0,
+    "chassisPitchInertia": 4.3722,
+    "chassisCmX": 0.0,
+    "chassisCmZ": 0.0,
+    "chassisBodyDamping": 0.0,
+    "chassisPitchDamping": 0.0,
+    "initialBodyX": -0.8,
+    "initialBodyZ": 0.2,
+    "initialPitch": 0.0,
+    "initialVx": 0.0,
+    "initialVz": 0.0,
+    "initialPitchRate": 0.0,
+    "gravity": 9.81,
+    "speedTarget": 0.12,
+    "speedScale": 0.05,
+    "frontPair_dx": 0.415,
+    "frontPair_dz": 0.0,
+    "frontPair_radius": 0.2,
+    "frontPair_wheelMass": 4.0,
+    "frontPair_wheelInertia": 0.08,
+    "frontPair_contactK": 200000.0,
+    "frontPair_contactC": 500.0,
+    "frontPair_frictionMu": 0.9,
+    "frontPair_slipScale": 0.01,
+    "frontPair_bearingDamping": 0.0,
+    "frontPair_initialRelOmega": 0.0,
+    "frontPair_torqueLimit": 60.0,
+    "rearPair_dx": -0.415,
+    "rearPair_dz": 0.0,
+    "rearPair_radius": 0.2,
+    "rearPair_wheelMass": 4.0,
+    "rearPair_wheelInertia": 0.08,
+    "rearPair_contactK": 200000.0,
+    "rearPair_contactC": 500.0,
+    "rearPair_frictionMu": 0.9,
+    "rearPair_slipScale": 0.01,
+    "rearPair_bearingDamping": 0.0,
+    "rearPair_initialRelOmega": 0.0,
+    "rearPair_torqueLimit": 60.0,
+    "nFaces": 5,
+    "terrainStartZ": 0.0,
+    "terrainEndZ": 0.44999999999999996,
+    "terrainPeakZ": 0.44999999999999996,
+    "stepCount": 5,
+    "firstRiserX": 0.0,
+    "stepRise": 0.09,
+    "stepRun": 0.32
+  },
+  "source": {
+    "chassisMass": {
+      "field": "compute_chassis_mass_inertia",
+      "literal": "27.0",
+      "unit": "kg",
+      "scale": "1",
+      "quote": "bodyMass(35.0) - subbody(8.0)",
+      "structured": true
+    },
+    "chassisPitchInertia": {
+      "field": "compute_chassis_mass_inertia",
+      "literal": "4.3722",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "Steiner净惯量(轮组锁定)",
+      "structured": true
+    },
+    "chassisCmX": {
+      "field": "compute_chassis_mass_inertia",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "质心补偿cmX",
+      "structured": true
+    },
+    "chassisCmZ": {
+      "field": "compute_chassis_mass_inertia",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "质心补偿cmZ",
+      "structured": true
+    },
+    "chassisBodyDamping": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "N·s/m",
+      "scale": "1",
+      "quote": "入模数值参数.bodyDamping=0.0",
+      "structured": true
+    },
+    "chassisPitchDamping": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "N·m·s/rad",
+      "scale": "1",
+      "quote": "入模数值参数.pitchDamping=0.0",
+      "structured": true
+    },
+    "initialBodyX": {
+      "field": "入模数值参数",
+      "literal": "-0.8",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.initialBodyX=-0.8",
+      "structured": true
+    },
+    "initialBodyZ": {
+      "field": "入模数值参数",
+      "literal": "0.2",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.initialBodyZ=0.2",
+      "structured": true
+    },
+    "initialPitch": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "rad",
+      "scale": "1",
+      "quote": "入模数值参数.initialPitch=0.0",
+      "structured": true
+    },
+    "initialVx": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.initialVx=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "initialVz": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.initialVz=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "initialPitchRate": {
+      "field": "入模数值参数",
+      "literal": "0.0",
+      "unit": "rad/s",
+      "scale": "1",
+      "quote": "入模数值参数.initialPitchRate=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "gravity": {
+      "field": "入模数值参数",
+      "literal": "9.81",
+      "unit": "m/s²",
+      "scale": "1",
+      "quote": "入模数值参数.gravity=9.81",
+      "structured": true
+    },
+    "speedTarget": {
+      "field": "入模数值参数",
+      "literal": "0.12",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.speedTarget=0.12",
+      "structured": true
+    },
+    "speedScale": {
+      "field": "入模数值参数",
+      "literal": "0.05",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.speedScale=0.05",
+      "structured": true
+    },
+    "frontPair_dx": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.415",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].dx=0.415",
+      "structured": true
+    },
+    "frontPair_dz": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].dz=0.0",
+      "structured": true
+    },
+    "frontPair_radius": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.2",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].radius=0.2",
+      "structured": true
+    },
+    "frontPair_wheelMass": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "4.0",
+      "unit": "kg",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].wheelMass=4.0",
+      "structured": true
+    },
+    "frontPair_wheelInertia": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.08",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].wheelInertia=0.08",
+      "structured": true
+    },
+    "frontPair_contactK": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "200000.0",
+      "unit": "N/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactK=200000.0",
+      "structured": true
+    },
+    "frontPair_contactC": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "500.0",
+      "unit": "N·s/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactC=500.0",
+      "structured": true
+    },
+    "frontPair_frictionMu": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.9",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.frictionMu=0.9",
+      "structured": true
+    },
+    "frontPair_slipScale": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.01",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.slipScale=0.01",
+      "structured": true
+    },
+    "frontPair_bearingDamping": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.0",
+      "unit": "N·m·s/rad",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].bearingDamping=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "frontPair_initialRelOmega": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "0.0",
+      "unit": "rad/s",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].initialRelOmega=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "frontPair_torqueLimit": {
+      "field": "入模数值参数.轮组[frontPair]",
+      "literal": "60.0",
+      "unit": "N·m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[frontPair].torqueLimit=60.0",
+      "structured": true
+    },
+    "rearPair_dx": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "-0.415",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].dx=-0.415",
+      "structured": true
+    },
+    "rearPair_dz": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].dz=0.0",
+      "structured": true
+    },
+    "rearPair_radius": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.2",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].radius=0.2",
+      "structured": true
+    },
+    "rearPair_wheelMass": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "4.0",
+      "unit": "kg",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].wheelMass=4.0",
+      "structured": true
+    },
+    "rearPair_wheelInertia": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.08",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].wheelInertia=0.08",
+      "structured": true
+    },
+    "rearPair_contactK": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "200000.0",
+      "unit": "N/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactK=200000.0",
+      "structured": true
+    },
+    "rearPair_contactC": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "500.0",
+      "unit": "N·s/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactC=500.0",
+      "structured": true
+    },
+    "rearPair_frictionMu": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.9",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.frictionMu=0.9",
+      "structured": true
+    },
+    "rearPair_slipScale": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.01",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.slipScale=0.01",
+      "structured": true
+    },
+    "rearPair_bearingDamping": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.0",
+      "unit": "N·m·s/rad",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].bearingDamping=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "rearPair_initialRelOmega": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "0.0",
+      "unit": "rad/s",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].initialRelOmega=0.0",
+      "structured": true,
+      "defaulted": true
+    },
+    "rearPair_torqueLimit": {
+      "field": "入模数值参数.轮组[rearPair]",
+      "literal": "60.0",
+      "unit": "N·m",
+      "scale": "1",
+      "quote": "入模数值参数.轮组[rearPair].torqueLimit=60.0",
+      "structured": true
+    },
+    "nFaces": {
+      "field": "入模数值参数.地形",
+      "literal": "5",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.地形.nFaces=5",
+      "structured": true
+    },
+    "terrainStartZ": {
+      "field": "入模数值参数.地形",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.start_z=0.0",
+      "structured": true
+    },
+    "terrainEndZ": {
+      "field": "入模数值参数.地形",
+      "literal": "0.44999999999999996",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.end_z=0.44999999999999996",
+      "structured": true
+    },
+    "terrainPeakZ": {
+      "field": "入模数值参数.地形",
+      "literal": "0.44999999999999996",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.peak_z=0.44999999999999996",
+      "structured": true
+    },
+    "stepCount": {
+      "field": "入模数值参数.地形",
+      "literal": "5",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.地形.stepCount=5",
+      "structured": true
+    },
+    "firstRiserX": {
+      "field": "入模数值参数.地形",
+      "literal": "0.0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.firstRiserX=0.0",
+      "structured": true
+    },
+    "stepRise": {
+      "field": "入模数值参数.地形",
+      "literal": "0.09",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.stepRise=0.09",
+      "structured": true
+    },
+    "stepRun": {
+      "field": "入模数值参数.地形",
+      "literal": "0.32",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.地形.stepRun=0.32",
+      "structured": true
+    }
+  },
+  "outputs": [
+    "xBody",
+    "zBody",
+    "pitch",
+    "vx",
+    "vz",
+    "pitchRate",
+    "mechanicalEnergy",
+    "driveWork",
+    "dissipatedEnergy",
+    "energyResidual",
+    "energyResidualRatio",
+    "maxCenterIntrusion",
+    "maxCompressionRatio",
+    "maxStopPenetration",
+    "frontPair_x",
+    "frontPair_z",
+    "frontPair_vx",
+    "frontPair_omegaCW",
+    "frontPair_relOmega",
+    "frontPair_supportStep",
+    "frontPair_topSupport",
+    "frontPair_contactX",
+    "frontPair_contactZ",
+    "frontPair_contactUp",
+    "frontPair_contactNormal",
+    "frontPair_compression",
+    "frontPair_compressionRatio",
+    "frontPair_centerIntrusion",
+    "frontPair_driveTorque",
+    "rearPair_x",
+    "rearPair_z",
+    "rearPair_vx",
+    "rearPair_omegaCW",
+    "rearPair_relOmega",
+    "rearPair_supportStep",
+    "rearPair_topSupport",
+    "rearPair_contactX",
+    "rearPair_contactZ",
+    "rearPair_contactUp",
+    "rearPair_contactNormal",
+    "rearPair_compression",
+    "rearPair_compressionRatio",
+    "rearPair_centerIntrusion",
+    "rearPair_driveTorque"
+  ],
+  "optional_outputs": [],
+  "terrain_arrays": {
+    "terrain_type": "纯上",
+    "nFaces": 5,
+    "faces": [
+      0.0,
+      0.32,
+      0.64,
+      0.96,
+      1.28
+    ],
+    "levels": [
+      0.0,
+      0.09,
+      0.18,
+      0.27,
+      0.36,
+      0.44999999999999996
+    ]
+  },
+  "audit_totals": {
+    "bodyMass": 35.0,
+    "targetPitchInertia": 5.91,
+    "inertiaBasis": "轮组锁定",
+    "wheelsMass": 8.0,
+    "mechanismsMass": 0.0,
+    "chassisNetMass": 27.0,
+    "chassisCmX": 0.0,
+    "chassisCmZ": 0.0,
+    "wheelSpinInertia": 0.16,
+    "subbodySteinerInertia": 1.3778,
+    "mechanismSelfInertia": 0.0,
+    "chassisCmSteinerInertia": 0.0,
+    "chassisNetPitchInertia": 4.3722
+  },
+  "multibody_spec": {
+    "chassis": {
+      "mass": 27.0,
+      "totalVehicleMass": 35.0,
+      "pitchInertia": 4.3722,
+      "cmX": 0.0,
+      "cmZ": 0.0,
+      "bodyDamping": 0.0,
+      "pitchDamping": 0.0,
+      "gravity": 9.81,
+      "gravity_param": true,
+      "initialBodyX": -0.8,
+      "initialBodyZ": 0.2,
+      "initialPitch": 0.0,
+      "initialVx": 0.0,
+      "initialVz": 0.0,
+      "initialPitchRate": 0.0
+    },
+    "mechanisms": [],
+    "wheels": [
+      {
+        "id": "frontPair",
+        "name": "前主轴左右轮组",
+        "mount": "chassis",
+        "driven": true,
+        "dx": 0.415,
+        "dz": 0.0,
+        "radius": 0.2,
+        "wheelMass": 4.0,
+        "wheelInertia": 0.08,
+        "torque_limit_param": "frontPair_torqueLimit",
+        "cmd_var": "frontPair_cmdTorque"
+      },
+      {
+        "id": "rearPair",
+        "name": "后主轴左右轮组",
+        "mount": "chassis",
+        "driven": true,
+        "dx": -0.415,
+        "dz": 0.0,
+        "radius": 0.2,
+        "wheelMass": 4.0,
+        "wheelInertia": 0.08,
+        "torque_limit_param": "rearPair_torqueLimit",
+        "cmd_var": "rearPair_cmdTorque"
+      }
+    ],
+    "terrain": {
+      "terrain_type": "纯上",
+      "nFaces": 5,
+      "faces": [
+        0.0,
+        0.32,
+        0.64,
+        0.96,
+        1.28
+      ],
+      "levels": [
+        0.0,
+        0.09,
+        0.18,
+        0.27,
+        0.36,
+        0.44999999999999996
+      ],
+      "start_z": 0.0,
+      "end_z": 0.44999999999999996,
+      "peak_z": 0.44999999999999996,
+      "anchors": {
+        "nFaces": 5,
+        "terrainStartZ": 0.0,
+        "terrainEndZ": 0.44999999999999996,
+        "terrainPeakZ": 0.44999999999999996,
+        "stepCount": 5,
+        "firstRiserX": 0.0,
+        "stepRise": 0.09,
+        "stepRun": 0.32
+      }
+    }
+  },
+  "model_notes": "基于 M1 冻结通用多体零件库 V13MultiBody（Modelica.Mechanics.MultiBody + V13Planar.WheelTerrain）与 M2 结构化合同确定性装配：车架净重、质心偏置 (chassisCmX, chassisCmZ) 与 Steiner 净俯仰惯量已严格扣减各轮组及活动机构子体贡献（闭合精度 <= 1e-9），物理骨架、折线地形字面量数组、EnergyLedger 全车汇总与白名单观测信号均由程序锁定；控制区段仅编写主动轮驱动扭矩与活动机构控制指令。",
+  "stop_time_s": 60.0,
+  "output_interval_s": 0.01,
+  "intervals": 6000,
+  "tolerance": 1e-06,
+  "max_step_s": 0.001,
+  "model_name": "V13MultiBodyVehicle",
+  "modelica_sha256": "6580b80a4fe5cdbde807d79cea8a16c42a6cc697ca64d4e19652b8886fa7ac40",
+  "sysml_sha256": "855826fb375214e219cc3be85328575df24a4a2b4b9c4e92c861f26b3750e173",
+  "component_manifest": {
+    "library_kind": "v13_multibody",
+    "authority_mode": "shared_budget",
+    "design_sha256": "8ffb407e8261e009fb0e24f660642028f74b984347db8cd049059c1e4928f31b",
+    "libraries": [
+      {
+        "filename": "V13Planar.mo",
+        "sha256": "5b612cfefb8a2cfea2f6aa6fbbfd2446d622ff5ccfb1b6fdbe552f35508a8968"
+      },
+      {
+        "filename": "V13MultiBody.mo",
+        "sha256": "b1ff993cb6a2c628a4830190fea5703f6347bc9ff845dcdac0516cb815545d54"
+      },
+      {
+        "filename": "V13ControlPrimitives.mo",
+        "sha256": "5cdde777e87069497460d74def34019c7a30a8be453be4517c2a093c871e5b5a"
+      }
+    ],
+    "library_sha256": "b1ff993cb6a2c628a4830190fea5703f6347bc9ff845dcdac0516cb815545d54",
+    "probe_sha256": "911ee570ac9b2ac2da6979b4010c794351f456b0982ae22bffe417fd636d0ab2",
+    "probe_csv_sha256": "dcb3c76dd1d89e0b4c0bfa227af40aa141cd1c5f89692a4a2917efff913fdc13",
+    "probe_dir": "D:\\mbse\\week14\\results\\component-probe-cache\\multibody-probe-66fa5d11d0fb0df8",
+    "skeleton_sha256": "855826fb375214e219cc3be85328575df24a4a2b4b9c4e92c861f26b3750e173",
+    "modelica_skeleton_sha256": "534bc3e106d7205603c4688b892829bbf97520d4880c5cc9fa58141985c7f4bc",
+    "request_action": "后续-01",
+    "auto_repairs": [],
+    "raw_sha256": "3189ed31888ed0624ecb2c376e621b6ec7a556cf914f180feea733adec12dcda",
+    "primitives_probe": {
+      "library_sha256": "5cdde777e87069497460d74def34019c7a30a8be453be4517c2a093c871e5b5a",
+      "probe_sha256": "522cd9424aadd08b93170b31eea59d9d73f35c5358071017a66b87b67559a140",
+      "csv_sha256": "af5c8f39102ac2c4589035556c2dc87889886d6245d7978185567680796b9b54",
+      "probe_dir": "D:\\mbse\\week14\\results\\component-probe-cache\\control-primitives-probe-c5f35e3a08bd8386"
+    },
+    "control_gate_version": "v13.2_gate_v1"
+  },
+  "checks_sha256": "2c5ffc573518c6038d46972becacc8a6b0f6e80cab7676c5b2edb59aace45eeb"
+}
