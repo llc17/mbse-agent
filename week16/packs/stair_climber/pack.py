@@ -65,6 +65,8 @@ STAIR_CLIMBER_COMMANDS: tuple[str, ...] = (
     "reopen",
     "improve-control",
     "readback-drill",
+    "eids-check",
+    "export-eids-db",
     "chat",
 )
 
@@ -127,6 +129,10 @@ class StairClimberPack:
         *,
         project_dir: Path | None = None,
     ) -> int:
+        if command in ("eids-check", "export-eids-db"):
+            import v15
+
+            return int(v15.main([command, *argv]))
         import v14
 
         return int(v14.main([command, *argv]))
@@ -424,16 +430,22 @@ class StairClimberPack:
             },
         )
 
-    def build_eids(self, project_dir: Path, **kwargs: Any) -> EidsResult:
-        # M1b will plug in packs/stair_climber/eids_adapter.py without changing this signature.
-        return EidsResult(
-            status="NOT_IMPLEMENTED",
-            eids_json_path=None,
-            error_count=0,
-            warn_count=0,
-            summary="M1b 将通过 packs/stair_climber/eids_adapter.py 接入轻量 eIDS 投影与体检。",
-            details={"project_dir": str(Path(project_dir).resolve())},
+    def build_eids(
+        self,
+        project_dir: Path,
+        *,
+        write_json: bool = True,
+        out_json: Path | None = None,
+        **kwargs: Any,
+    ) -> EidsResult:
+        from packs.stair_climber.eids_adapter import build_stair_climber_eids
+
+        res, _view = build_stair_climber_eids(
+            project_dir,
+            write_json=write_json,
+            out_json=out_json,
         )
+        return res
 
     def assemble_modelica(self, project_dir: Path, **kwargs: Any) -> ModelicaAssembleResult:
         from v14_core.v14_workflow import generate_v14_modelica

@@ -362,10 +362,13 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             self.assertGreater(dr.derived_fields["attr_path_count"], 20)
             self.assertIn("入模数值参数", dr.derived_fields)
 
-            # Stage 6: build_eids (M1a structured placeholder)
+            # Stage 6: build_eids (wired to real eids_adapter in M1b)
             er = pack.build_eids(pdir)
             self.assertIsInstance(er, EidsResult)
-            self.assertEqual(er.status, "NOT_IMPLEMENTED")
+            self.assertIn(er.status, ("PASS", "WARN"))
+            self.assertEqual(er.error_count, 0)
+            self.assertIsNotNone(er.eids_json_path)
+            self.assertTrue(er.eids_json_path.is_file())
 
             # Confirm then Stage 7: assemble_modelica
             conf = v14_workflow.confirm_v14_project(pdir, actor="m1a_test")

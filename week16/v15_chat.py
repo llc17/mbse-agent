@@ -20,6 +20,7 @@ if str(WEEK16_DIR) not in sys.path:
     sys.path.insert(0, str(WEEK16_DIR))
 
 from mbse_core.registry import DomainRegistry, UnknownDomainError  # noqa: E402
+from mbse_core.sysml.parser import start_async_warmup  # noqa: E402
 from mbse_core.runtime.project_store import (  # noqa: E402
     PROJECTS_ROOT,
     ProjectIdentityError,
@@ -50,11 +51,13 @@ class V15ChatShell:
         projects_root: Path | None = None,
         input_fn: Callable[[str], str] = input,
         handoff_fn: Callable[[DomainPack, Path], int] | None = None,
+        auto_warmup: bool = False,
     ) -> None:
         self.registry = registry if registry is not None else create_default_registry()
         self.projects_root = (projects_root or PROJECTS_ROOT).resolve()
         self.input_fn = input_fn
         self._handoff_fn = handoff_fn
+        self.warmup_thread = start_async_warmup() if auto_warmup else None
 
     def resolve_handoff(self, project_arg: str | Path) -> tuple[DomainPack, Path, ProjectManifest]:
         pdir = resolve_project_path(project_arg, projects_root=self.projects_root, must_be_writable=False)
@@ -171,9 +174,10 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(prog="v15 chat", description="V15 多领域 MBSE 选领域转交交互外壳。")
     parser.add_argument("project_dir", nargs="?", default=None, help="可选初始项目名或目录路径（指定后按身份证直接转交）")
+    parser.add_argument("--no-warmup", dest="no_warmup", action="store_true", help="跳过后台异步 SysML 解析器预热")
     args = parser.parse_args(argv)
 
-    shell = V15ChatShell(registry=registry, input_fn=input)
+    shell = V15ChatShell(registry=registry, input_fn=input, auto_warmup=not args.no_warmup)
     if args.project_dir:
         try:
             rc, _ = shell.handoff_project(args.project_dir)

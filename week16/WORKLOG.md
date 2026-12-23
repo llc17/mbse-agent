@@ -94,3 +94,41 @@
 - **多体诊断契约归一化**：`StairClimberPack.diagnose()` 补齐 `V13MultiBody` 的 `root_cause_code` 归一化逻辑（`PASS_COMPLETE` / 硬件瓶颈码 / 可信度与时窗码），实测平面车与多体车均返回完整非空字段。
 - **边界与参数对齐加固**：`v15._FLAGS_WITH_VALUE` 补齐 `--simulate-timeout` 并加单测自动校验与 `v14.build_parser()` 零遗漏；`project_store.py` 补齐 Windows NTFS Junction（`Path.is_junction()`）与尾随点号项目名拦截；`v15_chat.py` 对 `new <项目名> --domain` 漏写参数显式报错。
 - **终审全量复测（标准沙箱内，0 API）**：`tests/test_m1a_routing.py` 扩至 10 项（新增实机 `pack.judge()`/`pack.diagnose()`、全量带值参数一致性、跨工作目录调用及 `week15` 写保护防回归）；全量 `python -X utf8 -B -m unittest discover -s tests -v` 实测 **`120 / 120 PASS`（0 跳过）**（V14 `101/101` + M0 `9/9` + M1a `10/10`）。
+
+
+## 2026-12-23｜Phase M1b：独立通用渲染链、SysML 多端口引擎、无人机 ELK 硬检与轻量 eIDS
+
+### 1. 独立领域无关渲染链（`mbse_core/render/`，零 `import v14_`）
+- 新增 `view_types.py`、`layout_engine.py`、`svg_render.py`、`drawio_export.py`、`html_preview.py` 及 `__init__.py`，完全解耦 `v14_sysml/`（`week16/v14_sysml/` 保持零改动）。
+- `layout_engine.find_node_executable()` 改为 `shutil.which("node")` 优先（`D:\node.js\node.exe` 兜底），新增 `layout_view_graphs()` 原生支持 BDD + IBD 子集布局与 ELK `0.12.2` 全部 5 项几何硬检；`view_types.size_view_node()` 为 4 个方向（`WEST/EAST/NORTH/SOUTH`）多端口与外置标签预留边长余量。
+- 严格锁定 `studio_assets/studio.js` DOM/JSON 契约（`v14-clickable`、`v14-node`、`data-sysml-id`、`data-node-id`、`data-view`、`data-start-line`、`data-end-line` 与 `elements_index`），并补齐多领域节点/连线色板（`power_bus` 红实线、`logic_power` 橙实线、`control_signal` 蓝虚线、`data_link` 紫虚线、`mech_load` 灰实线、`flow_isolated` 青虚线）。
+
+### 2. 通用多端口 SysML 引擎（`mbse_core/sysml/`）
+- 新增 `parser.py`（混合小车+无人机 DFA 预热样板 + 线程安全锁 + 非阻塞守护线程 `start_async_warmup()` 与 `ensure_parser_warmed()`）、`reserved.py`、`generic_ir.py`、`generic_extractor.py`、`generic_validator.py`、`generic_views.py` 与 `generic_patcher.py`。
+- **实测 AST 修复闭环**：实测核验 `sysmlpy 0.34.1` 将 `~PortDef` 解析为 `ConjugatedPortTypingContext`、将 `flow` 解析为 `FlowUsageContext`（配 `FlowDeclarationContext`/`FlowEndContext`）、将 `@Locked`/`@Origin`/`@Equivalent`/`@BackendHint`/`@JudgeBinding` 解析为 `MetadataFeatureContext`（配 `MetadataBodyFeatureContext`）。修复并补齐全部 5 类元数据提取与双向正反断言，实测 `@Locked` 拦截与二次确认解锁、`~` 共轭端口方向自动翻转（`in ↔ out`）均精准生效。
+- **IBD 确定性视觉聚合与四边分区摆位**：底层 IR 完整保留全部 `interface` 与 `flow`；出图时将同端口对 `flow` 介质与方向折叠至接口标签（仅孤立流另画青虚线），端口按类别自动分区（电源左入右出、控制/数据上入下出、机械底入顶出）。
+
+### 3. 轻量 eIDS 引擎、1 号卡带接线与 CLI/Chat 增量接入
+- 新增 `mbse_core/eids/`（`model.py` / `projector.py` / `checker.py` / `exporter.py`）：
+  - `eids_view.json`（`v15_eids_v1`，`authority="model.sysml"`）附 `EXT` 标记与 16 位 SHA-256 `value_hash`；
+  - `checker.py` 聚焦 `EIDS-01`（受控来源 `L0|L1|L2|user|derived` 与哈希防篡改）、`EIDS-02`（需求 `satisfy/verify` 覆盖度告警）与 `EIDS-03`（可扩展领域物理规则钩子）；
+  - `exporter.py` 零泄密独立手写通用 SQLite DDL（不复制 `week16/ids/` 任何内容），启用 `PRAGMA foreign_keys = ON`，单向原子导出 12 标准表 + 3 只读汇总视图（`v_unit_dictionary` / `v_requirement_coverage` / `v_validation_findings`）并自检查询通过。
+- 新增 `packs/stair_climber/eids_adapter.py` 并将 `StairClimberPack.build_eids()` 从 M1a 占位切换为真实薄投影；`v15.py` 新增 `eids-check` 与 `export-eids-db`（严格执行 `week14`/`week15` 只读保护）；`v15_chat.py` 接入非阻塞后台异步预热（冷启首屏实测 `2.374 s` 秒出菜单）。
+
+### 4. 强类型合规套件与 M1b 全量门禁实测（标准沙箱，0 API 费用）
+- 新增可复用 9 项强类型合规套件 `tests/pack_compliance.py`（严格对齐 `packs/protocol.py`）与 M1b 专项单测 `tests/test_m1b_core_and_uav_sysml.py`（7 项）。
+- **无人机 ELK `0.12.2` 五项几何硬检实测（`all_views_passed=True`，0 违例）**：
+  - `sample_uav_full.sysml`（7 单机/8 部件用法/14 端口/7 接口/6 流/94 标量，`SLL` `64.2 ms`）：BDD `18 节点 / 8 边`（`2702.86×1090.0`，`158 ms`）+ IBD `7 节点 / 14 端口 / 7 聚合边`（`3364.0×757.0`，`45 ms`）均 **5/5 PASS**；
+  - `sample_uav_full_3x_stress.sysml`（25 单机/26 部件用法/43 端口声明/39 接口/32 流/225 标量，`SLL`）：BDD `40 节点 / 26 边`（`8819.0×1242.0`，`226 ms`）+ IBD `25 节点 / 78 端口 / 39 聚合边`（`4741.62×2771.5`，`174 ms`）均 **5/5 PASS**。
+- **CLI 与离线预览产物（位于 `.gitignore` 屏蔽目录 `results/m1b-preview/`）**：
+  - `v15.py eids-check "Asym2_S2A0中文回归" --json`：`PASS`（6 部件 / 71 标量 / 3 接口 / 4 需求，ERROR=0，WARN=0）；
+  - `v15.py export-eids-db "Asym2_S2A0中文回归" --out "results/m1b-preview/asym2_eids.sqlite" --json`：12 表 / 3 视图 / `foreign_keys_ok=true`；
+  - 离线目视预览：`results/m1b-preview/uav_full_preview.html`、`uav_3x_preview.html`、`uav_full_bdd.svg`、`uav_full_ibd.svg`、`uav_full.drawio`（零 `http://`/`https://` 外链）。
+- **全量离线单测**：`python -X utf8 -B -m unittest discover -s tests -v` 实测 **`127 / 127 PASS`（0 跳过，244.23 s）** = V14 `101/101` + M0 `9/9` + M1a `10/10` + M1b `7/7`；隔离扫描确认 `week16/v14_sysml/` 与 `week15/` 零修改、零违规导入、零密钥与个人路径泄露。
+
+### 5. M1b 终审自查与 6 项加固闭环（4 项 P1 + 2 组 P2，0 API）
+- **爬楼车 eIDS 适配器修复**：修正 `eids_adapter.py` 中 `evaluate_judge_overlay` / `by_short_name` / `measured_display` 与 `spec_audit.json` `field_name` 键名错配（移除静默吞异常），并补齐地形数组字段与 `custom_parts` 投影；重导 `results/m1b-preview/asym2_eids.sqlite` 实测 `v_requirement_coverage` 4 条需求全部为 `PASS` + 真实实测值（`0.172756` / `4.921e-05` / `0` / `完成`），`v_unit_dictionary` 正确归类为 `user`（48 项）与 `L0`（23 项）。
+- **SysML 语义校验与原地改数防注入加固**：`generic_extractor.py` 补全单机/定义/项/端口特征标识收集与重复端口记录；`generic_validator.py` 补齐重复单机/短名/端口/接口/流拦截（`SYSML-01`）以及跨物理介质错接与 `InterfaceDef` 端类型失配拦截（`SYSML-04`，兼容 `~` 共轭）；`generic_patcher.py` 补齐单标量类型严格校验（禁分号/换行/非有限数注入）与复解析 AST 计数不变性门禁。
+- **CLI/HTML 一致性收口**：`StairClimberPack.dispatch_cli()` 补接 `eids-check`/`export-eids-db` 与 `STAIR_CLIMBER_COMMANDS` 对齐；`html_preview.py` 补齐 `renderGridView()` JS 消除 `FourViewsBundle` 空白页签风险；`v15.py` 在 `eids-check`/`export-eids-db` 接入 `ensure_parser_warmed(announce=not args.as_json)`。
+- **全量复测**：`tests/test_m1b_core_and_uav_sysml.py` 同步补齐全部 6 项防回归断言，全量 `python -X utf8 -B -m unittest discover -s tests -v` 实测 **`127 / 127 PASS`（0 跳过，245.94 s）**。
+
