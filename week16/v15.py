@@ -28,6 +28,7 @@ from mbse_core.registry import DomainRegistry, UnknownDomainError  # noqa: E402
 from mbse_core.render.layout_engine import LayoutEngineError, find_node_executable  # noqa: E402
 from mbse_core.runtime.omc_runner import OMC_WORK_ROOT, find_omc_executable  # noqa: E402
 from mbse_core.runtime.project_store import (  # noqa: E402
+    PROJECT_MANIFEST_FILENAME,
     PROJECTS_ROOT,
     ProjectIdentityError,
     ProjectPathError,
@@ -534,6 +535,102 @@ def _cmd_diagram(argv: list[str], registry: DomainRegistry) -> int:
     return int(run_diagram_cli(argv, registry=registry))
 
 
+def _resolve_studio_target(
+    rest: list[str],
+    registry: DomainRegistry,
+) -> tuple[str, Path, DomainPack | None, bool]:
+    """Resolve ``v15 studio`` backend routing target.
+
+    Returns ``(backend, project_dir, pack_or_none, force_readonly)`` where *backend* is
+    either ``"v14_legacy"`` or ``"mbse_core"``.
+    """
+    dyn_value_flags = _collect_pack_value_flags(registry, "studio")
+    proj_arg = _extract_positional_project_arg(rest, value_flags=dyn_value_flags)
+    if proj_arg is None:
+        raise ProjectPathError("缺少项目名或项目目录参数（用法：v15 studio <项目名或目录> [--port 8766] [--readonly]）。")
+
+    project_dir = resolve_project_path(proj_arg, must_be_writable=False)
+    if not project_dir.is_dir():
+        raise FileNotFoundError(f"未找到项目目录：{project_dir}")
+
+    force_readonly = bool(is_readonly_legacy_path(project_dir) or _has_flag(rest, ("--readonly",)))
+
+    manifest_file = project_dir / PROJECT_MANIFEST_FILENAME
+    try:
+        resolved_pack, _manifest = registry.resolve_for_project(project_dir, allow_legacy_fallback=True)
+        backend = str(getattr(resolved_pack.descriptor.capabilities, "studio_backend", "mbse_core"))
+        return backend, project_dir, resolved_pack, force_readonly
+    except UnknownDomainError:
+        raise
+    except ProjectIdentityError:
+        # Standalone generic SysML directory (no project.json, not stair_climber, has model.sysml)
+        if not manifest_file.exists() and (project_dir / "model.sysml").is_file():
+            return "mbse_core", project_dir, None, force_readonly
+        raise
+
+
+def _cmd_studio(
+    rest: list[str],
+    registry: DomainRegistry,
+    *,
+    generic_runner: Any | None = None,
+) -> int:
+    """Route ``v15 studio`` by ``capabilities.studio_backend`` with automatic ``week14/week15`` read-only protection."""
+    if not rest or any(tok in ("-h", "--help") for tok in rest):
+        dyn_value_flags = _collect_pack_value_flags(registry, "studio")
+        proj_arg = _extract_positional_project_arg(rest, value_flags=dyn_value_flags)
+        if proj_arg is not None:
+            try:
+                backend, pdir_help, pack_help, _ro = _resolve_studio_target(rest, registry)
+                if backend == "v14_legacy" and pack_help is not None:
+                    return int(pack_help.dispatch_cli("studio", rest, project_dir=pdir_help))
+            except (ProjectPathError, ProjectIdentityError, UnknownDomainError, FileNotFoundError, OSError):
+                pass
+        print(
+            "V15 多领域离线 Studio 启动入口（v15 studio）\n\n"
+            "用法：\n"
+            "  v15 studio <项目名或目录> [--host 127.0.0.1] [--port 8766] [--readonly] [--open]\n\n"
+            "自动分流规则：\n"
+            "  - stair_climber（studio_backend=v14_legacy）：转交爬楼车 V14 Studio 工作台；\n"
+            "  - 其他领域包 / 通用 SysML 项目（studio_backend=mbse_core）：启动 V15 能力驱动多领域 Studio；\n"
+            "  - 历史只读基线目录（week14/week15）：自动强制只读模式并缓存至 week16/results/studio-cache/，原目录零写入。\n"
+        )
+        return 0
+
+    try:
+        backend, project_dir, resolved_pack, force_readonly = _resolve_studio_target(rest, registry)
+    except (UnknownDomainError, ProjectIdentityError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+    except (ProjectPathError, FileNotFoundError, OSError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+    if backend == "v14_legacy" and resolved_pack is not None:
+        forward_rest = list(rest)
+        if is_readonly_legacy_path(project_dir):
+            print(
+                f"[只读保护] 检测到历史只读目录（week14/week15），已自动强制只读打开：{project_dir}"
+            )
+            if not _has_flag(forward_rest, ("--readonly",)):
+                forward_rest.append("--readonly")
+        return int(resolved_pack.dispatch_cli("studio", forward_rest, project_dir=project_dir))
+
+    if generic_runner is None:
+        from mbse_core.studio.server import run_generic_studio_cli
+
+        generic_runner = run_generic_studio_cli
+
+    return int(
+        generic_runner(
+            rest,
+            project_dir=project_dir,
+            pack=resolved_pack,
+            force_readonly=force_readonly,
+        )
+    )
+
+
 def _print_help(registry: DomainRegistry) -> None:
     domains_str = ", ".join(registry.domain_ids()) or "(空)"
     extra_cmds = sorted(_collect_registered_pack_commands(registry) - set(PROJECT_ROUTED_COMMANDS))
@@ -587,6 +684,8 @@ def main(
         return int(v15_chat.main(rest, registry=reg))
     if cmd == "diagram":
         return _cmd_diagram(rest, reg)
+    if cmd == "studio":
+        return _cmd_studio(rest, reg)
     if cmd in _collect_registered_pack_commands(reg):
         return _cmd_project_routed(cmd, rest, reg)
 

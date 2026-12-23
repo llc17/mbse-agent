@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>V15 多领域 MBSE Studio</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="studio-app" id="studio-app">
+    <!-- Top Header & Capability-Driven Action Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-badge">V15 Studio</span>
+        <span class="project-title" id="project-title">加载中…</span>
+        <span class="pill pill-domain" id="domain-pill">-</span>
+        <span class="pill pill-elk" id="elk-pill">ELK</span>
+        <span class="pill pill-sse" id="sse-pill" title="服务器事件流状态">连接中</span>
+      </div>
+
+      <nav class="view-tabs" id="view-tabs" aria-label="模型视图切换"></nav>
+
+      <div class="topbar-actions" id="topbar-actions">
+        <button class="btn" id="btn-undo" type="button" title="撤销上一步标量修改" disabled>↶ 撤销</button>
+        <button class="btn" id="btn-redo" type="button" title="重做标量修改" disabled>↷ 重做</button>
+        <button class="btn" id="btn-layout-reset" type="button" title="清除手工坐标覆盖，恢复 ELK 自动布局">重置布局</button>
+        <button class="btn" id="btn-eids-check" type="button" title="执行轻量 eIDS 来源/哈希/端口体检">eIDS 体检</button>
+        <button class="btn btn-primary" id="btn-simulate" type="button" title="触发领域仿真并刷新 Judge Overlay" hidden>运行仿真</button>
+        <button class="btn btn-accent" id="btn-export" type="button" title="离线导出 SVG / Draw.io / HTML / SQLite">离线导出</button>
+        <button class="btn" id="btn-reload" type="button" title="从磁盘重新加载最新状态">刷新</button>
+      </div>
+    </header>
+
+    <!-- Read-Only Protection Banner -->
+    <div class="readonly-banner" id="readonly-banner" hidden>
+      <span class="readonly-tag">只读保护</span>
+      <span id="readonly-reason-text"></span>
+    </div>
+
+    <!-- Main 3-Column Workbench -->
+    <main class="workbench">
+      <!-- Left: Model Explorer Tree -->
+      <aside class="pane pane-left">
+        <div class="pane-header">
+          <span class="pane-title">模型浏览器</span>
+          <span class="pane-meta" id="tree-count">0 项</span>
+        </div>
+        <div class="search-box">
+          <input
+            type="search"
+            id="tree-search"
+            placeholder="安全搜索单机 / 端口 / 需求 / 参数…"
+            autocomplete="off"
+          >
+        </div>
+        <div class="tree-scroll" id="tree-container"></div>
+      </aside>
+
+      <!-- Center: SVG Canvas & GridView -->
+      <section class="pane pane-center">
+        <div class="canvas-toolbar" id="canvas-toolbar">
+          <div class="zoom-controls">
+            <button class="btn btn-sm" id="btn-zoom-out" type="button" title="缩小">－</button>
+            <span class="zoom-label" id="zoom-label">100%</span>
+            <button class="btn btn-sm" id="btn-zoom-in" type="button" title="放大">＋</button>
+            <button class="btn btn-sm" id="btn-zoom-fit" type="button" title="适配画布">适配</button>
+            <button class="btn btn-sm" id="btn-drag-mode" type="button" title="切换节点拖拽布局模式">节点拖拽：关</button>
+          </div>
+          <div class="canvas-status" id="canvas-status">滚轮缩放 · 拖动画布平移 · 点击元素双向定位</div>
+        </div>
+        <div class="stage-host" id="stage-host">
+          <div class="empty-placeholder">正在加载模型视图…</div>
+        </div>
+      </section>
+
+      <!-- Right: Inspector / Scalar Editor / Judge & eIDS / Source -->
+      <aside class="pane pane-right">
+        <div class="right-tabs" id="right-tabs">
+          <button class="rtab active" data-rtab="inspector" type="button">详情与改数</button>
+          <button class="rtab" data-rtab="quality" type="button">Judge / eIDS</button>
+          <button class="rtab" data-rtab="source" type="button">SysML 源码</button>
+        </div>
+
+        <div class="rpanel active" id="rpanel-inspector">
+          <div class="card" id="selected-element-card">
+            <div class="card-title">选中元素</div>
+            <div class="muted">点击左侧模型树或画布中的任意元素，可在此查看详情与受控标量参数。</div>
+          </div>
+
+          <div class="card" id="scalar-editor-card">
+            <div class="card-header-row">
+              <span class="card-title">受控标量参数</span>
+              <span class="muted" id="scalar-scope-label">全部</span>
+            </div>
+            <div class="scalar-filter-row">
+              <input type="search" id="scalar-search" placeholder="筛选参数路径或名称…" autocomplete="off">
+            </div>
+            <div class="scalar-list" id="scalar-list"></div>
+          </div>
+        </div>
+
+        <div class="rpanel" id="rpanel-quality">
+          <div class="card" id="judge-card">
+            <div class="card-header-row">
+              <span class="card-title">Judge 需求验证叠加</span>
+              <span class="pill" id="judge-overall-pill">NOT_RUN</span>
+            </div>
+            <div id="judge-content" class="quality-body"></div>
+          </div>
+
+          <div class="card" id="eids-card">
+            <div class="card-header-row">
+              <span class="card-title">eIDS 投影与合规体检</span>
+              <span class="pill" id="eids-status-pill">-</span>
+            </div>
+            <div id="eids-content" class="quality-body"></div>
+          </div>
+
+          <div class="card" id="elk-report-card">
+            <div class="card-title">ELK 几何硬检与可读性提示</div>
+            <div id="elk-report-content" class="quality-body"></div>
+          </div>
+        </div>
+
+        <div class="rpanel" id="rpanel-source">
+          <div class="source-header">
+            <span>model.sysml</span>
+            <span class="mono muted" id="sha-label">-</span>
+          </div>
+          <div class="source-scroll" id="source-container"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Toast Notification Host -->
+  <div class="toast-host" id="toast-host" aria-live="polite"></div>
+
+  <!-- @Locked Secondary Confirmation Modal -->
+  <div class="modal-backdrop" id="lock-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-modal-title">
+      <div class="modal-header">
+        <h3 id="lock-modal-title">🔒 @Locked 受保护参数二次确认</h3>
+      </div>
+      <div class="modal-body">
+        <p class="modal-warn">
+          以下参数已标注 <code>@Locked</code> 锁定保护。继续写回将覆盖当前值，并按 R1 溯源保护规则将其来源自动降级为
+          <code>@Origin { level = "user"; refId = "patched"; }</code>：
+        </p>
+        <div class="locked-items-list" id="locked-items-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-lock-cancel" type="button">取消</button>
+        <button class="btn btn-danger" id="btn-lock-confirm" type="button">确认解锁并写回</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Offline Export Modal -->
+  <div class="modal-backdrop" id="export-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="modal-header">
+        <h3 id="export-modal-title">离线成果导出</h3>
+      </div>
+      <div class="modal-body">
+        <p class="muted">选择要生成的离线交付文件（只读项目将自动写入 <code>results/studio-cache/</code>）：</p>
+        <div class="export-checks">
+          <label><input type="checkbox" name="export-fmt" value="svg" checked> SVG 矢量视图 + layout_report.json</label>
+          <label><input type="checkbox" name="export-fmt" value="drawio" checked> Draw.io 多页签 (.drawio)</label>
+          <label><input type="checkbox" name="export-fmt" value="html" checked> 100% 离线审阅页 (preview.html)</label>
+          <label><input type="checkbox" name="export-fmt" value="sqlite" checked> 通用 eIDS 数据库 (12 表 + 3 视图 .sqlite)</label>
+        </div>
+        <div class="export-result" id="export-result" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-export-close" type="button">关闭</button>
+        <button class="btn btn-accent" id="btn-export-run" type="button">开始导出</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

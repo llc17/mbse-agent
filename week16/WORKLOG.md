@@ -200,3 +200,24 @@
   - `python -X utf8 -B v15.py doctor --json`：**PASS**；
   - `python -X utf8 -B v15.py diagram render m0_probe/sample_uav_full.sysml --out results/r2a-smoke-uav --json`：**PASS**（BDD/IBD/Req 3 视图 7/7 硬检 + 0 advisories + SVG 零裁切 + GridView）；
   - 只读红线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html` 与 `studio_assets/studio.js` 零改动；已完成本地 `git commit`。
+
+
+---
+
+## 2026-12-23 · 修复阶段 R2b：能力驱动型多领域 Studio 最小闭环（146/146 离线单测 PASS，0 API）
+
+### 1. 领域无关 Studio 服务端（`mbse_core/studio/`）
+- **`mbse_core/studio/adapter.py`**（新增，零 `v14_*` 依赖）：定义 `@runtime_checkable` 协议 `StudioDomainAdapter` 与开箱即用的 `GenericSysmlStudioAdapter`，完整接通 `GenericSystemIR` 加载、多视图（BDD / IBD / RequirementView / GridView）+ 内联 SVG 与 `verify_svg_bounds()` 零裁切核验、eIDS 投影体检（含 `expected_source_sha256` 同步校验）、`judge.json` + `judge_eval` Judge Overlay 叠加计算、标量改数（直调 `patch_generic_scalars(..., validate=True)` 保留 `@Locked` 二次确认与 R1 provenance 自动降级）、可选仿真触发钩子与受 `assert_writable_project_dir` 护栏保护的四件套离线导出（SVG / Draw.io / 离线 HTML / 12 表 + 3 视图 SQLite）。
+- **`mbse_core/studio/server.py`** 与 **`__init__.py`**（新增）：实现 `GenericStudioSession` 与 `GenericStudioServer`（默认 `127.0.0.1`、`port=0` 测试模式、请求体上限 HTTP 413 与 JSON 严格校验 HTTP 400、原子 `O_CREAT|O_EXCL` `.studio.lock` 单写者锁、SHA-256 HTTP 409 乐观锁与外部磁盘漂移检测、精确字节/SHA 恢复的 Undo/Redo 栈、`layout.json` 持久化与重置、`week14/week15` 自动强制只读并将缓存/布局/导出重定向至 `week16/results/studio-cache/` 做到原目录零字节写入）；完整提供 `/api/state`、`/api/events` (SSE)、`/api/patch`、`/api/simulate`、`/api/eids/check`、`/api/export`、`/api/layout`、`/api/layout/reset`、`/api/undo`、`/api/redo` 及 `run_generic_studio_cli`。
+
+### 2. 能力驱动型离线前端（`studio_assets/v15/`）与 `v15 studio` 分流
+- **`studio_assets/v15/{index.html, style.css, app.js}`**（新增，100% 离线零 CDN，零改动 V14 冻结前端 `studio.html`/`studio.js`）：完全按 `/api/state.capabilities` 动态渲染视图 Tabs（1..N 编号）与工具栏按钮；提供无 CSS 选择器注入的模型树安全搜索、SVG 滚轮缩放/平移/节点拖拽写回 `layout.json`、树/图/表/源码四向高亮定位、受控标量编辑器与 `@Locked` 二次确认弹窗、Judge/eIDS/ELK 体检面板及离线导出弹窗；通过 `EventSource("/api/events")` 实时同步状态。
+- **`v15.py`**：新增 `_resolve_studio_target` 与 `_cmd_studio`，接通 `v15 studio` 按领域包 `capabilities.studio_backend` 分流（`stair_climber` 维持 `v14_legacy` 路由，其他领域包及独立通用 SysML 目录路由至 `mbse_core.studio.server`）；打开 `week14/week15` 历史只读项目时自动强制只读模式（`v14_legacy` 自动追加 `--readonly`、`mbse_core` 自动强制只读并缓存至 `results/studio-cache/`），不再直接报错拒开。
+
+### 3. R2b 端到端离线回归测试与边界核验（0 API）
+- 新增 **`tests/test_r2b_studio.py`**（8 组端到端测试）：实启 `GenericStudioServer(port=0)` 挂载临时无人机项目，验证多视图与 capabilities、静态资源零 CDN、SSE `connected` + `state_changed` 推送、正常改数 + R1 provenance 降级 + `@Locked` 拦截与解锁 + 409 乐观锁/外部漂移冲突 + 400 注入/库默认拦截 + 501 无仿真钩子、Undo/Redo 与 `layout.json` 持久化/重置、`.studio.lock` 单写者锁 + 413 请求体上限 + 400 畸形 JSON、eIDS 体检 + 仿真钩子刷新 Judge Overlay + SVG/Draw.io/HTML/12 表 SQLite 导出（FK 校验通过）、`week15` 目录自动只读零字节写入，以及 `v15 studio` CLI 分流。
+- 全量实测：
+  - `python -X utf8 -B -m unittest tests.test_r2b_studio -v`：**`8 / 8 PASS`**；
+  - `python -X utf8 -B -m unittest discover -s tests -v`：**`146 / 146 PASS`（0 跳过，290.025 s）**；
+  - `node --check studio_assets/v15/app.js`：**OK**；`python -X utf8 -B v15.py studio --help` & `v15.py doctor --json`：**PASS**；
+  - 只读红线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html`、`studio_assets/studio.js` 零改动；隐私/密钥扫描 0 命中；已完成本地 `git commit`。
