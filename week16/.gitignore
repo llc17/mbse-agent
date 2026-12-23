@@ -1,0 +1,25 @@
+# V15 (week16) .gitignore
+# Reference IDS raw assets (local read-only, never commit)
+ids/
+
+# Runtime outputs, projects, simulation workdirs, and probe artifacts
+projects/
+results/
+m0_probe/out/
+
+# Databases, logs, tabular dumps, secrets
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.csv
+*.log
+.env
+.env.*
+
+# Python / OS caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+Thumbs.db

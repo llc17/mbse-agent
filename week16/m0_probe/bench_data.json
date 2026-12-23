@@ -1,0 +1,479 @@
+{
+  "schema_version": "v15-m0-bench-1.0",
+  "verified_date": "2026-12-23",
+  "verification_policy": "All primary specs were read verbatim from resolved official/distributor pages via browser on 2026-12-23. All L0 assumptions were frozen and hashed prior to any OpenModelica simulation run.",
+  "single_component_1_4s_10in": {
+    "id": "air2216ii_920kv_t1045_4s",
+    "label": "2216 920KV + 1045 @ 4S (16V)",
+    "motor_model": "T-Motor / Ligpower AIR2216II-KV920",
+    "propeller_model": "T1045 (10x4.5 inch Nylon+Glass fiber)",
+    "esc_model": "AIR 20A (Cont 20A, Peak 30A 10s)",
+    "value_origin": "L1",
+    "source_note": "同规格替代公开实测数据（Holybro 官网未发布 2216-920KV 拉力表，采用同规格 2216 920KV + 1045 桨 @ 4S 16V 公开官方数据手册替代）",
+    "primary_urls": [
+      "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-266/pdf/ligpower_airgear_450ii_combo_set_multi_rotor_uav_p_datasheet.pdf"
+    ],
+    "verified_date": "2026-12-23",
+    "motor_specs": {
+      "kv": 920,
+      "rated_cells": 4,
+      "v_ref_v": 16.0,
+      "idle_current_10v_a": 0.8,
+      "internal_resistance_mohm": 115.0,
+      "peak_current_180s_a": 17.0,
+      "max_power_180s_w": 272.0,
+      "motor_mass_g": 64.0,
+      "prop_mass_g": 13.0,
+      "prop_diameter_m": 0.254,
+      "prop_pitch_m": 0.1143,
+      "prop_thrust_limit_kg": 1.2
+    },
+    "loocv_policy": "interior_points_max_rel_err_le_5pct_with_full_15pt_disclosure",
+    "points": [
+      {
+        "throttle_pct": 30,
+        "voltage_v": 16.0,
+        "thrust_g": 210,
+        "torque_nm": 0.03,
+        "current_a": 1.44,
+        "rpm": 4042,
+        "power_w": 23.0,
+        "eff_g_per_w": 9.12
+      },
+      {
+        "throttle_pct": 35,
+        "voltage_v": 16.0,
+        "thrust_g": 259,
+        "torque_nm": 0.04,
+        "current_a": 1.87,
+        "rpm": 4469,
+        "power_w": 30.0,
+        "eff_g_per_w": 8.67
+      },
+      {
+        "throttle_pct": 40,
+        "voltage_v": 16.0,
+        "thrust_g": 309,
+        "torque_nm": 0.05,
+        "current_a": 2.29,
+        "rpm": 4855,
+        "power_w": 37.0,
+        "eff_g_per_w": 8.45
+      },
+      {
+        "throttle_pct": 45,
+        "voltage_v": 16.0,
+        "thrust_g": 373,
+        "torque_nm": 0.05,
+        "current_a": 2.86,
+        "rpm": 5301,
+        "power_w": 46.0,
+        "eff_g_per_w": 8.15
+      },
+      {
+        "throttle_pct": 50,
+        "voltage_v": 16.0,
+        "thrust_g": 447,
+        "torque_nm": 0.06,
+        "current_a": 3.6,
+        "rpm": 5780,
+        "power_w": 58.0,
+        "eff_g_per_w": 7.76
+      },
+      {
+        "throttle_pct": 55,
+        "voltage_v": 16.0,
+        "thrust_g": 536,
+        "torque_nm": 0.08,
+        "current_a": 4.53,
+        "rpm": 6298,
+        "power_w": 72.0,
+        "eff_g_per_w": 7.39
+      },
+      {
+        "throttle_pct": 60,
+        "voltage_v": 16.0,
+        "thrust_g": 628,
+        "torque_nm": 0.09,
+        "current_a": 5.61,
+        "rpm": 6800,
+        "power_w": 90.0,
+        "eff_g_per_w": 7.01
+      },
+      {
+        "throttle_pct": 65,
+        "voltage_v": 16.0,
+        "thrust_g": 729,
+        "torque_nm": 0.1,
+        "current_a": 6.78,
+        "rpm": 7281,
+        "power_w": 108.0,
+        "eff_g_per_w": 6.73
+      },
+      {
+        "throttle_pct": 70,
+        "voltage_v": 16.0,
+        "thrust_g": 814,
+        "torque_nm": 0.11,
+        "current_a": 7.92,
+        "rpm": 7679,
+        "power_w": 126.0,
+        "eff_g_per_w": 6.44
+      },
+      {
+        "throttle_pct": 75,
+        "voltage_v": 16.0,
+        "thrust_g": 906,
+        "torque_nm": 0.12,
+        "current_a": 9.2,
+        "rpm": 8096,
+        "power_w": 147.0,
+        "eff_g_per_w": 6.18
+      },
+      {
+        "throttle_pct": 80,
+        "voltage_v": 16.0,
+        "thrust_g": 993,
+        "torque_nm": 0.14,
+        "current_a": 10.59,
+        "rpm": 8468,
+        "power_w": 169.0,
+        "eff_g_per_w": 5.88
+      },
+      {
+        "throttle_pct": 85,
+        "voltage_v": 16.0,
+        "thrust_g": 1087,
+        "torque_nm": 0.15,
+        "current_a": 12.11,
+        "rpm": 8867,
+        "power_w": 193.0,
+        "eff_g_per_w": 5.65
+      },
+      {
+        "throttle_pct": 90,
+        "voltage_v": 16.0,
+        "thrust_g": 1191,
+        "torque_nm": 0.16,
+        "current_a": 13.81,
+        "rpm": 9257,
+        "power_w": 219.0,
+        "eff_g_per_w": 5.43
+      },
+      {
+        "throttle_pct": 95,
+        "voltage_v": 16.0,
+        "thrust_g": 1289,
+        "torque_nm": 0.18,
+        "current_a": 15.68,
+        "rpm": 9675,
+        "power_w": 249.0,
+        "eff_g_per_w": 5.18
+      },
+      {
+        "throttle_pct": 100,
+        "voltage_v": 16.0,
+        "thrust_g": 1332,
+        "torque_nm": 0.18,
+        "current_a": 16.37,
+        "rpm": 9857,
+        "power_w": 260.0,
+        "eff_g_per_w": 5.13
+      }
+    ]
+  },
+  "single_component_2_6s_15in": {
+    "id": "tmotor_mn4014_kv330_15x5cf_6s",
+    "label": "T-Motor MN4014 KV330 + 15x5 CF @ 6S (22.2V)",
+    "motor_model": "T-Motor MN4014 KV330 (Navigator Series, Report NO. MN.00026)",
+    "propeller_model": "T-MOTOR 15*5CF (15x5 inch Carbon Fiber)",
+    "value_origin": "L1",
+    "source_note": "T-Motor 原厂公开测试表（全网官方与授权分销商均为 5 点表，测试电压 22.2V；本级距仅验证单件层，无整机对标；注：store.tmotor.com/cn 详情页将最大持续功率误印为 104W，授权分销商 dronivo.de 与 heliengadin.com 均核实为 750W）",
+    "primary_urls": [
+      "https://store.tmotor.com/cn/product/mn4014-kv330-motor-navigator-type.html",
+      "https://www.dronivo.de/T-Motor-MN4014-Brushless-Electric-Motor",
+      "https://www.heliengadin.com/products/tmotor-mn4010-multirotor-fixed-wing-uav-motor-kv370-kv475-kv580-copia-1"
+    ],
+    "verified_date": "2026-12-23",
+    "motor_specs": {
+      "kv": 330,
+      "rated_cells": 6,
+      "v_ref_v": 22.2,
+      "idle_current_10v_a": 1.1,
+      "internal_resistance_mohm": 85.0,
+      "max_cont_current_180s_a": 25.0,
+      "max_cont_power_180s_w": 750.0,
+      "motor_mass_incl_cable_g": 171.0,
+      "motor_mass_excl_cable_g": 150.0,
+      "prop_diameter_m": 0.381,
+      "prop_pitch_m": 0.127
+    },
+    "loocv_policy": "full_fit_plus_interior_3pt_loocv_le_5pct_endpoints_disclosed_only",
+    "points": [
+      {
+        "throttle_pct": 50,
+        "voltage_v": 22.2,
+        "thrust_g": 830,
+        "current_a": 3.6,
+        "rpm": 3900,
+        "power_w": 79.92,
+        "eff_g_per_w": 10.39
+      },
+      {
+        "throttle_pct": 65,
+        "voltage_v": 22.2,
+        "thrust_g": 1150,
+        "current_a": 5.9,
+        "rpm": 4600,
+        "power_w": 130.98,
+        "eff_g_per_w": 8.78
+      },
+      {
+        "throttle_pct": 75,
+        "voltage_v": 22.2,
+        "thrust_g": 1430,
+        "current_a": 7.8,
+        "rpm": 5100,
+        "power_w": 173.16,
+        "eff_g_per_w": 8.26
+      },
+      {
+        "throttle_pct": 85,
+        "voltage_v": 22.2,
+        "thrust_g": 1690,
+        "current_a": 10.1,
+        "rpm": 5600,
+        "power_w": 224.22,
+        "eff_g_per_w": 7.54
+      },
+      {
+        "throttle_pct": 100,
+        "voltage_v": 22.2,
+        "thrust_g": 1920,
+        "current_a": 11.9,
+        "rpm": 6000,
+        "power_w": 264.18,
+        "eff_g_per_w": 7.27
+      }
+    ]
+  },
+  "aircraft_benchmark": {
+    "id": "holybro_s500_v2_dev_kit",
+    "model_name": "Holybro S500 V2 Development Kit (Pixhawk 6C)",
+    "sku": "30184",
+    "value_origin": "L1",
+    "primary_urls": [
+      "https://holybro.com/products/s500-v2-development-kit",
+      "https://holybro.com/products/s500-v2-kit",
+      "https://holybro.com/products/spare-parts-s500-v2-kit?variant=41591094640829"
+    ],
+    "verified_date": "2026-12-23",
+    "bom": {
+      "wheelbase_m": 0.48,
+      "dimensions_mm": [
+        383,
+        385,
+        240
+      ],
+      "arf_mass_kg": 0.782,
+      "dev_kit_mass_without_battery_kg": 0.915,
+      "num_rotors": 4,
+      "motor_model": "Holybro 2216 KV920 (4 pcs)",
+      "esc_model": "BLHeli S ESC 20A (4 pcs)",
+      "esc_cont_current_a": 20.0,
+      "propeller_model": "1045 Propellers (4 pcs)",
+      "pdb_cont_current_a": 60.0,
+      "pdb_burst_current_a": 100.0,
+      "avionics": [
+        "Pixhawk 6C Flight Controller (Plastic Case)",
+        "PM02 V3-12S Power Module",
+        "M10 GPS Module",
+        "SiK Telemetry Radio V3 433/915MHz"
+      ],
+      "recommended_battery": "4S 3000-5000mAh 20C+ with XT60 Lipo Battery (Not Included)",
+      "max_payload_without_battery_kg": 1.5,
+      "max_payload_throttle_note": "at ~70% throttle",
+      "holybro_motor_thrust_table_published": false
+    },
+    "nominal_hover_benchmark": {
+      "stated_hover_time_min": 18.0,
+      "test_battery_capacity_mah": 5000,
+      "test_battery_cells": 4,
+      "additional_payload_kg": 0.0,
+      "verbatim_quote": "~18 minutes hover with no additional payload. Tested with a 5000mAh Battery"
+    }
+  },
+  "battery_primary_reference": {
+    "id": "gens_ace_4s_5000mah_45c",
+    "value_origin": "L1",
+    "verified_date": "2026-12-23",
+    "primary_urls": [
+      "https://genstattu.com/gens-ace-5000mah-4s-45c-14-8v-lipo-battery-pack-with-dean-plug/",
+      "https://genstattu.com/gens-ace-5000mah-4s-45c-14-8v-g-tech-lipo-battery-pack-with-ec5-plug/"
+    ],
+    "products": [
+      {
+        "name": "Gens ace 5000mAh 4S 45C 14.8V Lipo Battery | Deans Plug | Air Classic",
+        "sku": "GEA4S500045D",
+        "part_number": "GA-B-45C-5000-4S1P-Deans",
+        "capacity_mah": 5000,
+        "cells": 4,
+        "nominal_voltage_v": 14.8,
+        "energy_wh": 74.0,
+        "cont_c_rate": 45,
+        "burst_c_rate": null,
+        "weight_g": 480,
+        "weight_tol_g": 20,
+        "connector": "Deans",
+        "internal_resistance_specified": false
+      },
+      {
+        "name": "Gens ace 5000mAh 4S 45C 14.8V Lipo Battery | EC5 Plug | Air Classic",
+        "part_number": "GA-B-45C-5000-4S1P-EC5-GT",
+        "capacity_mah": 5000,
+        "cells": 4,
+        "nominal_voltage_v": 14.8,
+        "cont_c_rate": 45,
+        "burst_c_rate": null,
+        "weight_g": 468,
+        "weight_tol_g": 20,
+        "connector": "EC5",
+        "internal_resistance_specified": false
+      }
+    ],
+    "note": "官方页面均未标明单节或整包内阻；电池质量以 480g 为 L1/典型基准，轻/重包区间与整包等效内阻均作为 L0 前置冻结并做 0.5x-2.0x 扫频。"
+  },
+  "frozen_l0_assumptions": {
+    "freeze_timestamp": "2026-12-23T12:20:00+08:00",
+    "note": "All parameters below are frozen BEFORE any OpenModelica execution; post-hoc tuning is strictly prohibited.",
+    "environment": {
+      "g_mps2": 9.80665,
+      "rho_air_kg_m3": 1.225,
+      "origin": "L0_standard_sea_level"
+    },
+    "battery_4s_5000mah": {
+      "cells": 4,
+      "nominal_capacity_ah": 5.0,
+      "nominal_voltage_v": 14.8,
+      "mass_kg_nominal": 0.48,
+      "mass_kg_min": 0.43,
+      "mass_kg_max": 0.53,
+      "mass_origin": "nominal_from_L1_gens_ace_480g_interval_L0_softcase_20C_50C",
+      "usable_capacity_ratio_nominal": 0.95,
+      "usable_capacity_ratio_min": 0.9,
+      "usable_capacity_ratio_max": 1.0,
+      "usable_capacity_origin": "L0_peukert_rate_and_tolerance_at_3C_5C",
+      "r_pack_ohm_nominal": 0.05,
+      "r_pack_sweep_multipliers": [
+        0.5,
+        0.75,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "r_pack_origin": "L0_total_loop_4_cells_plus_xt60_leads_pm02_pdb",
+      "initial_soc": 1.0,
+      "soc_cutoff_a": 0.2,
+      "v_cell_cutoff_b_v": 3.5,
+      "ocv_cell_curve_origin": "L0_standard_lipo_4p20v_to_3p00v_rest_curve",
+      "ocv_cell_soc_breakpoints": [
+        0.0,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        0.95,
+        1.0
+      ],
+      "ocv_cell_voltage_v": [
+        3.0,
+        3.45,
+        3.61,
+        3.69,
+        3.73,
+        3.77,
+        3.8,
+        3.84,
+        3.87,
+        3.95,
+        4.02,
+        4.11,
+        4.15,
+        4.2
+      ]
+    },
+    "airframe_and_avionics": {
+      "avionics_power_w_nominal": 8.0,
+      "avionics_power_w_min": 5.0,
+      "avionics_power_w_max": 12.0,
+      "avionics_origin": "L0_pixhawk6c_gps_sik_pm02",
+      "cd_a_m2_nominal": 0.06,
+      "cd_a_m2_min": 0.048,
+      "cd_a_m2_max": 0.072,
+      "cd_a_origin": "L0_s500_frontal_area_bluff_body_pm20pct"
+    },
+    "propulsion_and_redlines": {
+      "eta_prop_em_incremental": 0.65,
+      "eta_prop_em_origin": "L0_upper_bound_forward_climb_incremental_efficiency",
+      "descent_power_min_ratio": 0.85,
+      "descent_power_origin": "L0_no_regen_descent_power_floor",
+      "v_descent_max_mps": 2.0,
+      "v_descent_origin": "L0_vrs_avoidance_limit",
+      "t_max_voltage_scaling_exponent": 2.0,
+      "t_max_voltage_scaling_origin": "L0_square_voltage_thrust_approximation",
+      "esc_current_approx": "L0_dc_bus_current_P_motor_div_V_bus",
+      "i_esc_max_a": 20.0,
+      "i_bus_cont_max_a": 60.0,
+      "v_extrap_warn_ratio": 0.85,
+      "twr_min_convention": 2.0,
+      "l0_momentum_fallback_figure_of_merit": 0.65,
+      "l0_momentum_fallback_eta_em": 0.78
+    },
+    "mission_cases": {
+      "case_a_normal": {
+        "description": "正常巡检任务（中载 0.30 kg，往返 1.2 km + 3 min 悬停，预期上下界均 PASS）",
+        "payload_kg": 0.3,
+        "z_cruise_m": 30.0,
+        "v_climb_mps": 2.5,
+        "v_descent_mps": 1.5,
+        "range_oneway_m": 600.0,
+        "v_cruise_mps": 8.0,
+        "t_hover_target_s": 180.0,
+        "a_x_max_mps2": 2.0,
+        "a_z_max_mps2": 1.5
+      },
+      "case_b_dynamic_trap": {
+        "description": "动态压降陷阱（重载 1.00 kg 在官方 1.5 kg 载重内，往返 2.7 km + 3 min 悬停；静态估算看似够，动态后段 OCV 跌落 + 内阻压降跌破 14.0V 欠压红线）",
+        "payload_kg": 1.0,
+        "z_cruise_m": 40.0,
+        "v_climb_mps": 2.5,
+        "v_descent_mps": 1.5,
+        "range_oneway_m": 1350.0,
+        "v_cruise_mps": 9.0,
+        "t_hover_target_s": 180.0,
+        "a_x_max_mps2": 2.0,
+        "a_z_max_mps2": 1.5
+      },
+      "case_c_overload": {
+        "description": "严重超载任务（载荷 2.80 kg，静动态推重比/推力饱和/母线过流/欠压均明确 FAIL）",
+        "payload_kg": 2.8,
+        "z_cruise_m": 20.0,
+        "v_climb_mps": 2.0,
+        "v_descent_mps": 1.5,
+        "range_oneway_m": 300.0,
+        "v_cruise_mps": 6.0,
+        "t_hover_target_s": 60.0,
+        "a_x_max_mps2": 1.5,
+        "a_z_max_mps2": 1.2
+      }
+    }
+  },
+  "frozen_l0_sha256": "fe0c6b6d7d5e980f52d67b9d335e4836b047ad4f8c7fb143a30381d89ab71007"
+}
