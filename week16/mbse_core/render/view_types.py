@@ -254,6 +254,8 @@ class GridParamRow:
     basis_note: str
     start_line: int
     end_line: int
+    origin_level: str = ""
+    origin_ref: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -413,6 +415,39 @@ def compute_node_text_metrics(
     return req_w, height
 
 
+def _compute_port_min_spans(
+    ports: list[PortSpec],
+    t: dict[str, float],
+    min_port_spacing: float,
+) -> tuple[float, float]:
+    """Return ``(port_min_w, port_min_h)`` required by 4-side ports & their external labels."""
+    if not ports:
+        return 0.0, 0.0
+    west_ports = [p for p in ports if p.side.upper() == "WEST"]
+    east_ports = [p for p in ports if p.side.upper() == "EAST"]
+    north_ports = [p for p in ports if p.side.upper() == "NORTH"]
+    south_ports = [p for p in ports if p.side.upper() == "SOUTH"]
+
+    def _side_span_vertical(side_ports: list[PortSpec]) -> float:
+        if not side_ports:
+            return 0.0
+        total_p = sum(p.height for p in side_ports)
+        return total_p + max(0, len(side_ports) - 1) * min_port_spacing + 36.0
+
+    def _side_span_horizontal(side_ports: list[PortSpec]) -> float:
+        if not side_ports:
+            return 0.0
+        slots = [
+            max(p.width + min_port_spacing, estimate_text_width(p.name, t["font_size_port"], typography=t) + 16.0)
+            for p in side_ports
+        ]
+        return sum(slots) + 32.0
+
+    port_min_h = max(_side_span_vertical(west_ports), _side_span_vertical(east_ports))
+    port_min_w = max(_side_span_horizontal(north_ports), _side_span_horizontal(south_ports))
+    return port_min_w, port_min_h
+
+
 def size_view_node(
     node: ViewNode,
     typography: dict[str, float] | None = None,
@@ -424,37 +459,14 @@ def size_view_node(
     pad_x = t["pad_x"]
     pad_y = t["pad_y"]
     req_w, req_h = compute_node_text_metrics(node, t)
+    port_min_w, port_min_h = _compute_port_min_spans(node.ports, t, min_port_spacing)
 
     if node.is_container:
-        node.width = float(math.ceil(max(220.0, req_w + 2.0 * pad_x + 8.0)))
-        node.height = float(math.ceil(max(90.0, req_h + pad_y + 24.0)))
+        node.width = float(math.ceil(max(220.0, req_w + 2.0 * pad_x + 8.0, port_min_w)))
+        node.height = float(math.ceil(max(90.0, req_h + pad_y + 24.0, port_min_h + req_h)))
         for ch in node.children:
             size_view_node(ch, t, min_port_spacing=min_port_spacing)
         return
-
-    west_ports = [p for p in node.ports if p.side.upper() == "WEST"]
-    east_ports = [p for p in node.ports if p.side.upper() == "EAST"]
-    north_ports = [p for p in node.ports if p.side.upper() == "NORTH"]
-    south_ports = [p for p in node.ports if p.side.upper() == "SOUTH"]
-
-    def _side_span_vertical(ports: list[PortSpec]) -> float:
-        if not ports:
-            return 0.0
-        total_p = sum(p.height for p in ports)
-        return total_p + max(0, len(ports) - 1) * min_port_spacing + 36.0
-
-    def _side_span_horizontal(ports: list[PortSpec]) -> float:
-        if not ports:
-            return 0.0
-        # Reserve enough horizontal room per port + its external label so north/south ports never crowd
-        slots = [
-            max(p.width + min_port_spacing, estimate_text_width(p.name, t["font_size_port"], typography=t) + 16.0)
-            for p in ports
-        ]
-        return sum(slots) + 32.0
-
-    port_min_h = max(_side_span_vertical(west_ports), _side_span_vertical(east_ports))
-    port_min_w = max(_side_span_horizontal(north_ports), _side_span_horizontal(south_ports))
 
     min_w = max(148.0, req_w + 2.0 * pad_x + 8.0, port_min_w)
     min_h = max(56.0, req_h + 2.0 * pad_y + 8.0, port_min_h)

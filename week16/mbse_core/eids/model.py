@@ -159,6 +159,9 @@ class EidsRequirement:
     auto_verifiable: bool = True
     verify_status: str = "NOT_RUN"
     measured_value: str = ""
+    margin: float | None = None
+    scenario_results: dict[str, Any] = field(default_factory=dict)
+    eval_detail: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -172,6 +175,9 @@ class EidsVerificationCase:
     subject_type: str = ""
     verified_reqs: list[str] = field(default_factory=list)
     status: str = "NOT_RUN"
+    scenario_count: int = 0
+    pass_count: int = 0
+    fail_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

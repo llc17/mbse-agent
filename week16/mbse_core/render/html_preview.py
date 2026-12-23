@@ -1,7 +1,7 @@
 """100% offline self-contained single-page HTML preview generator for V15 views.
 
 Zero external JS/CSS/font links, zero CDN URLs, zero ``http://`` / ``https://`` references.
-Supports both ``ViewSubsetBundle`` (e.g., M1b's BDD + IBD 2-view subset) and full
+Supports both ``ViewSubsetBundle`` (2-view or full 4-view generic bundles) and
 ``FourViewsBundle`` while keeping exact ``v14-clickable`` / ``data-sysml-id`` /
 ``elements_index`` compatibility with ``studio_assets/studio.js``.
 Zero dependency on ``v14_*``.
@@ -41,11 +41,11 @@ _TOKEN_RE = re.compile(
     r"|(?P<num>(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
 )
 
-_TAB_TITLES: dict[str, str] = {
-    "GeneralView": "1. 架构定义 (BDD)",
-    "InterconnectionView": "2. 端口互联 (IBD)",
-    "RequirementView": "3. 需求验证 (Req)",
-    "GridView": "4. 参数表 (Grid)",
+_TAB_BASE_TITLES: dict[str, str] = {
+    "GeneralView": "架构定义 (BDD)",
+    "InterconnectionView": "端口互联 (IBD)",
+    "RequirementView": "需求验证 (Req)",
+    "GridView": "参数表 (Grid)",
 }
 
 
@@ -151,8 +151,8 @@ def render_html_preview(
         raise ValueError("positioned views must contain at least one diagram view.")
 
     svg_html_map: dict[str, str] = {
-        vn: render_view_svg(positioned[vn], inline_html=True, typography=typography)
-        for vn in ordered_svg_views
+        vn: render_view_svg(positioned[vn], inline_html=True, typography=typography, id_salt=f"t{idx}")
+        for idx, vn in enumerate(ordered_svg_views, start=1)
     }
     has_grid = bundle.grid_view is not None
     source_html = _render_source_lines_html(sysml_text)
@@ -177,23 +177,30 @@ def render_html_preview(
     data_json = _safe_json_for_script(embedded_data)
 
     all_ok = bool(report.get("all_views_passed", False))
+    first_view_checks = next(iter((report.get("views") or {}).values()), {}).get("checks", {})
+    total_chk_cnt = len(first_view_checks) or 7
     status_pill = (
-        '<span class="pill pill-ok">ELK 5/5 PASS</span>'
+        f'<span class="pill pill-ok">ELK {total_chk_cnt}/{total_chk_cnt} PASS</span>'
         if all_ok
         else '<span class="pill pill-fail">几何硬检告警</span>'
     )
     first_tab = ordered_svg_views[0]
 
+    # Dynamic sequential tab numbering 1..N (never leaves gaps like 1, 2, 4)
     tab_buttons: list[str] = []
-    for idx, vn in enumerate(ordered_svg_views):
-        active_cls = " active" if idx == 0 else ""
-        label = _TAB_TITLES.get(vn, positioned[vn].title or vn)
+    tab_seq = 0
+    for vn in ordered_svg_views:
+        tab_seq += 1
+        active_cls = " active" if tab_seq == 1 else ""
+        base_title = _TAB_BASE_TITLES.get(vn, positioned[vn].title or vn)
+        label = f"{tab_seq}. {base_title}"
         tab_buttons.append(
             f'      <button class="tab-btn{active_cls}" data-tab="{escape(vn)}" title="{escape(vn)}">{escape(label)}</button>'
         )
     if has_grid:
+        tab_seq += 1
         tab_buttons.append(
-            '      <button class="tab-btn" data-tab="GridView" title="GridView">4. 参数表 (Grid)</button>'
+            f'      <button class="tab-btn" data-tab="GridView" title="GridView">{tab_seq}. {_TAB_BASE_TITLES["GridView"]}</button>'
         )
 
     view_panels: list[str] = []
@@ -308,6 +315,9 @@ html, body {{
 .v14-selected .v14-port-box {{ fill: #dbeafe !important; stroke: #2563eb !important; stroke-width: 2.6 !important; }}
 .v14-selected .v14-edge-line {{ stroke: #2563eb !important; stroke-width: 3.4 !important; }}
 .grid-scroll {{ flex: 1; overflow: auto; padding: 14px 16px; background: #f8fafc; }}
+.grid-summary-bar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; padding: 8px 10px; background: #fff; border: 1px solid var(--border); border-radius: 6px; }}
+.grid-filter-bar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }}
+.grid-filter-bar input, .grid-filter-bar select {{ padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; font-size: 12px; background: #fff; }}
 .grid-section-title {{ font-size: 13px; font-weight: 700; color: #0f172a; margin: 12px 0 8px 0; }}
 table.v14-table {{ width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); font-size: 12px; margin-bottom: 14px; }}
 table.v14-table th {{ background: #f1f5f9; color: #334155; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); font-weight: 700; }}
@@ -432,6 +442,9 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
   const SVG_VIEWS = DATA.svg_views || [];
   let activeTab = {json.dumps(first_tab)};
   let selectedId = null;
+  let gridKeyword = "";
+  let gridLockedOnly = false;
+  let gridReqFilter = "ALL";
 
   const viewState = {{}};
   for (const v of SVG_VIEWS) {{
@@ -542,6 +555,8 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
     if (isSvg) {{
       if (!viewState[tabName].initialized) fitView(tabName);
       else applyTransform(tabName);
+    }} else if (tabName === "GridView") {{
+      renderGridView();
     }}
   }}
   document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.getAttribute("data-tab"))));
@@ -605,18 +620,35 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
     treeRootEl.querySelectorAll(".tree-children").forEach((c) => c.classList.remove("collapsed"));
     treeRootEl.querySelectorAll(".tree-toggle").forEach((t) => {{ if (t.textContent === "▸") t.textContent = "▾"; }});
   }});
-  document.getElementById("tree-search").addEventListener("input", (e) => {{
-    const q = e.target.value.trim().toLowerCase();
-    treeRootEl.querySelectorAll(".tree-item").forEach((it) => {{
-      if (!q) {{ it.style.display = ""; return; }}
-      const hit = it.dataset.searchText.includes(q) || !!it.querySelector('[data-search-text*="' + q.replace(/"/g, "") + '"]');
+
+  // Pure JS substring matching (immune to CSS selector injection from ], [, \\, quotes)
+  function filterTreeItems(query) {{
+    const q = String(query || "").trim().toLowerCase();
+    const items = treeRootEl.querySelectorAll(".tree-item");
+    items.forEach((it) => {{
+      if (!q) {{
+        it.style.display = "";
+        return;
+      }}
+      const selfText = String(it.dataset.searchText || "");
+      let hit = selfText.includes(q);
+      if (!hit) {{
+        const descendants = it.querySelectorAll(".tree-item");
+        for (let idx = 0; idx < descendants.length; idx++) {{
+          if (String(descendants[idx].dataset.searchText || "").includes(q)) {{
+            hit = true;
+            break;
+          }}
+        }}
+      }}
       it.style.display = hit ? "" : "none";
       if (hit) {{
         const kids = it.querySelector(":scope > .tree-children");
         if (kids) kids.classList.remove("collapsed");
       }}
     }});
-  }});
+  }}
+  document.getElementById("tree-search").addEventListener("input", (e) => filterTreeItems(e.target.value));
 
   function renderOverviewDetail() {{
     const panel = document.getElementById("detail-panel");
@@ -632,13 +664,20 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
       '<span class="tag tag-ok">ELK ' + esc(rep.elkjs_version || "0.12.2") + ' · seed=' + esc(rep.random_seed || "1") + '</span>' +
       '</div></div>';
 
-    html += '<div class="detail-sec-h">5 项几何硬检实测结果</div>';
+    html += '<div class="detail-sec-h">几何硬检与可读性报告</div>';
     for (const [vname, vr] of Object.entries(rep.views || {{}})) {{
+      const chkEntries = Object.entries(vr.checks || {{}});
+      const passCnt = chkEntries.filter(([, c]) => c && c.passed).length;
+      const totCnt = chkEntries.length || 7;
+      const advEntries = Object.entries(vr.advisories || {{}});
+      const advWarnCnt = advEntries.reduce((acc, [, a]) => acc + ((a && a.violation_count) || 0), 0);
       html += '<div class="kv-row">' +
         '<div class="kv-top"><span class="kv-name">' + esc(vname) + '</span>' +
-        '<span class="tag ' + (vr.all_passed ? "tag-ok" : "tag-lock") + '">' + (vr.all_passed ? "5/5 PASS" : "FAIL") + '</span></div>' +
+        '<span class="tag ' + (vr.all_passed ? "tag-ok" : "tag-lock") + '">' +
+        (vr.all_passed ? (passCnt + "/" + totCnt + " PASS") : "FAIL") + '</span></div>' +
         '<div class="kv-sub">节点 ' + vr.node_count + ' · 端口 ' + vr.port_count + ' · 连线 ' + vr.edge_count +
-        ' · ' + vr.canvas_width + '×' + vr.canvas_height + ' · ' + vr.layout_ms + ' ms</div></div>';
+        ' · ' + vr.canvas_width + '×' + vr.canvas_height + ' · ' + vr.layout_ms + ' ms' +
+        (advWarnCnt > 0 ? ' · 可读性提示 ' + advWarnCnt + ' 项' : '') + '</div></div>';
     }}
     panel.innerHTML = html;
   }}
@@ -651,7 +690,8 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
 
     let badgesHtml = "";
     for (const b of (el.badges || [])) {{
-      const cls = b.kind === "locked" ? "tag-lock" : (b.kind === "equivalent" ? "tag-eq" : "tag-formula");
+      const cls = b.kind === "locked" || b.kind === "judge_fail" ? "tag-lock" :
+        (b.kind === "equivalent" ? "tag-eq" : (b.kind === "judge_pass" ? "tag-ok" : "tag-formula"));
       badgesHtml += '<span class="tag ' + cls + '">' + esc(b.text) + '</span>';
     }}
     let viewBtns = "";
@@ -663,17 +703,37 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
       '<div class="detail-stereo">' + esc(el.stereotype || "") + ' · <span class="mono">' + esc(el.sysml_id) + '</span></div>' +
       '<div class="detail-title">' + (el.short_name ? "&lt;" + esc(el.short_name) + "&gt; " : "") + esc(el.en_name || "") + '</div>' +
       (el.zh_name ? '<div class="detail-zh">' + esc(el.zh_name) + '</div>' : '') +
+      (el.doc && el.doc !== el.zh_name ? '<div class="kv-sub" style="margin-bottom:6px;">' + esc(el.doc) + '</div>' : '') +
       '<div class="detail-meta">' + badgesHtml +
       '<span class="tag tag-default mono">L' + el.start_line + '–L' + el.end_line + '</span></div>' +
       (viewBtns ? '<div class="detail-meta">' + viewBtns + '</div>' : '') +
       '</div>';
+
+    if (el.kind === "requirement" || el.kind === "verification") {{
+      html += '<div class="detail-sec-h">需求 / 验证追踪详情</div>';
+      const detailRows = [
+        ["约束表达式", el.constraint_expr],
+        ["Judge 指标键", el.judge_metric_key],
+        ["验证状态", el.verify_status],
+        ["实测值", el.measured_value],
+        ["裕度 Margin", el.margin != null ? String(el.margin) : ""],
+        ["满足对象", Array.isArray(el.satisfied_by) ? el.satisfied_by.join(", ") : (el.satisfied_by || "")],
+        ["验证用例", Array.isArray(el.verified_by) ? el.verified_by.join(", ") : (el.verified_by || "")],
+        ["覆盖需求", Array.isArray(el.verified_reqs) ? el.verified_reqs.join(", ") : ""],
+      ];
+      for (const [k, v] of detailRows) {{
+        if (!v) continue;
+        html += '<div class="kv-row"><div class="kv-top"><span class="kv-name">' + esc(k) +
+          '</span><span class="kv-val">' + esc(v) + '</span></div></div>';
+      }}
+    }}
 
     if (el.attributes && el.attributes.length > 0) {{
       html += '<div class="detail-sec-h">参数属性（' + el.attributes.length + ' 项）</div>';
       for (const a of el.attributes) {{
         html += '<div class="kv-row clickable" data-sline="' + a.start_line + '" data-eline="' + a.end_line + '">' +
           '<div class="kv-top"><span class="kv-name">' + esc(a.attr_name) + '</span>' +
-          '<span class="kv-val">' + esc(a.value_text) + '</span></div>' +
+          '<span class="kv-val">' + esc(a.value_text) + (a.unit ? ' ' + esc(a.unit) : '') + '</span></div>' +
           '<div class="kv-sub">' +
           (a.origin_level ? '<span class="tag tag-formula">来源 ' + esc(a.origin_level) + '</span>' : '') +
           (a.locked ? '<span class="tag tag-lock">🔒 @Locked</span>' : '') +
@@ -702,14 +762,19 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
     const targetIds = [sysmlId];
     if (elInfo && elInfo.parent_sysml_id) targetIds.push(elInfo.parent_sysml_id);
     for (const tid of targetIds) {{
-      document.querySelectorAll('.{CLICKABLE_CLASS}[{ATTR_SYSML_ID}="' + CSS.escape(tid) + '"]').forEach((n) => n.classList.add("v14-selected"));
+      document.querySelectorAll(".{CLICKABLE_CLASS}").forEach((n) => {{
+        if (n.getAttribute("{ATTR_SYSML_ID}") === tid) n.classList.add("v14-selected");
+      }});
     }}
   }}
 
   function highlightTree(sysmlId) {{
     treeRootEl.querySelectorAll(".tree-row.selected").forEach((r) => r.classList.remove("selected"));
     if (!sysmlId) return;
-    const row = treeRootEl.querySelector('.tree-row[{ATTR_SYSML_ID}="' + CSS.escape(sysmlId) + '"]');
+    let row = null;
+    treeRootEl.querySelectorAll(".tree-row").forEach((r) => {{
+      if (r.getAttribute("{ATTR_SYSML_ID}") === sysmlId) row = r;
+    }});
     if (row) {{
       row.classList.add("selected");
       let cur = row.parentElement;
@@ -743,24 +808,64 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
     const container = document.getElementById("grid-container");
     const gv = DATA.grid_view;
     if (!container || !gv) return;
-    const params = gv.parameters || [];
-    const reqs = gv.requirements || [];
-    let html = '<div class="grid-section-title">一、参数明细（共 ' + params.length + ' 项）</div>';
-    html += '<table class="v14-table"><thead><tr><th>部件</th><th>属性路径</th><th>当前值</th><th>模式</th><th>标记</th><th>来源</th><th>行号</th></tr></thead><tbody>';
+    const allParams = gv.parameters || [];
+    const allReqs = gv.requirements || [];
+    const lockedCnt = allParams.filter((p) => p.locked).length;
+    const passReqCnt = allReqs.filter((r) => r.verify_status === "PASS").length;
+    const failReqCnt = allReqs.filter((r) => r.verify_status === "FAIL").length;
+
+    const kw = gridKeyword.trim().toLowerCase();
+    const params = allParams.filter((p) => {{
+      if (gridLockedOnly && !p.locked) return false;
+      if (!kw) return true;
+      const hay = (p.owner_short + " " + p.owner_name + " " + p.attr_path + " " + p.zh_label + " " + p.source_category + " " + (p.origin_level || "")).toLowerCase();
+      return hay.includes(kw);
+    }});
+    const reqs = allReqs.filter((r) => {{
+      if (gridReqFilter !== "ALL" && (r.verify_status || "NOT_RUN") !== gridReqFilter) return false;
+      if (!kw) return true;
+      const hay = (r.short_name + " " + r.def_name + " " + r.doc + " " + r.constraint_expr + " " + r.judge_metric_key).toLowerCase();
+      return hay.includes(kw);
+    }});
+
+    let html = '<div class="grid-summary-bar">' +
+      '<span class="tag tag-formula">参数总数 ' + allParams.length + '</span>' +
+      '<span class="tag tag-lock">🔒 锁定 ' + lockedCnt + '</span>' +
+      '<span class="tag tag-default">需求总数 ' + allReqs.length + '</span>' +
+      '<span class="tag tag-ok">PASS ' + passReqCnt + '</span>' +
+      (failReqCnt > 0 ? '<span class="tag tag-lock">FAIL ' + failReqCnt + '</span>' : '') +
+      '</div>';
+
+    html += '<div class="grid-filter-bar">' +
+      '<input type="text" id="grid-kw" placeholder="按关键字筛选参数 / 需求..." value="' + esc(gridKeyword) + '" />' +
+      '<label style="font-size:12px;"><input type="checkbox" id="grid-locked-only" ' + (gridLockedOnly ? "checked" : "") + ' /> 仅看 @Locked</label>' +
+      '<select id="grid-req-status">' +
+      '<option value="ALL"' + (gridReqFilter === "ALL" ? " selected" : "") + '>全部需求状态</option>' +
+      '<option value="PASS"' + (gridReqFilter === "PASS" ? " selected" : "") + '>PASS</option>' +
+      '<option value="FAIL"' + (gridReqFilter === "FAIL" ? " selected" : "") + '>FAIL</option>' +
+      '<option value="NOT_RUN"' + (gridReqFilter === "NOT_RUN" ? " selected" : "") + '>NOT_RUN</option>' +
+      '<option value="UNVERIFIED"' + (gridReqFilter === "UNVERIFIED" ? " selected" : "") + '>UNVERIFIED</option>' +
+      '</select></div>';
+
+    html += '<div class="grid-section-title">一、参数明细（显示 ' + params.length + ' / ' + allParams.length + ' 项）</div>';
+    html += '<table class="v14-table"><thead><tr><th>部件</th><th>属性路径</th><th>中文名</th><th>当前值</th><th>模式</th><th>标记</th><th>来源</th><th>行号</th></tr></thead><tbody>';
     for (const p of params) {{
       const isSel = selectedId === p.sysml_id;
+      const srcTxt = p.origin_level ? (p.origin_level + (p.origin_ref ? " · " + p.origin_ref : "")) : (p.source_category || "");
       html += '<tr class="' + (isSel ? "selected" : "") + '" {ATTR_SYSML_ID}="' + esc(p.sysml_id) + '">' +
         '<td><strong>' + esc(p.owner_short || "") + '</strong> ' + esc(p.owner_name || "") + '</td>' +
         '<td class="mono">' + esc(p.attr_path || "") + '</td>' +
+        '<td>' + esc(p.zh_label || "") + '</td>' +
         '<td class="mono"><strong>' + esc(p.value_text || "") + '</strong> ' + esc(p.unit || "") + '</td>' +
         '<td><span class="tag tag-formula">' + esc(p.value_mode || "") + '</span></td>' +
         '<td>' + (p.locked ? '<span class="tag tag-lock">🔒 锁定</span>' : '') + (p.equivalent_badge ? '<span class="tag tag-eq">' + esc(p.equivalent_badge) + '</span>' : '') + '</td>' +
-        '<td>' + esc(p.source_category || "") + '</td>' +
+        '<td>' + esc(srcTxt) + '</td>' +
         '<td class="mono">L' + (p.start_line || 1) + '</td></tr>';
     }}
     html += '</tbody></table>';
-    html += '<div class="grid-section-title">二、需求与验证追踪（共 ' + reqs.length + ' 项）</div>';
-    html += '<table class="v14-table"><thead><tr><th>ID</th><th>定义</th><th>说明</th><th>约束</th><th>指标键</th><th>状态</th><th>行号</th></tr></thead><tbody>';
+
+    html += '<div class="grid-section-title">二、需求与验证追踪（显示 ' + reqs.length + ' / ' + allReqs.length + ' 项）</div>';
+    html += '<table class="v14-table"><thead><tr><th>ID</th><th>定义</th><th>说明</th><th>约束</th><th>指标键</th><th>状态 / 实测</th><th>行号</th></tr></thead><tbody>';
     for (const r of reqs) {{
       const isSel = selectedId === r.sysml_id;
       const stCls = r.verify_status === "PASS" ? "tag-ok" : (r.verify_status === "FAIL" ? "tag-lock" : "tag-default");
@@ -775,6 +880,22 @@ table.v14-table tr.selected td {{ background: #dbeafe; }}
     }}
     html += '</tbody></table>';
     container.innerHTML = html;
+
+    const kwEl = document.getElementById("grid-kw");
+    if (kwEl) {{
+      kwEl.addEventListener("input", (e) => {{
+        gridKeyword = e.target.value;
+        const pos = e.target.selectionStart;
+        renderGridView();
+        const kwAgain = document.getElementById("grid-kw");
+        if (kwAgain) {{ kwAgain.focus(); try {{ kwAgain.setSelectionRange(pos, pos); }} catch (_err) {{}} }}
+      }});
+    }}
+    const lkEl = document.getElementById("grid-locked-only");
+    if (lkEl) lkEl.addEventListener("change", (e) => {{ gridLockedOnly = !!e.target.checked; renderGridView(); }});
+    const stEl = document.getElementById("grid-req-status");
+    if (stEl) stEl.addEventListener("change", (e) => {{ gridReqFilter = e.target.value; renderGridView(); }});
+
     container.querySelectorAll('tr[{ATTR_SYSML_ID}]').forEach((tr) => {{
       tr.addEventListener("click", () => selectElement(tr.getAttribute("{ATTR_SYSML_ID}"), {{ from: "grid" }}));
     }});

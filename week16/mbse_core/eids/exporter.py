@@ -3,7 +3,12 @@
 Clean-room generic relational schema:
 - 12 normalized tables (``meta``, ``units``, ``fields``, ``unit_values``, ``ports``, ``items``,
   ``interfaces``, ``flows``, ``requirements``, ``verification_cases``, ``trace_links``,
-  ``validation_results``) with ``PRAGMA foreign_keys = ON``.
+  ``validation_results``) with ``PRAGMA foreign_keys = ON``:
+  - Strict ``INSERT`` on ``unit_values`` (no silent overwrite of duplicate keys);
+  - Nullable foreign keys ``source_port_id`` / ``target_port_id`` on ``interfaces`` & ``flows``
+    referencing ``ports(port_id)`` (empty strings mapped to SQL ``NULL``);
+  - Nullable foreign key ``flows.item_ref`` referencing ``items(name)`` (empty string -> ``NULL``);
+  - ``requirements.margin`` exposed in both ``requirements`` and ``v_requirement_coverage``.
 - 3 read-only summary views (``v_unit_dictionary``, ``v_requirement_coverage``,
   ``v_validation_findings``) verified via SQL queries before atomic swap into place.
 Zero dependency on ``v14_*`` and zero content copied from ``week16/ids/``.
@@ -112,8 +117,10 @@ CREATE TABLE interfaces (
     interface_def TEXT NOT NULL DEFAULT '',
     source_unit TEXT NOT NULL REFERENCES units(unit_id) ON DELETE CASCADE,
     source_port TEXT NOT NULL,
+    source_port_id TEXT REFERENCES ports(port_id) ON DELETE CASCADE,
     target_unit TEXT NOT NULL REFERENCES units(unit_id) ON DELETE CASCADE,
     target_port TEXT NOT NULL,
+    target_port_id TEXT REFERENCES ports(port_id) ON DELETE CASCADE,
     category TEXT NOT NULL DEFAULT 'mech_load'
 );
 
@@ -121,11 +128,14 @@ CREATE TABLE flows (
     flow_id TEXT PRIMARY KEY,
     short_name TEXT NOT NULL DEFAULT '',
     item_name TEXT NOT NULL DEFAULT '',
+    item_ref TEXT REFERENCES items(name) ON DELETE RESTRICT,
     source_unit TEXT NOT NULL REFERENCES units(unit_id) ON DELETE CASCADE,
     source_port TEXT NOT NULL,
+    source_port_id TEXT REFERENCES ports(port_id) ON DELETE CASCADE,
     source_feature TEXT NOT NULL DEFAULT '',
     target_unit TEXT NOT NULL REFERENCES units(unit_id) ON DELETE CASCADE,
     target_port TEXT NOT NULL,
+    target_port_id TEXT REFERENCES ports(port_id) ON DELETE CASCADE,
     target_feature TEXT NOT NULL DEFAULT ''
 );
 
@@ -140,7 +150,9 @@ CREATE TABLE requirements (
     judge_unit_scale REAL NOT NULL DEFAULT 1.0,
     auto_verifiable INTEGER NOT NULL DEFAULT 1 CHECK (auto_verifiable IN (0, 1)),
     verify_status TEXT NOT NULL DEFAULT 'NOT_RUN',
-    measured_value TEXT NOT NULL DEFAULT ''
+    measured_value TEXT NOT NULL DEFAULT '',
+    margin REAL,
+    eval_detail TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE verification_cases (
@@ -149,7 +161,10 @@ CREATE TABLE verification_cases (
     subject_name TEXT NOT NULL DEFAULT '',
     subject_type TEXT NOT NULL DEFAULT '',
     verified_reqs_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'NOT_RUN'
+    status TEXT NOT NULL DEFAULT 'NOT_RUN',
+    scenario_count INTEGER NOT NULL DEFAULT 0,
+    pass_count INTEGER NOT NULL DEFAULT 0,
+    fail_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE trace_links (
@@ -205,6 +220,7 @@ SELECT
     r.auto_verifiable,
     r.verify_status,
     r.measured_value,
+    r.margin,
     (SELECT COUNT(*) FROM trace_links tl
      WHERE tl.link_type = 'satisfy'
        AND tl.source_id IN (r.req_id, r.short_name, r.usage_name, r.def_name)) AS satisfy_count,
@@ -260,6 +276,19 @@ class EidsExportReport:
         return d
 
 
+def _nullable_port_id(unit_id: str, port_name: str) -> str | None:
+    u = str(unit_id or "").strip()
+    p = str(port_name or "").strip()
+    if not u or not p:
+        return None
+    return f"{u}.{p}"
+
+
+def _nullable_str(raw: str | None) -> str | None:
+    s = str(raw or "").strip()
+    return s if s else None
+
+
 def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport:
     """Unidirectionally export *view* into a fresh atomic 12-table + 3-view SQLite database."""
     target = Path(out_path).resolve()
@@ -284,10 +313,8 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                 meta_rows.append((str(mk), json.dumps(mv, ensure_ascii=False) if isinstance(mv, (dict, list)) else str(mv)))
             conn.executemany("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", meta_rows)
 
-            # 2. units (ensure every referenced unit_id exists to honor FK constraints cleanly)
-            known_units: set[str] = set()
+            # 2. units
             for u in view.units:
-                known_units.add(u.unit_id)
                 conn.execute(
                     "INSERT INTO units (unit_id, short_name, def_name, display_name, category, "
                     "equivalent_count, equivalent_members_json, equivalent_note, doc) "
@@ -331,10 +358,10 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                         (v.field_key, v.field_key, v.value_type),
                     )
 
-            # 4. unit_values
+            # 4. unit_values (strict INSERT: duplicate (unit_id, field_key) fails loudly)
             for v in view.values:
                 conn.execute(
-                    "INSERT OR REPLACE INTO unit_values (unit_id, field_key, value_text, value_type, "
+                    "INSERT INTO unit_values (unit_id, field_key, value_text, value_type, "
                     "value_origin, origin_ref, locked, lock_source, value_hash, source_line) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
@@ -375,12 +402,12 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                     (it.item_id, it.name, json.dumps(it.attributes, ensure_ascii=False), it.doc),
                 )
 
-            # 7. interfaces
+            # 7. interfaces (strict nullable FK on source_port_id & target_port_id)
             for iface in view.interfaces:
                 conn.execute(
                     "INSERT INTO interfaces (interface_id, short_name, usage_name, interface_def, "
-                    "source_unit, source_port, target_unit, target_port, category) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "source_unit, source_port, source_port_id, target_unit, target_port, target_port_id, category) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         iface.interface_id,
                         iface.short_name,
@@ -388,27 +415,32 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                         iface.interface_def,
                         iface.source_unit,
                         iface.source_port,
+                        _nullable_port_id(iface.source_unit, iface.source_port),
                         iface.target_unit,
                         iface.target_port,
+                        _nullable_port_id(iface.target_unit, iface.target_port),
                         iface.category,
                     ),
                 )
 
-            # 8. flows
+            # 8. flows (strict nullable FKs on item_ref, source_port_id & target_port_id; "" -> NULL)
             for fl in view.flows:
                 conn.execute(
-                    "INSERT INTO flows (flow_id, short_name, item_name, source_unit, source_port, "
-                    "source_feature, target_unit, target_port, target_feature) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO flows (flow_id, short_name, item_name, item_ref, source_unit, source_port, "
+                    "source_port_id, source_feature, target_unit, target_port, target_port_id, target_feature) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         fl.flow_id,
                         fl.short_name,
                         fl.item_name,
+                        _nullable_str(fl.item_name),
                         fl.source_unit,
                         fl.source_port,
+                        _nullable_port_id(fl.source_unit, fl.source_port),
                         fl.source_feature,
                         fl.target_unit,
                         fl.target_port,
+                        _nullable_port_id(fl.target_unit, fl.target_port),
                         fl.target_feature,
                     ),
                 )
@@ -417,8 +449,8 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
             for r in view.requirements:
                 conn.execute(
                     "INSERT INTO requirements (req_id, short_name, def_name, usage_name, doc, constraint_expr, "
-                    "judge_metric_key, judge_unit_scale, auto_verifiable, verify_status, measured_value) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "judge_metric_key, judge_unit_scale, auto_verifiable, verify_status, measured_value, margin, eval_detail) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         r.req_id,
                         r.short_name,
@@ -431,14 +463,17 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                         1 if r.auto_verifiable else 0,
                         r.verify_status,
                         r.measured_value,
+                        float(r.margin) if r.margin is not None else None,
+                        r.eval_detail,
                     ),
                 )
 
             # 10. verification_cases
             for vc in view.verification_cases:
                 conn.execute(
-                    "INSERT INTO verification_cases (case_id, def_name, subject_name, subject_type, verified_reqs_json, status) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO verification_cases (case_id, def_name, subject_name, subject_type, "
+                    "verified_reqs_json, status, scenario_count, pass_count, fail_count) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         vc.case_id,
                         vc.def_name,
@@ -446,6 +481,9 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
                         vc.subject_type,
                         json.dumps(vc.verified_reqs, ensure_ascii=False),
                         vc.status,
+                        int(vc.scenario_count),
+                        int(vc.pass_count),
+                        int(vc.fail_count),
                     ),
                 )
 

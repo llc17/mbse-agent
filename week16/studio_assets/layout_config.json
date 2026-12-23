@@ -17,6 +17,17 @@
     "elk.spacing.labelNode": "10",
     "elk.spacing.edgeLabel": "8"
   },
+  "default_view": {
+    "elk.direction": "DOWN",
+    "elk.spacing.nodeNode": "36",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "68",
+    "elk.spacing.componentComponent": "40",
+    "elk.spacing.portPort": "22",
+    "elk.portConstraints": "FIXED_SIDE",
+    "elk.portLabels.placement": "OUTSIDE",
+    "elk.portLabels.nextToPortIfPossible": "true",
+    "elk.padding": "[top=44,left=24,bottom=24,right=24]"
+  },
   "views": {
     "GeneralView": {
       "elk.direction": "DOWN",

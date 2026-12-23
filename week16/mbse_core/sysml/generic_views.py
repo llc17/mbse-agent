@@ -1,23 +1,32 @@
-"""Domain-independent BDD (``GeneralView``) + IBD (``InterconnectionView``) view builder.
+"""Domain-independent BDD (``GeneralView``), IBD (``InterconnectionView``),
+Requirement (``RequirementView``), Browser, and Grid (``GridViewData``) view builders.
 
 Features:
 - Deterministic IBD visual aggregation: retains all ``interface`` and ``flow`` edges in IR,
   folds matching port-pair ``flow`` medium names & directions into the interface edge's composite
-  label (preventing parallel duplicate edges), and renders only orphan flows as dashed
+  label (with multi-flow truncation protection), and renders orphan flows as dashed
   ``flow_isolated`` edges.
-- Category-driven multi-port side placement (power WEST/EAST, signal/data NORTH/SOUTH,
-  mechanical WEST/EAST or SOUTH/NORTH) sized with generous spacing for ELK 0.12.2 5/5 checks.
-- Emits ``elements_index`` and ``BrowserNode`` matching ``studio_assets/studio.js`` contracts.
+- Complete ``RequirementView`` (verifications -> requirements -> satisfied system/units) with
+  optional ``judge_outcomes`` badge overlay.
+- Complete ``GridViewData`` (parameters + requirements + summary) with optional ``field_catalog``.
+- Emits complete ``elements_index`` (including ``req:*`` / ``ver:*``) and ``BrowserNode``
+  matching ``studio_assets/studio.js`` contracts.
+- Preserves ``build_generic_bdd_ibd_views(ir)`` for 100% M1b backward compatibility and adds
+  ``build_generic_views(ir, ...)`` & ``build_generic_grid_view(ir, ...)``.
 Zero dependency on ``v14_*``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import math
+from typing import Any, Mapping
 
 from mbse_core.render.view_types import (
     BadgeSpec,
     BrowserNode,
+    GridParamRow,
+    GridRequirementRow,
+    GridViewData,
     PortSpec,
     ViewEdge,
     ViewGraph,
@@ -26,10 +35,14 @@ from mbse_core.render.view_types import (
     load_typography,
     size_view_edge,
     size_view_node,
+    wrap_text,
 )
 
 from .generic_ir import FlowEdge, GenericSystemIR, PortUsageIR, UnitNode
 from .parser import SourceSpan
+
+_MAX_FOLDED_FLOWS_SHOWN = 2
+_MAX_FOLDED_LABEL_CHARS = 38
 
 
 def _span_lines(span: SourceSpan | None, fallback: tuple[int, int] = (1, 1)) -> tuple[int, int]:
@@ -74,7 +87,6 @@ def _pick_port_side(port: PortUsageIR) -> str:
     if cat in ("control_signal", "data_link"):
         return "NORTH" if d == "in" else "SOUTH"
     if cat == "mech_load":
-        # Mechanical load ports on bottom/top borders (in -> SOUTH, out -> NORTH)
         return "SOUTH" if d == "in" else "NORTH"
     return "WEST" if d == "in" else "EAST"
 
@@ -90,7 +102,6 @@ def _unit_badges(unit: UnitNode) -> list[BadgeSpec]:
 
 
 def _unit_body_lines(unit: UnitNode, *, max_lines: int = 3) -> list[str]:
-    # Prefer explicitly redefined attrs first, then defaults
     ordered = sorted(unit.attrs.values(), key=lambda a: (a.is_default, a.name))
     lines: list[str] = []
     for attr in ordered[:max_lines]:
@@ -101,6 +112,30 @@ def _unit_body_lines(unit: UnitNode, *, max_lines: int = 3) -> list[str]:
     if len(ordered) > max_lines:
         lines.append(f"… 共 {len(ordered)} 项参数")
     return lines
+
+
+def _extract_outcome_fields(outcome: Any) -> dict[str, Any]:
+    if outcome is None:
+        return {}
+    if isinstance(outcome, dict):
+        return outcome
+    return {
+        "status": getattr(outcome, "status", "NOT_RUN"),
+        "measured_display": getattr(outcome, "measured_display", ""),
+        "margin": getattr(outcome, "margin", None),
+        "detail": getattr(outcome, "detail", ""),
+    }
+
+
+def _lookup_catalog_entry(field_catalog: Mapping[str, Any] | None, field_key: str) -> tuple[str, str]:
+    if not field_catalog or field_key not in field_catalog:
+        return field_key, ""
+    entry = field_catalog[field_key]
+    if isinstance(entry, dict):
+        return str(entry.get("display_name") or field_key), str(entry.get("unit") or "")
+    if isinstance(entry, (tuple, list)) and len(entry) >= 2:
+        return str(entry[0] or field_key), str(entry[1] or "")
+    return str(getattr(entry, "display_name", "") or field_key), str(getattr(entry, "unit", "") or "")
 
 
 def _build_bdd_general_view(ir: GenericSystemIR, typography: dict[str, float]) -> ViewGraph:
@@ -128,7 +163,6 @@ def _build_bdd_general_view(ir: GenericSystemIR, typography: dict[str, float]) -
     size_view_node(sys_node, typography)
     nodes.append(sys_node)
 
-    # Optional Mission / Environment summary card
     if ir.mission_attrs:
         m_lines = [
             f"{a.name} = {_fmt_val(a.value)}"
@@ -168,7 +202,6 @@ def _build_bdd_general_view(ir: GenericSystemIR, typography: dict[str, float]) -
         size_view_edge(e_mission, typography)
         edges.append(e_mission)
 
-    # Unit part usages under system_def
     for u in ir.units:
         us, ue = _span_lines(u.span)
         title = f"<{u.short_name}> {u.usage_name}" if u.short_name else u.usage_name
@@ -204,7 +237,6 @@ def _build_bdd_general_view(ir: GenericSystemIR, typography: dict[str, float]) -
         size_view_edge(comp_edge, typography)
         edges.append(comp_edge)
 
-    # Compact Library container (items & interfaces)
     lib_children: list[ViewNode] = []
     for item in ir.item_defs.values():
         ls, le = _span_lines(item.span)
@@ -279,14 +311,29 @@ def _short_iface_name(iface_def: str) -> str:
     return iface_def
 
 
+def _format_folded_flow_label(base_tag: str, flow_tags: list[str]) -> str:
+    """Build concise folded interface+flow label with length/count truncation guard."""
+    if not flow_tags:
+        return base_tag
+    shown = flow_tags[:_MAX_FOLDED_FLOWS_SHOWN]
+    extra = len(flow_tags) - len(shown)
+    body = ", ".join(shown)
+    if extra > 0:
+        body = f"{body} +{extra}流"
+    label = f"{base_tag} [{body}]"
+    if len(label) > _MAX_FOLDED_LABEL_CHARS and len(shown) > 1:
+        extra_total = len(flow_tags) - 1
+        label = f"{base_tag} [{shown[0]} +{extra_total}流]"
+    if len(label) > _MAX_FOLDED_LABEL_CHARS:
+        label = label[: _MAX_FOLDED_LABEL_CHARS - 1] + "…"
+    return label
+
+
 def _build_ibd_interconnection_view(
     ir: GenericSystemIR,
     typography: dict[str, float],
 ) -> tuple[ViewGraph, dict[str, list[str]]]:
-    """Build InterconnectionView (IBD) with deterministic interface+flow aggregation.
-
-    Returns ``(ViewGraph, folded_flows_by_iface_id)``.
-    """
+    """Build InterconnectionView (IBD) with deterministic interface+flow aggregation."""
     nodes: list[ViewNode] = []
     edges: list[ViewEdge] = []
     port_id_lookup: dict[tuple[str, str], str] = {}
@@ -335,7 +382,6 @@ def _build_ibd_interconnection_view(
         size_view_node(unode, typography, min_port_spacing=24.0)
         nodes.append(unode)
 
-    # Index flows by unordered port-pair so we fold matching flows into the interface label
     flows_by_pair: dict[tuple[tuple[str, str], tuple[str, str]], list[FlowEdge]] = {}
     for fl in ir.flows:
         a = (fl.source_unit, fl.source_port)
@@ -368,7 +414,7 @@ def _build_ibd_interconnection_view(
         base_tag = iface.short_name or iface.usage_name or f"IF{idx}"
         short_def = _short_iface_name(iface.interface_def_name)
         if flow_tags:
-            label = f"{base_tag} [{', '.join(flow_tags)}]"
+            label = _format_folded_flow_label(base_tag, flow_tags)
         elif short_def:
             label = f"{base_tag}: {short_def}"
         else:
@@ -393,7 +439,6 @@ def _build_ibd_interconnection_view(
         size_view_edge(ve, typography)
         edges.append(ve)
 
-    # Render isolated flows (flows with no matching interface edge) as dashed flow_isolated edges
     for idx, fl in enumerate(ir.flows, start=1):
         if id(fl) in consumed_flow_ids:
             continue
@@ -430,14 +475,320 @@ def _build_ibd_interconnection_view(
     )
 
 
+def _build_requirement_view(
+    ir: GenericSystemIR,
+    typography: dict[str, float],
+    *,
+    judge_outcomes: Mapping[str, Any] | None = None,
+) -> ViewGraph:
+    """Build RequirementView (verifications -> requirements -> satisfied system/units)."""
+    nodes: list[ViewNode] = []
+    edges: list[ViewEdge] = []
+
+    req_node_by_key: dict[str, str] = {}
+    ver_node_ids: dict[str, str] = {}
+
+    for vc in ir.verifications:
+        vs, ve_line = _span_lines(vc.span)
+        vid = f"ver_{vc.def_name}"
+        ver_node_ids[vc.def_name] = vid
+        vnode = ViewNode(
+            id=vid,
+            sysml_id=f"ver:{vc.def_name}",
+            kind="verification",
+            shape="rect",
+            stereotype="«verification»",
+            title=vc.def_name,
+            subtitle=(f"subject {vc.subject_name}: {vc.subject_type}" if vc.subject_type else vc.subject_name),
+            body_lines=[f"验证覆盖 {len(vc.verified_reqs)} 项需求"],
+            style_role="verification",
+            start_line=vs,
+            end_line=ve_line,
+        )
+        size_view_node(vnode, typography)
+        nodes.append(vnode)
+
+    # Collect satisfied targets referenced by requirements
+    subject_nodes: dict[str, ViewNode] = {}
+    unit_by_name = ir.unit_map()
+
+    def _ensure_subject_node(subj_name: str) -> str:
+        if subj_name in subject_nodes:
+            return subject_nodes[subj_name].id
+        if subj_name in unit_by_name:
+            u = unit_by_name[subj_name]
+            us, ue = _span_lines(u.span)
+            sn = ViewNode(
+                id=f"subj_{u.usage_name}",
+                sysml_id=f"unit:{u.usage_name}",
+                kind="part_usage",
+                shape="round_rect",
+                stereotype="«part»",
+                title=f"<{u.short_name}> {u.usage_name}" if u.short_name else u.usage_name,
+                subtitle=u.doc[:20] if u.doc else u.def_name,
+                style_role=_infer_unit_style_role(u),
+                start_line=us,
+                end_line=ue,
+            )
+        else:
+            sys_s, sys_e = _span_lines(ir.system_def_span)
+            sys_type = ir.system_usages.get(subj_name, ir.system_def_name or ir.package_name)
+            sn = ViewNode(
+                id=f"subj_{subj_name}",
+                sysml_id=f"def:{ir.system_def_name or 'System'}",
+                kind="part_def",
+                shape="rect",
+                stereotype="«system»",
+                title=f"{subj_name} : {sys_type}" if subj_name != sys_type else sys_type,
+                subtitle=ir.doc[:24] if ir.doc else "",
+                style_role="system_def",
+                start_line=sys_s,
+                end_line=sys_e,
+            )
+        size_view_node(sn, typography)
+        subject_nodes[subj_name] = sn
+        nodes.append(sn)
+        return sn.id
+
+    for idx, req in enumerate(ir.requirements, start=1):
+        rs, re_line = _span_lines(req.span)
+        rid = req.short_name or req.def_name or f"R{idx}"
+        node_id = f"req_{rid}"
+        for alias in {rid, req.short_name, req.usage_name, req.def_name} - {""}:
+            req_node_by_key[alias] = node_id
+
+        out_info = _extract_outcome_fields((judge_outcomes or {}).get(rid))
+        vstatus = str(out_info.get("status") or ("UNVERIFIED" if not req.auto_verifiable else "NOT_RUN"))
+        measured = str(out_info.get("measured_display") or "")
+        margin = out_info.get("margin")
+
+        badges: list[BadgeSpec] = []
+        if vstatus == "PASS":
+            badges.append(BadgeSpec(text=f"PASS · {measured}" if measured else "PASS", kind="judge_pass", icon="check"))
+        elif vstatus == "FAIL":
+            badges.append(BadgeSpec(text=f"FAIL · {measured}" if measured else "FAIL", kind="judge_fail"))
+        elif vstatus == "UNVERIFIED":
+            badges.append(BadgeSpec(text="未自动验证", kind="unverified"))
+        else:
+            badges.append(BadgeSpec(text="NOT_RUN", kind="judge_not_run"))
+
+        if not math.isclose(float(req.judge_unit_scale), 1.0, rel_tol=1e-12):
+            badges.append(BadgeSpec(text=f"×{req.judge_unit_scale:g}", kind="unit_scale"))
+
+        body_lines: list[str] = []
+        if req.doc:
+            body_lines.extend(wrap_text(req.doc, 220.0, typography["font_size_body"], typography=typography)[:2])
+        if req.constraint_expr:
+            body_lines.append(f"约束：{req.constraint_expr}")
+        if req.judge_metric_key:
+            body_lines.append(f"指标：{req.judge_metric_key}")
+        if isinstance(margin, (int, float)) and not isinstance(margin, bool):
+            body_lines.append(f"裕度：{margin:+.4g}")
+
+        rnode = ViewNode(
+            id=node_id,
+            sysml_id=f"req:{rid}",
+            kind="requirement",
+            shape="rect",
+            stereotype="«requirement»",
+            title=f"<{req.short_name}> {req.def_name}" if req.short_name else req.def_name,
+            subtitle=(f"usage: {req.usage_name}" if req.usage_name else ""),
+            badges=badges,
+            body_lines=body_lines,
+            style_role="requirement",
+            start_line=rs,
+            end_line=re_line,
+        )
+        size_view_node(rnode, typography)
+        nodes.append(rnode)
+
+        for s_idx, subj in enumerate(req.satisfied_by, start=1):
+            subj_nid = _ensure_subject_node(subj)
+            se = ViewEdge(
+                id=f"sat_{rid}_{s_idx}",
+                sysml_id=f"req:{rid}",
+                source=node_id,
+                target=subj_nid,
+                kind="satisfy",
+                label="«satisfy»",
+                dashed=True,
+                start_line=rs,
+                end_line=re_line,
+            )
+            size_view_edge(se, typography)
+            edges.append(se)
+
+    for vc in ir.verifications:
+        vid = ver_node_ids.get(vc.def_name)
+        if not vid:
+            continue
+        vs, ve_line = _span_lines(vc.span)
+        for v_idx, vreq in enumerate(vc.verified_reqs, start=1):
+            target_rnid = req_node_by_key.get(vreq)
+            if not target_rnid:
+                continue
+            ve = ViewEdge(
+                id=f"ver_{vc.def_name}_{v_idx}",
+                sysml_id=f"ver:{vc.def_name}",
+                source=vid,
+                target=target_rnid,
+                kind="verify",
+                label="«verify»",
+                dashed=True,
+                start_line=vs,
+                end_line=ve_line,
+            )
+            size_view_edge(ve, typography)
+            edges.append(ve)
+
+    return ViewGraph(
+        view_name="RequirementView",
+        title="需求与验证图 (Req)",
+        frame_label=f"req [package] {ir.package_name} · RequirementView",
+        direction="DOWN",
+        nodes=nodes,
+        edges=edges,
+    )
+
+
+def build_generic_grid_view(
+    ir: GenericSystemIR,
+    *,
+    judge_outcomes: Mapping[str, Any] | None = None,
+    field_catalog: Mapping[str, Any] | None = None,
+) -> GridViewData:
+    """Build complete domain-independent ``GridViewData`` (parameters, requirements, summary)."""
+    param_rows: list[GridParamRow] = []
+    origin_counts: dict[str, int] = {}
+
+    for attr in ir.mission_attrs.values():
+        as_, ae_ = _span_lines(attr.attr_span)
+        zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, attr.name)
+        o_lvl = attr.origin_level or ("user" if attr.locked else "")
+        o_ref = attr.origin_ref or (f"locked:{attr.lock_source}" if attr.locked and attr.lock_source else "")
+        if o_lvl:
+            origin_counts[o_lvl] = origin_counts.get(o_lvl, 0) + 1
+        param_rows.append(
+            GridParamRow(
+                sysml_id=f"attr:{attr.path}",
+                owner_id=f"pkg:{attr.owner_id or 'Mission'}",
+                group="Mission",
+                owner_short=(attr.owner_id or "MIS").upper()[:6],
+                owner_name=attr.owner_id or "Mission",
+                attr_name=attr.name,
+                attr_path=attr.path,
+                zh_label=zh_lbl,
+                value_text=_fmt_val(attr.value) if attr.value is not None else attr.raw_expr,
+                unit=phys_unit,
+                value_mode="直接值",
+                formula_expr="",
+                locked=attr.locked,
+                lock_source=attr.lock_source or "",
+                sheet_fields=[],
+                equivalent_badge="",
+                source_category=o_lvl or "模型配置",
+                basis_note=o_ref,
+                start_line=as_,
+                end_line=ae_,
+                origin_level=o_lvl,
+                origin_ref=o_ref,
+            )
+        )
+
+    for u in ir.iter_all_units():
+        us, ue = _span_lines(u.span)
+        eq_badge = f"x{u.equivalent_count}" if u.equivalent_count > 1 else ""
+        for attr in u.attrs.values():
+            as_, ae_ = _span_lines(attr.attr_span, fallback=(us, ue))
+            zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, attr.name)
+            o_lvl = attr.origin_level or ("user" if attr.locked else "")
+            o_ref = attr.origin_ref or (f"locked:{attr.lock_source}" if attr.locked and attr.lock_source else "")
+            if o_lvl:
+                origin_counts[o_lvl] = origin_counts.get(o_lvl, 0) + 1
+            param_rows.append(
+                GridParamRow(
+                    sysml_id=f"attr:{attr.path}",
+                    owner_id=f"unit:{u.usage_name}",
+                    group=u.def_name or "Unit",
+                    owner_short=u.short_name,
+                    owner_name=u.usage_name,
+                    attr_name=attr.name,
+                    attr_path=attr.path,
+                    zh_label=zh_lbl,
+                    value_text=_fmt_val(attr.value) if attr.value is not None else attr.raw_expr,
+                    unit=phys_unit,
+                    value_mode="库默认" if attr.is_default else "直接值",
+                    formula_expr="",
+                    locked=attr.locked,
+                    lock_source=attr.lock_source or "",
+                    sheet_fields=[],
+                    equivalent_badge=eq_badge,
+                    source_category=o_lvl or ("元件库默认" if attr.is_default else "模型配置"),
+                    basis_note=o_ref,
+                    start_line=as_,
+                    end_line=ae_,
+                    origin_level=o_lvl,
+                    origin_ref=o_ref,
+                )
+            )
+
+    req_rows: list[GridRequirementRow] = []
+    req_status_counts: dict[str, int] = {}
+    for req in ir.requirements:
+        rs, re_line = _span_lines(req.span)
+        rid = req.short_name or req.def_name
+        out_info = _extract_outcome_fields((judge_outcomes or {}).get(rid))
+        vstatus = str(out_info.get("status") or ("UNVERIFIED" if not req.auto_verifiable else "NOT_RUN"))
+        measured = str(out_info.get("measured_display") or "")
+        detail = str(out_info.get("detail") or "")
+        req_status_counts[vstatus] = req_status_counts.get(vstatus, 0) + 1
+        req_rows.append(
+            GridRequirementRow(
+                sysml_id=f"req:{rid}",
+                short_name=rid,
+                def_name=req.def_name,
+                usage_name=req.usage_name,
+                doc=req.doc,
+                constraint_expr=req.constraint_expr or "",
+                extra_params_text="",
+                judge_metric_key=req.judge_metric_key,
+                judge_unit_scale=float(req.judge_unit_scale),
+                unit_scale_note=f"×{req.judge_unit_scale:g}",
+                auto_verifiable=req.auto_verifiable,
+                satisfied_by=", ".join(req.satisfied_by),
+                verified_by=", ".join(req.verified_by),
+                locked=False,
+                verify_status=vstatus,
+                start_line=rs,
+                end_line=re_line,
+                measured_value=measured,
+                judge_detail=detail,
+            )
+        )
+
+    summary = {
+        "total_params": len(param_rows),
+        "locked_params": sum(1 for p in param_rows if p.locked),
+        "origin_counts": origin_counts,
+        "total_requirements": len(req_rows),
+        "req_status_counts": req_status_counts,
+    }
+    return GridViewData(parameters=param_rows, requirements=req_rows, summary=summary)
+
+
 def _build_elements_index_and_browser(
     ir: GenericSystemIR,
     folded_flows_by_iface: dict[str, list[str]],
+    *,
+    has_req_view: bool = False,
+    judge_outcomes: Mapping[str, Any] | None = None,
+    field_catalog: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], BrowserNode]:
     elements: dict[str, dict[str, Any]] = {}
 
     rs, re_ = _span_lines(ir.package_spans.get(ir.package_name))
     root_id = f"pkg:{ir.package_name}"
+    root_views = ["GeneralView", "InterconnectionView"] + (["RequirementView"] if has_req_view else [])
     elements[root_id] = {
         "sysml_id": root_id,
         "kind": "package",
@@ -448,7 +799,7 @@ def _build_elements_index_and_browser(
         "doc": ir.doc,
         "start_line": rs,
         "end_line": re_,
-        "views": ["GeneralView", "InterconnectionView"],
+        "views": root_views,
         "badges": [],
         "attributes": [],
     }
@@ -465,7 +816,7 @@ def _build_elements_index_and_browser(
         "doc": ir.doc,
         "start_line": sys_s,
         "end_line": sys_e,
-        "views": ["GeneralView"],
+        "views": ["GeneralView"] + (["RequirementView"] if has_req_view else []),
         "badges": ([{"text": ir.backend_hint, "kind": "backend"}] if ir.backend_hint else []),
         "attributes": [],
     }
@@ -478,13 +829,14 @@ def _build_elements_index_and_browser(
         for attr in u.attrs.values():
             as_, ae_ = _span_lines(attr.attr_span, fallback=(us, ue))
             aid = f"attr:{attr.path}"
+            zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, attr.name)
             entry = {
                 "sysml_id": aid,
                 "attr_name": attr.name,
                 "attr_path": attr.path,
-                "zh_label": attr.name,
+                "zh_label": zh_lbl,
                 "value_text": _fmt_val(attr.value) if attr.value is not None else attr.raw_expr,
-                "unit": "",
+                "unit": phys_unit,
                 "value_mode": "库默认" if attr.is_default else "直接值",
                 "locked": attr.locked,
                 "lock_source": attr.lock_source or "",
@@ -501,7 +853,7 @@ def _build_elements_index_and_browser(
                 "stereotype": "«attribute»",
                 "short_name": "",
                 "en_name": attr.path,
-                "zh_name": attr.name,
+                "zh_name": zh_lbl,
                 "doc": "",
                 "start_line": as_,
                 "end_line": ae_,
@@ -617,7 +969,7 @@ def _build_elements_index_and_browser(
             "attributes": [],
         }
 
-    # Library items & interfaces in elements_index
+    # Library items & interfaces
     for item in ir.item_defs.values():
         ls, le = _span_lines(item.span)
         iid = f"item:{item.name}"
@@ -655,6 +1007,38 @@ def _build_elements_index_and_browser(
 
     if ir.mission_attrs:
         ms, me = _span_lines(ir.package_spans.get("Mission") or ir.package_spans.get("Environment"))
+        m_entries: list[dict[str, Any]] = []
+        for a in ir.mission_attrs.values():
+            as_, ae_ = _span_lines(a.attr_span, (ms, me))
+            zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, a.name)
+            entry = {
+                "sysml_id": f"attr:{a.path}",
+                "attr_name": a.name,
+                "attr_path": a.path,
+                "zh_label": zh_lbl,
+                "value_text": _fmt_val(a.value) if a.value is not None else a.raw_expr,
+                "unit": phys_unit,
+                "locked": a.locked,
+                "origin_level": a.origin_level or "",
+                "start_line": as_,
+                "end_line": ae_,
+            }
+            m_entries.append(entry)
+            elements[f"attr:{a.path}"] = {
+                "sysml_id": f"attr:{a.path}",
+                "parent_sysml_id": "pkg:Mission",
+                "kind": "attribute",
+                "stereotype": "«attribute»",
+                "short_name": "",
+                "en_name": a.path,
+                "zh_name": zh_lbl,
+                "doc": "",
+                "start_line": as_,
+                "end_line": ae_,
+                "views": ["GeneralView"],
+                "badges": ([{"text": "🔒 @Locked", "kind": "locked"}] if a.locked else []),
+                "attributes": [entry],
+            }
         elements["pkg:Mission"] = {
             "sysml_id": "pkg:Mission",
             "kind": "package",
@@ -667,20 +1051,123 @@ def _build_elements_index_and_browser(
             "end_line": me,
             "views": ["GeneralView"],
             "badges": [],
-            "attributes": [
-                {
-                    "sysml_id": f"attr:{a.path}",
-                    "attr_name": a.name,
-                    "attr_path": a.path,
-                    "zh_label": a.name,
-                    "value_text": _fmt_val(a.value) if a.value is not None else a.raw_expr,
-                    "locked": a.locked,
-                    "origin_level": a.origin_level or "",
-                    "start_line": _span_lines(a.attr_span, (ms, me))[0],
-                    "end_line": _span_lines(a.attr_span, (ms, me))[1],
-                }
-                for a in ir.mission_attrs.values()
-            ],
+            "attributes": m_entries,
+        }
+
+    # Requirements & Verification cases (req:* / ver:*) in elements_index & browser_view
+    req_tree_nodes: list[BrowserNode] = []
+    for req in ir.requirements:
+        r_s, r_e = _span_lines(req.span)
+        rid = req.short_name or req.def_name
+        sid = f"req:{rid}"
+        out_info = _extract_outcome_fields((judge_outcomes or {}).get(rid))
+        vstatus = str(out_info.get("status") or ("UNVERIFIED" if not req.auto_verifiable else "NOT_RUN"))
+        measured = str(out_info.get("measured_display") or "")
+        margin = out_info.get("margin")
+        badge_kind = (
+            "judge_pass" if vstatus == "PASS"
+            else ("judge_fail" if vstatus == "FAIL" else ("unverified" if vstatus == "UNVERIFIED" else "judge_not_run"))
+        )
+        elements[sid] = {
+            "sysml_id": sid,
+            "kind": "requirement",
+            "stereotype": "«requirement»",
+            "short_name": rid,
+            "en_name": req.def_name,
+            "zh_name": req.doc,
+            "doc": req.doc,
+            "constraint_expr": req.constraint_expr or "",
+            "judge_metric_key": req.judge_metric_key,
+            "verify_status": vstatus,
+            "measured_value": measured,
+            "margin": margin,
+            "satisfied_by": list(req.satisfied_by),
+            "verified_by": list(req.verified_by),
+            "start_line": r_s,
+            "end_line": r_e,
+            "views": ["RequirementView"] if has_req_view else [],
+            "badges": [{"text": vstatus, "kind": badge_kind}],
+            "attributes": [],
+        }
+        req_tree_nodes.append(
+            BrowserNode(
+                sysml_id=sid,
+                label=f"<{rid}> {req.def_name}",
+                zh_label=req.doc,
+                kind="requirement",
+                badges=[vstatus],
+                start_line=r_s,
+                end_line=r_e,
+            )
+        )
+
+    ver_tree_nodes: list[BrowserNode] = []
+    for vc in ir.verifications:
+        v_s, v_e = _span_lines(vc.span)
+        sid = f"ver:{vc.def_name}"
+        elements[sid] = {
+            "sysml_id": sid,
+            "kind": "verification",
+            "stereotype": "«verification»",
+            "short_name": "",
+            "en_name": vc.def_name,
+            "zh_name": f"验证 {len(vc.verified_reqs)} 项需求",
+            "doc": f"subject {vc.subject_name}: {vc.subject_type}" if vc.subject_type else vc.subject_name,
+            "verified_reqs": list(vc.verified_reqs),
+            "start_line": v_s,
+            "end_line": v_e,
+            "views": ["RequirementView"] if has_req_view else [],
+            "badges": [],
+            "attributes": [],
+        }
+        ver_tree_nodes.append(
+            BrowserNode(
+                sysml_id=sid,
+                label=vc.def_name,
+                zh_label=f"验证 {len(vc.verified_reqs)} 项",
+                kind="verification",
+                start_line=v_s,
+                end_line=v_e,
+            )
+        )
+
+    top_children: list[BrowserNode] = [
+        BrowserNode(
+            sysml_id=sys_id,
+            label=ir.system_def_name or "System",
+            zh_label=f"{len(ir.units)} 单机",
+            kind="part_def",
+            start_line=sys_s,
+            end_line=sys_e,
+            children=unit_tree_nodes + iface_tree_nodes,
+        )
+    ]
+    if req_tree_nodes or ver_tree_nodes:
+        req_pkg_s, req_pkg_e = _span_lines(ir.package_spans.get("Requirements"), fallback=(rs, re_))
+        top_children.append(
+            BrowserNode(
+                sysml_id="pkg:Requirements",
+                label="Requirements",
+                zh_label=f"{len(req_tree_nodes)} 需求 · {len(ver_tree_nodes)} 验证",
+                kind="package",
+                start_line=req_pkg_s,
+                end_line=req_pkg_e,
+                children=req_tree_nodes + ver_tree_nodes,
+            )
+        )
+        elements["pkg:Requirements"] = {
+            "sysml_id": "pkg:Requirements",
+            "kind": "package",
+            "stereotype": "«package»",
+            "short_name": "",
+            "en_name": "Requirements",
+            "zh_name": f"{len(req_tree_nodes)} 需求 · {len(ver_tree_nodes)} 验证",
+            "doc": "",
+            "start_line": req_pkg_s,
+            "end_line": req_pkg_e,
+            "views": ["RequirementView"] if has_req_view else [],
+            "badges": [],
+            "attributes": [],
         }
 
     browser = BrowserNode(
@@ -690,17 +1177,7 @@ def _build_elements_index_and_browser(
         kind="package",
         start_line=rs,
         end_line=re_,
-        children=[
-            BrowserNode(
-                sysml_id=sys_id,
-                label=ir.system_def_name or "System",
-                zh_label=f"{len(ir.units)} 单机",
-                kind="part_def",
-                start_line=sys_s,
-                end_line=sys_e,
-                children=unit_tree_nodes + iface_tree_nodes,
-            )
-        ],
+        children=top_children,
     )
     return elements, browser
 
@@ -710,11 +1187,11 @@ def build_generic_bdd_ibd_views(
     *,
     typography: dict[str, float] | None = None,
 ) -> ViewSubsetBundle:
-    """Build M1b's domain-independent BDD (``GeneralView``) + IBD (``InterconnectionView``) bundle."""
+    """Build M1b's backward-compatible 2-view BDD (``GeneralView``) + IBD (``InterconnectionView``) bundle."""
     t = typography or load_typography()
     bdd = _build_bdd_general_view(ir, t)
     ibd, folded_flows = _build_ibd_interconnection_view(ir, t)
-    elements_index, browser_node = _build_elements_index_and_browser(ir, folded_flows)
+    elements_index, browser_node = _build_elements_index_and_browser(ir, folded_flows, has_req_view=False)
     return ViewSubsetBundle(
         package_name=ir.package_name,
         doc=ir.doc,
@@ -730,4 +1207,54 @@ def build_generic_bdd_ibd_views(
     )
 
 
-__all__ = ["build_generic_bdd_ibd_views"]
+def build_generic_views(
+    ir: GenericSystemIR,
+    *,
+    typography: dict[str, float] | None = None,
+    include_requirements: bool = True,
+    include_grid: bool = True,
+    judge_outcomes: Mapping[str, Any] | None = None,
+    field_catalog: Mapping[str, Any] | None = None,
+) -> ViewSubsetBundle:
+    """Build full domain-independent multi-view bundle (BDD + IBD + optional RequirementView + GridView)."""
+    t = typography or load_typography()
+    bdd = _build_bdd_general_view(ir, t)
+    ibd, folded_flows = _build_ibd_interconnection_view(ir, t)
+
+    views: dict[str, ViewGraph] = {
+        "GeneralView": bdd,
+        "InterconnectionView": ibd,
+    }
+    has_req_view = bool(include_requirements and (ir.requirements or ir.verifications))
+    if has_req_view:
+        views["RequirementView"] = _build_requirement_view(ir, t, judge_outcomes=judge_outcomes)
+
+    grid = (
+        build_generic_grid_view(ir, judge_outcomes=judge_outcomes, field_catalog=field_catalog)
+        if include_grid
+        else None
+    )
+    elements_index, browser_node = _build_elements_index_and_browser(
+        ir,
+        folded_flows,
+        has_req_view=has_req_view,
+        judge_outcomes=judge_outcomes,
+        field_catalog=field_catalog,
+    )
+    return ViewSubsetBundle(
+        package_name=ir.package_name,
+        doc=ir.doc,
+        backend_hint=ir.backend_hint,
+        mode=ir.mode,
+        views=views,
+        elements_index=elements_index,
+        browser_view=browser_node,
+        grid_view=grid,
+    )
+
+
+__all__ = [
+    "build_generic_bdd_ibd_views",
+    "build_generic_grid_view",
+    "build_generic_views",
+]

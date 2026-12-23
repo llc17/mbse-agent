@@ -1,12 +1,14 @@
-"""Stair-climber domain cartridge (Cartridge #1) implementing V15 ``DomainPack``.
+"""Stair-climber domain cartridge (Cartridge #1) implementing V15 ``DomainPack``,
+``ConfirmablePack``, and ``RenderablePack``.
 
 Design invariants:
-- Thin outer adapter only: delegates all ~20 stair-climber lifecycle commands to the
+- Thin outer adapter only: delegates all stair-climber lifecycle commands to the
   copied V14 implementation inside ``week16/`` (``v14.py``, ``v14_core/``, ``v14_sysml/``,
-  ``v14_chat.py``) without duplicating or rewriting internal V14 logic.
+  ``v14_chat.py``, ``v14_diagram.py``) without duplicating or rewriting internal V14 logic.
 - ``new_project()`` writes ``project.json`` (``domain="stair_climber"``) via
   ``mbse_core.runtime.project_store`` after creating the V14 project folder.
-- All 9 protocol methods return strongly-typed Dataclasses from ``packs.protocol``.
+- All write-oriented methods guard entry with ``assert_writable_project_dir`` so read-only
+  historical directories (``week14`` / ``week15``) can never be mutated.
 """
 
 from __future__ import annotations
@@ -19,15 +21,20 @@ from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
     write_project_manifest,
 )
+from mbse_core.sysml.parser import wait_for_warmup_if_running
 from packs.protocol import (
+    CommandSpec,
+    ConfirmResult,
     DerivationResult,
     DesignPromptResult,
     DiagnoseResult,
     EidsResult,
     JudgeResult,
     ModelicaAssembleResult,
+    PackCapabilities,
     PackDescriptor,
     PreflightResult,
+    RenderViewsResult,
     SpecReadResult,
     SysmlBuildResult,
 )
@@ -70,6 +77,51 @@ STAIR_CLIMBER_COMMANDS: tuple[str, ...] = (
     "chat",
 )
 
+STAIR_CLIMBER_COMMAND_SPECS: tuple[CommandSpec, ...] = (
+    CommandSpec("status", readonly=True, description="查看项目当前状态"),
+    CommandSpec(
+        "authorize",
+        readonly=False,
+        value_flags=(
+            "--model", "--fee", "--requests", "--repairs", "--single-input",
+            "--max-output", "--timeout", "--hours", "--parse-limit",
+            "--compile-limit", "--simulate-limit", "--parse-timeout",
+            "--compile-timeout", "--simulate-timeout", "--proposal", "--approval-note",
+        ),
+        description="批准项目共享预算与执行窗口",
+    ),
+    CommandSpec("read", readonly=False, description="读取规格表并归档设计输入"),
+    CommandSpec("preview", readonly=False, value_flags=("--record", "--model"), description="生成 0 API 离线预览包"),
+    CommandSpec("design", readonly=False, value_flags=("--record", "--request", "--model"), description="执行设计生成"),
+    CommandSpec("correct-design", readonly=False, value_flags=("--record", "--result", "--issue", "--feedback", "--model"), description="执行整车设计纠错"),
+    CommandSpec("review", readonly=False, value_flags=("--record", "--result"), description="审阅设计草稿"),
+    CommandSpec("inspect-design", readonly=True, value_flags=("--record", "--result", "--fixture"), description="只读检查设计草稿"),
+    CommandSpec("build-sysml", readonly=False, value_flags=("--design", "--manifest", "--package-name"), description="从确认设计构建 model.sysml"),
+    CommandSpec("studio", readonly=True, value_flags=("--host", "--port"), description="启动爬楼车 V14 Studio 工作台"),
+    CommandSpec("diagram", readonly=False, value_flags=("--out", "--audit", "--layout", "--judge", "--manifest", "--package-name"), description="爬楼车四视图离线出图"),
+    CommandSpec("confirm", readonly=False, value_flags=("--actor", "--note"), description="确认并锁存 model.sysml SHA-256"),
+    CommandSpec("generate", readonly=False, value_flags=("--control-source", "--model-name", "--servo-gain-policy"), description="装配 Modelica 仿真模型"),
+    CommandSpec("assemble", readonly=False, value_flags=("--control-source", "--model-name", "--servo-gain-policy"), description="generate 别名：装配 Modelica 仿真模型"),
+    CommandSpec("sync", readonly=False, value_flags=("--control-source", "--model-name", "--servo-gain-policy"), description="同步更新 SysML 到 Modelica"),
+    CommandSpec("budget-status", readonly=True, description="只读查看共享预算余量"),
+    CommandSpec("patch", readonly=False, value_flags=("--set", "--doc", "--expected-sha256"), description="外科手术式修改 SysML 标量参数"),
+    CommandSpec("check-sources", readonly=True, description="只读校验源码与哈希一致性"),
+    CommandSpec("parse", readonly=False, value_flags=("--timeout",), description="执行 Modelica 语法解析"),
+    CommandSpec("omc-run", readonly=False, value_flags=("--compile-timeout", "--sim-timeout"), description="执行 OMC 编译与仿真全流程"),
+    CommandSpec("compile", readonly=False, value_flags=("--compile-timeout", "--timeout"), description="执行 OMC 单步编译"),
+    CommandSpec("simulate", readonly=False, value_flags=("--sim-timeout", "--timeout"), description="执行 OMC 单步仿真"),
+    CommandSpec("readback", readonly=False, value_flags=("--judge", "--version"), description="回写仿真判读结果"),
+    CommandSpec("judge", readonly=True, value_flags=("--version",), write_trigger_flags=("--recompute",), description="查看或重算仿真轨迹判读"),
+    CommandSpec("judge-overlay", readonly=True, value_flags=("--judge",), description="计算需求 @JudgeBinding 叠加状态"),
+    CommandSpec("diagnose", readonly=True, value_flags=("--version",), write_trigger_flags=("--save",), description="只读定量物理根因诊断"),
+    CommandSpec("follow-up", readonly=True, value_flags=("--topic", "--version"), description="只读追问仿真细节"),
+    CommandSpec("reopen", readonly=True, value_flags=("--step", "--reason"), description="重开指定设计环节说明"),
+    CommandSpec("improve-control", readonly=False, value_flags=("--max-rounds", "--model", "--compile-timeout", "--sim-timeout"), description="执行控制闭环迭代改进"),
+    CommandSpec("readback-drill", readonly=False, value_flags=("--version",), description="执行回写演练"),
+    CommandSpec("eids-check", readonly=False, readonly_trigger_flags=("--no-write",), description="轻量 eIDS 投影与体检"),
+    CommandSpec("export-eids-db", readonly=False, value_flags=("--out",), description="导出 12 表 + 3 视图 SQLite"),
+)
+
 
 class StairClimberPack:
     """Cartridge #1: V14 stair-climbing robot thin adapter."""
@@ -83,6 +135,17 @@ class StairClimberPack:
             supported_commands=STAIR_CLIMBER_COMMANDS,
             default_template="outputs/正式规格表/爬楼小车规格表-V2.xlsx",
             status="active",
+            command_specs=STAIR_CLIMBER_COMMAND_SPECS,
+            capabilities=PackCapabilities(
+                studio_backend="v14_legacy",
+                studio_views=("GeneralView", "InterconnectionView", "RequirementView", "GridView"),
+                can_patch_scalars=True,
+                can_edit_struct=True,
+                can_simulate=True,
+                has_grid=True,
+                has_judge_overlay=True,
+                has_eids=True,
+            ),
         )
 
     @property
@@ -137,6 +200,11 @@ class StairClimberPack:
             from mbse_core.eids.cli import run_export_eids_db_cli
 
             return int(run_export_eids_db_cli(argv, pack=self))
+        if command == "diagram":
+            import v14_diagram
+
+            wait_for_warmup_if_running(announce=False)
+            return int(v14_diagram.main(list(argv)))
         import v14
 
         return int(v14.main([command, *argv]))
@@ -166,7 +234,7 @@ class StairClimberPack:
     ) -> SpecReadResult:
         from v14_core import v14_project_base
 
-        pdir = Path(project_dir)
+        pdir = assert_writable_project_dir(project_dir)
         record_dir = v14_project_base.prepare_input(
             pdir,
             show_next=show_next,
@@ -199,6 +267,7 @@ class StairClimberPack:
         from v14_sysml.parser import SysMLSyntaxError, parse_sysml
         from v14_sysml.validator import validate_ir
 
+        wait_for_warmup_if_running(announce=False)
         pdir = Path(project_dir)
         sysml_path = pdir / "model.sysml"
         mo_path = pdir / "model.mo"
@@ -278,7 +347,7 @@ class StairClimberPack:
         from v14_core.design_request import prepare_preview
         from v14_core.model_settings import MODEL
 
-        pdir = Path(project_dir)
+        pdir = assert_writable_project_dir(project_dir)
         if record_digest:
             record_dir = v14_project_base.saved_record(pdir, record_digest)
         else:
@@ -317,6 +386,7 @@ class StairClimberPack:
         from v14_sysml.parser import parse_sysml
         from v14_sysml.sync_engine import ir_to_derived_design
 
+        wait_for_warmup_if_running(announce=False)
         pdir = Path(project_dir)
         sysml_path = pdir / "model.sysml"
         if not sysml_path.is_file():
@@ -362,6 +432,7 @@ class StairClimberPack:
         from v14_sysml.builder import build_from_design
         from v14_sysml.parser import parse_sysml
 
+        wait_for_warmup_if_running(announce=False)
         pdir = assert_writable_project_dir(project_dir)
         pdir.mkdir(parents=True, exist_ok=True)
         dpath = Path(design_path) if design_path is not None else (pdir / "确认设计.json")
@@ -451,10 +522,114 @@ class StairClimberPack:
         )
         return res
 
+    def confirm_design(
+        self,
+        project_dir: Path,
+        *,
+        actor: str = "user",
+        note: str = "",
+        **kwargs: Any,
+    ) -> ConfirmResult:
+        """Thin adapter implementing ``ConfirmablePack`` via ``v14_workflow.confirm_v14_project``."""
+        from v14_core.v14_workflow import confirm_v14_project
+
+        wait_for_warmup_if_running(announce=False)
+        pdir = assert_writable_project_dir(project_dir)
+        res = confirm_v14_project(pdir, actor=actor, note=note)
+        status = str(res.get("status") or "FAIL")
+        receipt_path = pdir / "confirm_receipt.json"
+        issues = tuple(str(x) for x in (res.get("issues") or []))
+        return ConfirmResult(
+            status="CONFIRMED" if status == "CONFIRMED" else "FAIL",
+            project_dir=pdir.resolve(),
+            receipt_path=receipt_path.resolve() if receipt_path.is_file() else None,
+            sysml_sha256=str(res.get("sysml_sha256") or ""),
+            actor=str(res.get("actor") or actor),
+            issues=issues,
+            details=res,
+        )
+
+    def render_views(
+        self,
+        project_dir: Path,
+        *,
+        out_dir: Path | None = None,
+        layout_overrides_path: Path | None = None,
+        judge_path: Path | None = None,
+        **kwargs: Any,
+    ) -> RenderViewsResult:
+        """Thin adapter implementing ``RenderablePack`` via ``v14_diagram.render_diagram_artifacts``."""
+        import v14_diagram
+        from v14_sysml.builder import SpecAudit
+        from v14_sysml.extractor import extract_ir
+        from v14_sysml.parser import parse_sysml
+
+        wait_for_warmup_if_running(announce=False)
+        pdir = Path(project_dir).resolve()
+        target_out = assert_writable_project_dir(out_dir if out_dir is not None else pdir)
+        sysml_path = pdir / "model.sysml"
+        if not sysml_path.is_file():
+            return RenderViewsResult(
+                status="error",
+                out_dir=target_out,
+                all_views_passed=False,
+                errors=(f"缺少规范源模型：{sysml_path}",),
+            )
+
+        sysml_text = sysml_path.read_text(encoding="utf-8-sig")
+        parsed = parse_sysml(sysml_text)
+        ir = extract_ir(parsed)
+        audit_path = pdir / "spec_audit.json"
+        audit = (
+            SpecAudit(**json.loads(audit_path.read_text(encoding="utf-8-sig")))
+            if audit_path.is_file()
+            else None
+        )
+        eff_layout = (
+            Path(layout_overrides_path)
+            if layout_overrides_path is not None
+            else (pdir / "layout.json" if (pdir / "layout.json").is_file() else None)
+        )
+        eff_judge = (
+            Path(judge_path)
+            if judge_path is not None
+            else (pdir / "judge.json" if (pdir / "judge.json").is_file() else None)
+        )
+
+        report = v14_diagram.render_diagram_artifacts(
+            ir,
+            sysml_text,
+            target_out,
+            audit=audit,
+            layout_overrides_path=eff_layout,
+            judge_path=eff_judge,
+            write_model_files=False,
+        )
+        views_dir = target_out / "views"
+        svg_paths = {
+            vname: (views_dir / f"{vname}.svg").resolve()
+            for vname in report.get("views", {})
+            if (views_dir / f"{vname}.svg").is_file()
+        }
+        all_ok = bool(report.get("all_views_passed", False))
+        return RenderViewsResult(
+            status="ok" if all_ok else "geometry_failed",
+            out_dir=target_out,
+            views=tuple(report.get("views", {}).keys()),
+            all_views_passed=all_ok,
+            svg_paths=svg_paths,
+            drawio_path=(target_out / "diagram.drawio").resolve() if (target_out / "diagram.drawio").is_file() else None,
+            preview_html_path=(target_out / "preview.html").resolve() if (target_out / "preview.html").is_file() else None,
+            layout_report_path=(target_out / "layout_report.json").resolve() if (target_out / "layout_report.json").is_file() else None,
+            errors=(),
+            details={"layout_report": report},
+        )
+
     def assemble_modelica(self, project_dir: Path, **kwargs: Any) -> ModelicaAssembleResult:
         from v14_core.v14_workflow import generate_v14_modelica
 
-        pdir = Path(project_dir)
+        wait_for_warmup_if_running(announce=False)
+        pdir = assert_writable_project_dir(project_dir)
         res = generate_v14_modelica(pdir, **kwargs)
         raw_status = str(res.get("status") or "FAIL")
         sync_status = str(res.get("sync_status") or "")
@@ -494,7 +669,7 @@ class StairClimberPack:
     ) -> JudgeResult:
         from v14_core.v14_workflow import run_v14_judge
 
-        pdir = Path(project_dir)
+        pdir = assert_writable_project_dir(project_dir) if recompute else Path(project_dir)
         judge_path = pdir / "judge.json"
         if not recompute and not judge_path.is_file():
             return JudgeResult(
@@ -565,7 +740,7 @@ class StairClimberPack:
     ) -> DiagnoseResult:
         from v14_core.v14_post_sim import run_v14_diagnose
 
-        pdir = Path(project_dir)
+        pdir = assert_writable_project_dir(project_dir) if save else Path(project_dir)
         res = run_v14_diagnose(pdir, version=version, best=best, save=save)
         ev = res.get("evidence_path")
         return DiagnoseResult(
@@ -579,4 +754,8 @@ class StairClimberPack:
         )
 
 
-__all__ = ["STAIR_CLIMBER_COMMANDS", "StairClimberPack"]
+__all__ = [
+    "STAIR_CLIMBER_COMMANDS",
+    "STAIR_CLIMBER_COMMAND_SPECS",
+    "StairClimberPack",
+]

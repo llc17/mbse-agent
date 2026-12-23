@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 from .layout_engine import AbsEdge, AbsNode, AbsPort, PositionedView
 from .svg_render import BADGE_PALETTE, EDGE_PALETTE, NODE_PALETTE, PORT_CATEGORY_COLORS
+from .view_types import estimate_text_width, load_typography
 
 CANONICAL_DRAWIO_TABS: tuple[tuple[str, str, str], ...] = (
     ("GeneralView", "general-view", "GeneralView-架构定义"),
@@ -44,7 +45,7 @@ def _node_html_label(node: AbsNode) -> str:
     if spec is None:
         return escape(node.id)
     if node.is_container:
-        txt = f"{spec.stereotype} <b>{escape(spec.title)}</b>"
+        txt = f"{escape(spec.stereotype)} <b>{escape(spec.title)}</b>"
         if spec.subtitle:
             txt += f" · {escape(spec.subtitle)}"
         return txt
@@ -221,13 +222,15 @@ def _build_diagram_element(view: PositionedView, tab_id: str, tab_name: str) -> 
             "parent": "1",
         },
     )
+    typography = load_typography()
+    banner_w = max(260.0, estimate_text_width(view.frame_label, 11.0, bold=True, typography=typography) + 32.0)
     ET.SubElement(
         banner_cell,
         "mxGeometry",
         {
             "x": _num(PAGE_OFFSET_X),
             "y": "12",
-            "width": _num(max(260.0, len(view.frame_label) * 8.0 + 28.0)),
+            "width": _num(banner_w),
             "height": "26",
             "as": "geometry",
         },
@@ -235,6 +238,34 @@ def _build_diagram_element(view: PositionedView, tab_id: str, tab_name: str) -> 
 
     node_cell_ids: dict[str, str] = {}
     port_cell_ids: dict[str, str] = {}
+
+    def _emit_ports(node: AbsNode, owner_cid: str) -> None:
+        for pt in node.ports:
+            pcid = _cell_id(tab_id, pt.id)
+            port_cell_ids[pt.id] = pcid
+            pcell = ET.SubElement(
+                root,
+                "mxCell",
+                {
+                    "id": pcid,
+                    "value": pt.name,
+                    "style": _port_style(pt),
+                    "vertex": "1",
+                    "connectable": "1",
+                    "parent": owner_cid,
+                },
+            )
+            ET.SubElement(
+                pcell,
+                "mxGeometry",
+                {
+                    "x": _num(pt.rel_x),
+                    "y": _num(pt.rel_y),
+                    "width": _num(pt.width),
+                    "height": _num(pt.height),
+                    "as": "geometry",
+                },
+            )
 
     for nid in view.node_order:
         n = view.nodes[nid]
@@ -264,6 +295,7 @@ def _build_diagram_element(view: PositionedView, tab_id: str, tab_name: str) -> 
                 "as": "geometry",
             },
         )
+        _emit_ports(n, cid)
 
     for nid in view.node_order:
         n = view.nodes[nid]
@@ -293,33 +325,7 @@ def _build_diagram_element(view: PositionedView, tab_id: str, tab_name: str) -> 
                 "as": "geometry",
             },
         )
-
-        for pt in n.ports:
-            pcid = _cell_id(tab_id, pt.id)
-            port_cell_ids[pt.id] = pcid
-            pcell = ET.SubElement(
-                root,
-                "mxCell",
-                {
-                    "id": pcid,
-                    "value": pt.name,
-                    "style": _port_style(pt),
-                    "vertex": "1",
-                    "connectable": "1",
-                    "parent": cid,
-                },
-            )
-            ET.SubElement(
-                pcell,
-                "mxGeometry",
-                {
-                    "x": _num(pt.rel_x),
-                    "y": _num(pt.rel_y),
-                    "width": _num(pt.width),
-                    "height": _num(pt.height),
-                    "as": "geometry",
-                },
-            )
+        _emit_ports(n, cid)
 
     for edge in view.edges:
         src_cid = port_cell_ids.get(edge.source) or node_cell_ids.get(edge.source)

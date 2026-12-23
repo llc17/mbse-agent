@@ -1,10 +1,15 @@
-"""Lightweight eIDS provenance, hash integrity, traceability, and domain-hook checker.
+"""Lightweight eIDS provenance, hash integrity, port/traceability, and domain-hook checker.
 
-Single responsibility (never duplicates ``generic_validator.py`` SysML topology checks):
-- ``EIDS-01`` (ERROR): Every scalar value must carry a controlled ``value_origin``
-  (``L0 | L1 | L2 | user | derived``) and a valid 16-hex SHA-256 ``value_hash`` matching its payload.
-- ``EIDS-02`` (WARN): Requirement traceability coverage (missing ``satisfy`` or ``verify``).
-- ``EIDS-03`` (Hookable): Extensible domain physics/interface rule hooks (M1b framework, M2 UAV rules).
+Rules:
+- ``EIDS-01`` (ERROR):
+  1. Optional stale-projection sync check against ``expected_source_sha256``;
+  2. Every scalar value must carry a controlled ``value_origin`` (``L0|L1|L2|user|derived``)
+     and a valid 16-hex SHA-256 ``value_hash`` matching its payload.
+- ``EIDS-02`` (ERROR & WARN):
+  1. ERROR for dangling referenced ports in ``interfaces`` / ``flows``;
+  2. WARN for orphan (unconnected) ports and multi-source fan-in onto the same ``in`` port;
+  3. WARN for missing requirement ``satisfy`` or ``verify`` traceability coverage.
+- ``EIDS-03`` (Hookable): Extensible domain physics/interface rule hooks.
 Zero dependency on ``v14_*``.
 """
 
@@ -47,11 +52,30 @@ def check_eids_view(
     *,
     domain_hooks: Sequence[DomainPhysicsHook] = (),
     attach: bool = True,
+    expected_source_sha256: str | None = None,
 ) -> EidsCheckSummary:
-    """Validate an ``EidsView`` for origin provenance, value hashes, traceability, and domain hooks."""
+    """Validate an ``EidsView`` for source sync, provenance, value hashes, ports, traceability, and hooks."""
     findings: list[EidsValidationFinding] = []
 
-    # --- EIDS-01: Controlled value_origin + SHA-256 value_hash integrity ---
+    # --- EIDS-01a: Stale projection source_sha256 check ---
+    if expected_source_sha256 is not None and str(expected_source_sha256).strip():
+        expected_sha = str(expected_source_sha256).strip()
+        recorded_sha = str(view.meta.get("source_sha256") or "").strip()
+        if not recorded_sha or recorded_sha != expected_sha:
+            findings.append(
+                EidsValidationFinding(
+                    rule_id="EIDS-01",
+                    severity="ERROR",
+                    target="meta.source_sha256",
+                    message=(
+                        f"eIDS 投影陈旧：记录的 source_sha256（{recorded_sha[:12] or '缺失'}）与当前 "
+                        f"model.sysml 摘要（{expected_sha[:12]}）不一致，请重新投影。"
+                    ),
+                    detail=f"recorded={recorded_sha}, expected={expected_sha}",
+                )
+            )
+
+    # --- EIDS-01b: Controlled value_origin + SHA-256 value_hash integrity ---
     for val in view.values:
         target = f"{val.unit_id}.{val.field_key}"
         if not val.value_origin or val.value_origin not in VALID_VALUE_ORIGINS:
@@ -93,7 +117,97 @@ def check_eids_view(
                     )
                 )
 
-    # --- EIDS-02: Requirement traceability coverage (satisfy + verify) ---
+    # --- EIDS-02a: Port referential integrity (dangling ERROR, orphan WARN, multi-source in-port WARN) ---
+    port_by_id = {p.port_id: p for p in view.ports}
+    connected_ports: set[str] = set()
+    sources_by_target_port: dict[str, set[str]] = {}
+
+    for iface in view.interfaces:
+        src_pid = f"{iface.source_unit}.{iface.source_port}" if (iface.source_unit and iface.source_port) else ""
+        tgt_pid = f"{iface.target_unit}.{iface.target_port}" if (iface.target_unit and iface.target_port) else ""
+        if src_pid:
+            if src_pid not in port_by_id:
+                findings.append(
+                    EidsValidationFinding(
+                        rule_id="EIDS-02",
+                        severity="ERROR",
+                        target=iface.interface_id,
+                        message=f"接口 {iface.interface_id} 引用了不存在的源端口 {src_pid}。",
+                    )
+                )
+            else:
+                connected_ports.add(src_pid)
+        if tgt_pid:
+            if tgt_pid not in port_by_id:
+                findings.append(
+                    EidsValidationFinding(
+                        rule_id="EIDS-02",
+                        severity="ERROR",
+                        target=iface.interface_id,
+                        message=f"接口 {iface.interface_id} 引用了不存在的目标端口 {tgt_pid}。",
+                    )
+                )
+            else:
+                connected_ports.add(tgt_pid)
+        if src_pid in port_by_id and tgt_pid in port_by_id:
+            sources_by_target_port.setdefault(tgt_pid, set()).add(src_pid)
+
+    for fl in view.flows:
+        src_pid = f"{fl.source_unit}.{fl.source_port}" if (fl.source_unit and fl.source_port) else ""
+        tgt_pid = f"{fl.target_unit}.{fl.target_port}" if (fl.target_unit and fl.target_port) else ""
+        if src_pid:
+            if src_pid not in port_by_id:
+                findings.append(
+                    EidsValidationFinding(
+                        rule_id="EIDS-02",
+                        severity="ERROR",
+                        target=fl.flow_id,
+                        message=f"流 {fl.flow_id} 引用了不存在的源端口 {src_pid}。",
+                    )
+                )
+            else:
+                connected_ports.add(src_pid)
+        if tgt_pid:
+            if tgt_pid not in port_by_id:
+                findings.append(
+                    EidsValidationFinding(
+                        rule_id="EIDS-02",
+                        severity="ERROR",
+                        target=fl.flow_id,
+                        message=f"流 {fl.flow_id} 引用了不存在的目标端口 {tgt_pid}。",
+                    )
+                )
+            else:
+                connected_ports.add(tgt_pid)
+        if src_pid in port_by_id and tgt_pid in port_by_id:
+            sources_by_target_port.setdefault(tgt_pid, set()).add(src_pid)
+
+    if view.ports and (view.interfaces or view.flows):
+        for p in view.ports:
+            if p.port_id not in connected_ports:
+                findings.append(
+                    EidsValidationFinding(
+                        rule_id="EIDS-02",
+                        severity="WARN",
+                        target=p.port_id,
+                        message=f"孤立端口 {p.port_id} 未被任何接口或流连接。",
+                    )
+                )
+
+    for tgt_pid, srcs in sorted(sources_by_target_port.items()):
+        pt = port_by_id.get(tgt_pid)
+        if pt is not None and pt.direction.lower() == "in" and len(srcs) > 1:
+            findings.append(
+                EidsValidationFinding(
+                    rule_id="EIDS-02",
+                    severity="WARN",
+                    target=tgt_pid,
+                    message=f"输入端口 {tgt_pid} 存在多源并接（{', '.join(sorted(srcs))}）。",
+                    detail=f"source_count={len(srcs)}",
+                )
+            )
+
+    # --- EIDS-02b: Requirement traceability coverage (satisfy + verify) ---
     satisfied_reqs = {
         tl.source_id for tl in view.trace_links if tl.link_type == "satisfy"
     }

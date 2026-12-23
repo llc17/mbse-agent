@@ -161,3 +161,42 @@
 - 补齐 `tests/test_m0_probe.py`、`tests/test_m1a_routing.py`、`tests/test_m1b_core_and_uav_sysml.py` 全部防回归单测（预览输出改落临时目录不再污染 `results/m1b-preview/`）。
 - 全量离线单测 `python -X utf8 -B -m unittest discover -s tests -v`：**`130 / 130 PASS`（0 跳过，249.13 s）** = V14 `101/101` + M0 `11/11` + M1a `10/10` + M1b `8/8`。
 - 只读基线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/` 与 `m0_probe/bench_data.json` 零改动；未执行 `git commit` / `git push`，待用户验收确认。
+
+
+---
+
+## 2026-12-23 修复阶段 R2a：核心平台底座下沉与合规加固（基线 `6579848`）
+
+严格按修订计划 `r2_implementation_plan.md`（Part A — R2a）及 6 项排雷约束，完成进入 Phase M2 前的核心领域无关平台底座下沉与合规套件加固（全程 0 API 费用、标准沙箱运行）：
+
+### 1. 领域无关运行件（`mbse_core/runtime/`）与 `v15.py` 零 `v14_*` 耦合
+- **`mbse_core/runtime/omc_runner.py`**（新增）：零 `v14_*` 依赖实现 `find_omc_executable`（`explicit > OMC_PATH > PATH > 默认安装路径`）、`assert_ascii_work_dir`（强校纯 ASCII 与 `week14/week15` 只读拒写）、`compile_modelica_once`（清理旧编译产物、生成纯 ASCII `.mos`、`encoding="utf-8", errors="replace"` 防 GBK 解码崩溃、封装 `TimeoutExpired`/`OSError`）及 `run_override_batch`（跑前清旧 CSV、参数 `>12` 自动落 ASCII `-overrideFile`、强制校验 `returncode == 0` 且产出非空 CSV）。
+- **`mbse_core/runtime/budget.py`**（新增）：领域无关共享预算账本，实现 `BudgetPolicy`/`SlotUsageRecord`/`BudgetInspectResult`、`inspect_budget`、基于 `O_CREAT | O_EXCL` 跨进程锁与原子 `mkdir` 的 `claim_slot`、`finalize_slot`、`record_slot_transport_error` 与 `release_confirmed_unsent_slot`，支持 `Decimal` 多目录合并计费、SysML SHA-256 绑定核验、单动作纠错上限与未明回执硬阻断。
+- **`v15.py`**：彻底移除对 `v14_core` 与 `v14_diagram` 的直接导入；`doctor` 切换为 `mbse_core.runtime.omc_runner`（`OMC_WORK_ROOT = week16/results/omc-work`）与 `mbse_core.render.layout_engine.find_node_executable`；`v15 diagram` 统一路由至 `mbse_core/render/diagram_cli.py`。
+
+### 2. 协议子契约扩展与向后兼容动态路由（`packs/protocol.py`、`packs/stair_climber/pack.py`、`v15.py`）
+- **`packs/protocol.py`**：保持 `DomainPack` 原 9 阶段 + 3 入口签名 100% 不变（零破坏 `_DummySecondPack` 的 `isinstance` 校验）；新增标准化 `Literal` 状态别名与校验常量、`CommandSpec`、`PackCapabilities`（带默认值挂载到 `PackDescriptor`）、`ConfirmResult` / `RenderViewsResult` / `SimulationResult` 以及 `@runtime_checkable` 增量能力子协议 `ConfirmablePack` / `RenderablePack` / `SimulatablePack`。
+- **`packs/stair_climber/pack.py`**：补齐 `STAIR_CLIMBER_COMMAND_SPECS` 与 `capabilities`（`studio_backend="v14_legacy"`），落地 `confirm_design()` 与 `render_views()` 薄适配（实现 `ConfirmablePack` / `RenderablePack`），并在全部写入型方法入口补齐 `assert_writable_project_dir` 写守卫及解析前预热屏障。
+- **`v15.py`**：保留 `_FLAGS_WITH_VALUE` 与 `_extract_positional_project_arg(rest, *, value_flags=None)` 单参兼容签名，动态合并已注册领域包 `CommandSpec.value_flags` 与读写触发标志；修复 `v15 <cmd> <project> --help` 优先按有效项目身份证路由。
+
+### 3. 通用 eIDS 扩展点、Judge 求值与严格 SQLite（`mbse_core/eids/`、`packs/stair_climber/eids_adapter.py`）
+- **`mbse_core/eids/judge_eval.py`**（新增）：领域无关 `@JudgeBinding` 安全 AST 求值器（支持 `bool`、链式不等式、`and/&&`、`or/||`、`not`、`abs/min/max`、点分与 `*` 通配符路径、外部注入 `metric_aliases`、单/多工况木桶汇总与数值单边不等式带符号裕度，布尔/复合约束严格返回 `None`）。
+- **`model.py` / `projector.py`**：引入 `FieldCatalogEntry` 与 `EidsProjectionPolicy`，接入 `judge_eval` 产出真实 `PASS/FAIL/NOT_RUN/UNVERIFIED`、裕度与 `VerificationCase` 真实汇总（`PASS/FAIL/PARTIAL/NOT_RUN`）；收敛跨领域 `DEFAULT_CORE_FIELD_KEYS`。
+- **`checker.py`**：新增 `expected_source_sha256` 陈旧投影检查（`EIDS-01 ERROR`）、悬空引用端口 `ERROR`、孤立端口与多源并接同 `in` 端口 `WARN`（`EIDS-02`）。
+- **`exporter.py`**：保持 12 表 + 3 视图名称不变；`unit_values` 改严格 `INSERT`；`interfaces`/`flows` 增加可空外键 `source_port_id`/`target_port_id REFERENCES ports(port_id)` 与 `flows.item_ref REFERENCES items(name)`（空字符串一律转 `NULL`）；`requirements` 与 `v_requirement_coverage` 增补 `margin`。
+- **`packs/stair_climber/eids_adapter.py`**：解析前调用 `wait_for_warmup_if_running()`，并补齐 `custom_parts` 与全部连接引用端点的 `EidsPort` 导出。
+
+### 4. 渲染链补盲、完整通用视图与 `v15 diagram` 统一路由
+- **`studio_assets/run_elk.js` & `layout_config.json`**：移除冗余深拷贝并加单图 `try/catch`，默认任一图失败维持顶层 `ok:false`（100% 兼容冻结 `v14_sysml/layout_engine.py`），仅显式传 `partial_ok:true` 时逐图隔离返回；`layout_config.json` 增补 `default_view` 兜底配置。
+- **`view_types.py` & `layout_engine.py`**：容器分支支持序列化与尺寸计算 `node.ports`；`find_node_executable` 支持 `MBSE_NODE_EXE`；`run_elk_batch` 包裹 `TimeoutExpired`/`OSError` 为 `LayoutEngineError`；`layout_view_graphs` 按 `views` key 索引批跑；修复 `view_graph_to_elk` 中 `default_view` 的 `elk.direction` 误覆盖自定义 `RIGHT` 视图方向导致的 ELK 0.12.2 容器最小尺寸宽高互换问题；`check_view_geometry` 保留 5 项原硬检键名 + 新增 2 项硬检（`port_exit_direction`、`no_edge_label_node_overlap`）+ 可读性 `advisories`（`label_label_overlap`、异源 `collinear_edge_overlap`）。
+- **`svg_render.py` / `drawio_export.py` / `html_preview.py`**：动态计算包含节点+端口标签+边标签真实包围盒的 SVG `viewBox` 并提供 `verify_svg_bounds()` 零裁切核验；中文 `frame_label` 框宽改用 `estimate_text_width`；清洗 `<marker>` ID 并支持 `id_salt`，补齐 `RequirementView` 图例；修复 `drawio_export` 容器 `stereotype` 漏转义并补容器端口导出；修复 `html_preview` 树搜索 CSS 注入（改纯 JS 子串匹配）、动态 Tab 编号并补齐需求/验证详情卡与 Grid 筛选统计条。
+- **`generic_views.py` & `diagram_cli.py`**：`elements_index` 与 `browser_view` 补齐 `req:*`/`ver:*`；新增 `_build_requirement_view`、`build_generic_grid_view` 与 `build_generic_views`（保留 `build_generic_bdd_ibd_views` 兼容）并加多流标签截断保护；新增 `mbse_core/render/diagram_cli.py` 承载 `v15 diagram` 统一路由（零 `import v14_*`）。
+
+### 5. 合规套件加固、专项单测与全量验收（0 API）
+- 升级 `tests/pack_compliance.py`（自动调 `ConfirmablePack.confirm_design()`、实测 `assemble_modelica` 前后 `model.sysml` 磁盘 SHA-256、实测 `diagnose(save=False)` 前后整目录文件快照、新增 `week14/week15` 写拒测、双包共存防串台、eIDS 篡改/陈旧检及可选渲染硬检）与 `tests/test_m1a_routing.py`（零 `v14_*` 门禁扩展覆盖 `v15.py` 与 `v15_chat.py`，补测动态 `CommandSpec.value_flags`、`<project> --help` 身份证路由与 `v15 diagram`）。
+- 新增 `tests/test_r2a_platform.py`（8 组综合单测，全在 `TemporaryDirectory` 内）。
+- 全量实测：
+  - `python -X utf8 -B -m unittest discover -s tests -v`：**`138 / 138 PASS`（0 跳过，259.64 s）**；
+  - `python -X utf8 -B v15.py doctor --json`：**PASS**；
+  - `python -X utf8 -B v15.py diagram render m0_probe/sample_uav_full.sysml --out results/r2a-smoke-uav --json`：**PASS**（BDD/IBD/Req 3 视图 7/7 硬检 + 0 advisories + SVG 零裁切 + GridView）；
+  - 只读红线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html` 与 `studio_assets/studio.js` 零改动；已完成本地 `git commit`。

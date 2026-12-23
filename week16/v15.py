@@ -1,10 +1,11 @@
-"""V15 Multi-Domain MBSE Unified CLI Shell (``v15 domains``, ``v15 doctor``, ``v15 new``, ``v15 chat``, ...).
+"""V15 Multi-Domain MBSE Unified CLI Shell (``v15 domains``, ``v15 doctor``, ``v15 new``, ``v15 diagram``, ``v15 chat``, ...).
 
 Architecture:
+- ZERO direct imports of ``v14_*`` modules anywhere in ``v15.py``!
 - Domain registry & ``project.json`` routing live in ``mbse_core/``.
 - Domain cartridges live in ``packs/<domain_id>/`` implementing ``packs.protocol.DomainPack``.
-- Existing stair-climber projects (with ``project.json`` or historical V14 read-only fallback)
-  route automatically to ``packs/stair_climber`` without modifying V14 core internals.
+- Dynamic CLI routing aggregates ``CommandSpec`` value flags and read/write markers across
+  all registered domain packs while keeping backward-compatible helpers.
 - Strictly protects read-only historical baseline directories ``week14`` and ``week15``.
 """
 
@@ -14,10 +15,9 @@ import argparse
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Iterable
 
 WEEK16_DIR = Path(__file__).resolve().parent
 if str(WEEK16_DIR) not in sys.path:
@@ -25,6 +25,8 @@ if str(WEEK16_DIR) not in sys.path:
 
 from mbse_core.eids.cli import run_eids_check_cli, run_export_eids_db_cli  # noqa: E402
 from mbse_core.registry import DomainRegistry, UnknownDomainError  # noqa: E402
+from mbse_core.render.layout_engine import LayoutEngineError, find_node_executable  # noqa: E402
+from mbse_core.runtime.omc_runner import OMC_WORK_ROOT, find_omc_executable  # noqa: E402
 from mbse_core.runtime.project_store import (  # noqa: E402
     PROJECTS_ROOT,
     ProjectIdentityError,
@@ -34,6 +36,7 @@ from mbse_core.runtime.project_store import (  # noqa: E402
     resolve_project_path,
 )
 from packs.bootstrap import create_default_registry  # noqa: E402
+from packs.protocol import CommandSpec, DomainPack  # noqa: E402
 
 _PLATFORM_COMMANDS: frozenset[str] = frozenset({
     "domains",
@@ -83,7 +86,7 @@ PROJECT_WRITE_COMMANDS: frozenset[str] = frozenset({
 
 PROJECT_ROUTED_COMMANDS: frozenset[str] = PROJECT_READONLY_COMMANDS | PROJECT_WRITE_COMMANDS
 
-# Flags in V14 subcommands that consume a following value token (so we locate the positional project arg reliably)
+# Baseline value-taking flags (preserved for V14 flag parity contract; dynamically merged with pack CommandSpecs)
 _FLAGS_WITH_VALUE: frozenset[str] = frozenset({
     "--record",
     "--request",
@@ -134,7 +137,21 @@ def _print_json(obj: Any) -> None:
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
-def _extract_positional_project_arg(rest: list[str]) -> str | None:
+def _extract_positional_project_arg(
+    rest: list[str],
+    *,
+    value_flags: Iterable[str] | None = None,
+) -> str | None:
+    """Locate the first positional project argument in *rest*, skipping value-taking flags.
+
+    Preserves single-positional-argument compatibility (``_extract_positional_project_arg(rest)``)
+    while allowing callers to merge dynamic ``CommandSpec.value_flags``.
+    """
+    effective_flags = (
+        _FLAGS_WITH_VALUE | frozenset(value_flags)
+        if value_flags is not None
+        else _FLAGS_WITH_VALUE
+    )
     i = 0
     while i < len(rest):
         tok = rest[i]
@@ -142,7 +159,7 @@ def _extract_positional_project_arg(rest: list[str]) -> str | None:
             return rest[i + 1] if i + 1 < len(rest) else None
         if tok.startswith("-"):
             flag_name = tok.split("=", 1)[0]
-            if "=" not in tok and flag_name in _FLAGS_WITH_VALUE:
+            if "=" not in tok and flag_name in effective_flags:
                 i += 2
             else:
                 i += 1
@@ -151,14 +168,62 @@ def _extract_positional_project_arg(rest: list[str]) -> str | None:
     return None
 
 
-def _find_node_exe() -> Path | None:
-    which_node = shutil.which("node")
-    if which_node:
-        return Path(which_node)
-    fallback = Path(r"D:\node.js\node.exe")
-    if fallback.is_file():
-        return fallback
+def _collect_pack_value_flags(registry: DomainRegistry, command: str | None = None) -> frozenset[str]:
+    """Merge ``CommandSpec.value_flags`` declared across registered domain packs."""
+    extra: set[str] = set()
+    for desc in registry.list_domains():
+        for spec in getattr(desc, "command_specs", ()) or ():
+            if command is None or spec.name == command:
+                extra.update(spec.value_flags)
+    return _FLAGS_WITH_VALUE | frozenset(extra)
+
+
+def _find_command_spec(
+    command: str,
+    registry: DomainRegistry,
+    *,
+    pack: DomainPack | None = None,
+) -> CommandSpec | None:
+    if pack is not None:
+        spec = pack.descriptor.command_spec_map().get(command)
+        if spec is not None:
+            return spec
+    for desc in registry.list_domains():
+        spec = desc.command_spec_map().get(command)
+        if spec is not None:
+            return spec
     return None
+
+
+def _has_flag(rest: list[str], flags: Iterable[str]) -> bool:
+    flag_set = set(flags)
+    if not flag_set:
+        return False
+    for tok in rest:
+        if tok == "--":
+            break
+        if tok.split("=", 1)[0] in flag_set:
+            return True
+    return False
+
+
+def _is_write_invocation(
+    command: str,
+    rest: list[str],
+    registry: DomainRegistry,
+    *,
+    pack: DomainPack | None = None,
+) -> bool:
+    spec = _find_command_spec(command, registry, pack=pack)
+    if spec is not None:
+        if spec.readonly:
+            return _has_flag(rest, spec.write_trigger_flags)
+        return not _has_flag(rest, spec.readonly_trigger_flags)
+    return (
+        command not in PROJECT_READONLY_COMMANDS
+        or (command == "diagnose" and _has_flag(rest, ("--save",)))
+        or (command == "judge" and _has_flag(rest, ("--recompute",)))
+    )
 
 
 def _cmd_domains(argv: list[str], registry: DomainRegistry) -> int:
@@ -201,10 +266,17 @@ def _collect_doctor_report(registry: DomainRegistry) -> dict[str, Any]:
             ok = False
             checks.append({"name": f"pkg:{pkg}", "ok": False, "detail": "未安装"})
 
-    node_exe = _find_node_exe()
-    if node_exe is not None:
+    try:
+        node_exe = Path(find_node_executable())
         try:
-            proc = subprocess.run([str(node_exe), "--version"], capture_output=True, text=True, timeout=10)
+            proc = subprocess.run(
+                [str(node_exe), "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+            )
             node_ver = (proc.stdout or proc.stderr or "").strip()
             checks.append({"name": "node", "ok": proc.returncode == 0, "detail": f"{node_ver} ({node_exe})"})
             if proc.returncode != 0:
@@ -212,17 +284,21 @@ def _collect_doctor_report(registry: DomainRegistry) -> dict[str, Any]:
         except Exception as exc:
             ok = False
             checks.append({"name": "node", "ok": False, "detail": f"{node_exe}: {exc}"})
-    else:
+    except LayoutEngineError as exc:
         ok = False
-        checks.append({"name": "node", "ok": False, "detail": "未找到 node 可执行文件"})
+        checks.append({"name": "node", "ok": False, "detail": str(exc)})
 
-    from v14_core.design_tools import find_omc
-    from v14_core.v14_workflow import V14_OMC_WORK_ROOT
-
-    omc_exe = find_omc()
+    omc_exe = find_omc_executable()
     if omc_exe.is_file():
         try:
-            proc = subprocess.run([str(omc_exe), "--version"], capture_output=True, text=True, timeout=15)
+            proc = subprocess.run(
+                [str(omc_exe), "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
             omc_ver = (proc.stdout or proc.stderr or "").strip().splitlines()[0] if (proc.stdout or proc.stderr) else "已找到"
             checks.append({"name": "openmodelica", "ok": True, "detail": f"{omc_ver} ({omc_exe})"})
         except Exception as exc:
@@ -240,13 +316,15 @@ def _collect_doctor_report(registry: DomainRegistry) -> dict[str, Any]:
         "detail": str(PROJECTS_ROOT),
     })
 
-    omc_isolated = V14_OMC_WORK_ROOT.name == "v15-runs" and str(V14_OMC_WORK_ROOT).isascii()
+    expected_omc_root = (WEEK16_DIR / "results" / "omc-work").resolve()
+    actual_omc_root = OMC_WORK_ROOT.resolve()
+    omc_isolated = actual_omc_root == expected_omc_root and str(actual_omc_root).isascii()
     if not omc_isolated:
         ok = False
     checks.append({
         "name": "omc_work_isolation",
         "ok": omc_isolated,
-        "detail": str(V14_OMC_WORK_ROOT),
+        "detail": str(actual_omc_root),
     })
 
     domains = [d.domain_id for d in registry.list_domains()]
@@ -353,35 +431,79 @@ def _collect_registered_pack_commands(registry: DomainRegistry) -> set[str]:
         for cmd in desc.supported_commands:
             if cmd and cmd not in _PLATFORM_COMMANDS:
                 cmds.add(cmd)
+        for spec in getattr(desc, "command_specs", ()) or ():
+            if spec.name and spec.name not in _PLATFORM_COMMANDS:
+                cmds.add(spec.name)
     return cmds
 
 
-def _select_pack_for_command(command: str, registry: DomainRegistry):
-    """Select the pack best matching *command* when no existing project manifest is available (e.g. ``--help``)."""
+def _select_pack_for_command(command: str, registry: DomainRegistry) -> DomainPack:
+    """Select the pack best matching *command* when no existing project manifest is available."""
     default_id = registry.default_domain_id()
     default_pack = registry.get(default_id)
-    if command in default_pack.descriptor.supported_commands:
+    if (
+        command in default_pack.descriptor.supported_commands
+        or command in default_pack.descriptor.command_spec_map()
+    ):
         return default_pack
     for desc in registry.list_domains():
-        if command in desc.supported_commands:
+        if command in desc.supported_commands or command in desc.command_spec_map():
             return registry.get(desc.domain_id)
     return default_pack
 
 
 def _cmd_project_routed(command: str, rest: list[str], registry: DomainRegistry) -> int:
+    dyn_value_flags = _collect_pack_value_flags(registry, command)
+    proj_arg = _extract_positional_project_arg(rest, value_flags=dyn_value_flags)
+
     if any(tok in ("-h", "--help") for tok in rest):
+        if proj_arg is not None:
+            try:
+                pdir_help = resolve_project_path(proj_arg, must_be_writable=False)
+                if pdir_help.is_dir():
+                    pack_help, _ = registry.resolve_for_project(pdir_help, allow_legacy_fallback=True)
+                    return int(pack_help.dispatch_cli(command, rest, project_dir=pdir_help))
+            except (ProjectPathError, ProjectIdentityError, UnknownDomainError, OSError):
+                pass
         return int(_select_pack_for_command(command, registry).dispatch_cli(command, rest))
 
-    proj_arg = _extract_positional_project_arg(rest)
     if proj_arg is None:
-        # Let downstream argparse emit its normal usage error
         return int(_select_pack_for_command(command, registry).dispatch_cli(command, rest))
 
-    is_write = (
-        command not in PROJECT_READONLY_COMMANDS
-        or (command == "diagnose" and "--save" in rest)
-        or (command == "judge" and "--recompute" in rest)
-    )
+    # First resolve read-only to inspect manifest/pack-specific CommandSpec, then enforce write guard
+    try:
+        project_dir_ro = resolve_project_path(proj_arg, must_be_writable=False)
+    except (ProjectPathError, ReadonlyLegacyPathError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+    resolved_pack: DomainPack | None = None
+    if project_dir_ro.is_dir():
+        try:
+            resolved_pack, _manifest = registry.resolve_for_project(project_dir_ro, allow_legacy_fallback=True)
+        except UnknownDomainError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+        except (ProjectIdentityError, ProjectPathError) as exc:
+            if command == "build-sysml":
+                resolved_pack = _select_pack_for_command(command, registry)
+            else:
+                print(f"错误：{exc}", file=sys.stderr)
+                return 2
+    elif command == "build-sysml":
+        resolved_pack = _select_pack_for_command(command, registry)
+    else:
+        is_write_missing = _is_write_invocation(command, rest, registry, pack=None)
+        if is_write_missing and is_readonly_legacy_path(project_dir_ro):
+            print(
+                f"错误：禁止对只读历史基线目录（week14/week15）执行写命令 {command}：{project_dir_ro}",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"错误：未找到项目目录（请先使用 v15 new 创建项目或核对路径）：{project_dir_ro}", file=sys.stderr)
+        return 1
+
+    is_write = _is_write_invocation(command, rest, registry, pack=resolved_pack)
     try:
         project_dir = resolve_project_path(proj_arg, must_be_writable=is_write)
     except (ProjectPathError, ReadonlyLegacyPathError) as exc:
@@ -389,28 +511,13 @@ def _cmd_project_routed(command: str, rest: list[str], registry: DomainRegistry)
         return 1
 
     if is_write and is_readonly_legacy_path(project_dir):
-        print(f"错误：禁止对只读历史基线目录（week14/week15）执行写命令 {command}：{project_dir}", file=sys.stderr)
+        print(
+            f"错误：禁止对只读历史基线目录（week14/week15）执行写命令 {command}：{project_dir}",
+            file=sys.stderr,
+        )
         return 1
 
-    if project_dir.is_dir():
-        try:
-            pack, _manifest = registry.resolve_for_project(project_dir, allow_legacy_fallback=True)
-        except UnknownDomainError as exc:
-            print(f"错误：{exc}", file=sys.stderr)
-            return 2
-        except (ProjectIdentityError, ProjectPathError) as exc:
-            if command == "build-sysml":
-                pack = _select_pack_for_command(command, registry)
-            else:
-                print(f"错误：{exc}", file=sys.stderr)
-                return 2
-    elif command == "build-sysml":
-        pack = _select_pack_for_command(command, registry)
-    else:
-        print(f"错误：未找到项目目录（请先使用 v15 new 创建项目或核对路径）：{project_dir}", file=sys.stderr)
-        return 1
-
-    return int(pack.dispatch_cli(command, rest, project_dir=project_dir))
+    return int(resolved_pack.dispatch_cli(command, rest, project_dir=project_dir))
 
 
 def _cmd_eids_check(argv: list[str], registry: DomainRegistry) -> int:
@@ -419,6 +526,12 @@ def _cmd_eids_check(argv: list[str], registry: DomainRegistry) -> int:
 
 def _cmd_export_eids_db(argv: list[str], registry: DomainRegistry) -> int:
     return run_export_eids_db_cli(argv, registry=registry)
+
+
+def _cmd_diagram(argv: list[str], registry: DomainRegistry) -> int:
+    from mbse_core.render.diagram_cli import run_diagram_cli
+
+    return int(run_diagram_cli(argv, registry=registry))
 
 
 def _print_help(registry: DomainRegistry) -> None:
@@ -435,7 +548,7 @@ def _print_help(registry: DomainRegistry) -> None:
         "  v15 chat [项目名或目录]                                     进入 V15 选领域转交交互外壳\n"
         "  v15 eids-check <项目> [--json] [--no-write]                 轻量 eIDS 投影与来源/哈希体检\n"
         "  v15 export-eids-db <项目> [--out <db>] [--allow-errors] [--json] 单向导出通用 12 表 + 3 视图 SQLite\n"
-        "  v15 diagram [...]                                           离线四视图出图工具\n\n"
+        "  v15 diagram [...]                                           多领域离线出图路由（支持通用 SysML 与 V14 兼容）\n\n"
         "按项目身份证自动路由的生命周期命令（兼容历史 V14 爬楼车项目只读回退）：\n"
         "  status, authorize, read, preview, design, correct-design, review,\n"
         "  inspect-design, build-sysml, studio, confirm, generate (assemble),\n"
@@ -473,9 +586,7 @@ def main(
 
         return int(v15_chat.main(rest, registry=reg))
     if cmd == "diagram":
-        import v14_diagram
-
-        return int(v14_diagram.main(rest))
+        return _cmd_diagram(rest, reg)
     if cmd in _collect_registered_pack_commands(reg):
         return _cmd_project_routed(cmd, rest, reg)
 

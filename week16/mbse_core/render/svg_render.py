@@ -3,14 +3,20 @@
 Strictly locks the ``studio_assets/studio.js`` DOM contract:
 - ``v14-clickable``, ``v14-node``, ``v14-container``, ``v14-port``, ``v14-edge``, ``v14-svg``
 - ``data-sysml-id``, ``data-node-id``, ``data-view``, ``data-start-line``, ``data-end-line``
-Supports multi-domain node & edge palettes (power bus, logic power, control signal, data link,
-mechanical load, isolated flow, plus standard SysML v2 structural/requirement/joint styles).
+Features:
+- Dynamic ``viewBox`` calculation from real bounding boxes of all nodes, ports, port labels,
+  edge polylines, and edge labels so long WEST/NORTH/EAST/SOUTH port labels never clip;
+- ``verify_svg_bounds()`` for automated zero-clipping verification;
+- Accurate CJK/ASCII ``frame_label`` tab sizing via ``estimate_text_width``;
+- Sanitized ``<marker>`` IDs with optional ``id_salt`` and full RequirementView legend.
 Zero dependency on ``v14_*``.
 """
 
 from __future__ import annotations
 
 from html import escape
+import re
+from typing import Any
 
 from .layout_engine import AbsEdge, AbsNode, AbsPort, PositionedView
 from .view_types import (
@@ -25,6 +31,7 @@ from .view_types import (
     NODE_CLASS,
     PORT_CLASS,
     SVG_CLASS,
+    estimate_text_width,
     load_typography,
     pack_badge_rows,
 )
@@ -104,9 +111,184 @@ PORT_CATEGORY_COLORS: dict[str, str] = {
 FONT_FAMILY = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif'
 MONO_FONT = 'Consolas, "Cascadia Mono", "Courier New", monospace'
 
+_MARKER_SANITIZE_RE = re.compile(r"[^A-Za-z0-9_-]+")
+
 
 def _f(v: float) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".") if "." in f"{v:.2f}" else f"{v:.2f}"
+
+
+def _sanitize_id_token(raw: str, fallback: str = "view") -> str:
+    cleaned = _MARKER_SANITIZE_RE.sub("-", str(raw or "").strip().lower()).strip("-")
+    if not cleaned:
+        return fallback
+    if not cleaned[0].isalpha():
+        return f"v-{cleaned}"
+    return cleaned
+
+
+def _port_label_placement(pt: AbsPort, t: dict[str, float]) -> tuple[float, float, str, tuple[float, float, float, float]]:
+    """Return ``(text_x, baseline_y, text_anchor, (bx1, by1, bx2, by2))`` for a port label."""
+    fs = float(t["font_size_port"])
+    lw = estimate_text_width(pt.name, fs, typography=t) + 4.0
+    lh = fs + 3.0
+
+    if pt.label_abs_x is not None and pt.label_abs_y is not None:
+        lx = pt.label_abs_x
+        ly = pt.label_abs_y + fs
+        anchor = "start"
+        bbox = (lx, pt.label_abs_y, lx + lw, pt.label_abs_y + lh)
+    elif pt.side == "EAST":
+        lx = pt.abs_x + pt.width + 4.0
+        ly = pt.abs_y + pt.height + 10.5
+        anchor = "start"
+        bbox = (lx, ly - fs, lx + lw, ly + 3.0)
+    elif pt.side == "WEST":
+        lx = pt.abs_x - 4.0
+        ly = pt.abs_y + pt.height + 10.5
+        anchor = "end"
+        bbox = (lx - lw, ly - fs, lx, ly + 3.0)
+    elif pt.side == "NORTH":
+        lx = pt.abs_x + pt.width / 2.0
+        ly = pt.abs_y - 4.0
+        anchor = "middle"
+        bbox = (lx - lw / 2.0, ly - fs, lx + lw / 2.0, ly + 3.0)
+    else:
+        lx = pt.abs_x + pt.width / 2.0
+        ly = pt.abs_y + pt.height + 11.0
+        anchor = "middle"
+        bbox = (lx - lw / 2.0, ly - fs, lx + lw / 2.0, ly + 3.0)
+    return lx, ly, anchor, bbox
+
+
+def compute_svg_canvas_metrics(
+    view: PositionedView,
+    *,
+    typography: dict[str, float] | None = None,
+) -> dict[str, float]:
+    """Compute dynamic SVG canvas geometry ensuring zero clipping of nodes, port labels, and edge labels."""
+    t = typography or load_typography()
+
+    margin_x = 28.0
+    frame_top = 46.0
+    legend_h = 30.0
+    margin_bottom = 20.0
+    frame_x = 8.0
+    frame_y = 8.0
+    tab_h = 26.0
+
+    min_x = 0.0
+    min_y = 0.0
+    max_x = float(view.width)
+    max_y = float(view.height)
+
+    def _expand(x1: float, y1: float, x2: float, y2: float) -> None:
+        nonlocal min_x, min_y, max_x, max_y
+        if x1 < min_x:
+            min_x = x1
+        if y1 < min_y:
+            min_y = y1
+        if x2 > max_x:
+            max_x = x2
+        if y2 > max_y:
+            max_y = y2
+
+    for n in view.nodes.values():
+        _expand(n.abs_x, n.abs_y, n.abs_x + n.width, n.abs_y + n.height)
+        for pt in n.ports:
+            _expand(pt.abs_x, pt.abs_y, pt.abs_x + pt.width, pt.abs_y + pt.height)
+            _, _, _, (bx1, by1, bx2, by2) = _port_label_placement(pt, t)
+            _expand(bx1, by1, bx2, by2)
+
+    for edge in view.edges:
+        for sec in edge.sections:
+            for px, py in sec.points:
+                _expand(px - 4.0, py - 4.0, px + 4.0, py + 4.0)
+        for lbl in edge.labels:
+            lw = max(24.0, lbl.width)
+            lh = max(16.0, lbl.height)
+            _expand(lbl.abs_x, lbl.abs_y, lbl.abs_x + lw, lbl.abs_y + lh)
+
+    offset_x = margin_x + max(0.0, -min_x)
+    offset_y = frame_top + 10.0 + max(0.0, -min_y)
+
+    tab_req_w = estimate_text_width(view.frame_label, 11.5, bold=True, typography=t) + 34.0
+    meta_str = f"ELK {view.elkjs_version} · seed={view.random_seed} · {view.direction}"
+    meta_req_w = estimate_text_width(meta_str, 10.0, typography=t) + 28.0
+    min_header_w = tab_req_w + meta_req_w + 40.0
+
+    total_w = max(600.0, min_header_w, offset_x + max_x + margin_x)
+    total_h = max(260.0, offset_y + max_y + legend_h + margin_bottom)
+
+    frame_w = total_w - 16.0
+    frame_h = total_h - 16.0
+    tab_w = min(frame_w - 20.0, max(190.0, tab_req_w))
+
+    return {
+        "min_x": min_x,
+        "min_y": min_y,
+        "max_x": max_x,
+        "max_y": max_y,
+        "offset_x": offset_x,
+        "offset_y": offset_y,
+        "total_w": total_w,
+        "total_h": total_h,
+        "frame_x": frame_x,
+        "frame_y": frame_y,
+        "frame_w": frame_w,
+        "frame_h": frame_h,
+        "tab_w": tab_w,
+        "tab_h": tab_h,
+        "legend_h": legend_h,
+    }
+
+
+def verify_svg_bounds(
+    view: PositionedView,
+    *,
+    typography: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Verify that every node, port, port label, edge point, and edge label lies inside the SVG viewBox."""
+    t = typography or load_typography()
+    m = compute_svg_canvas_metrics(view, typography=t)
+    ox, oy = m["offset_x"], m["offset_y"]
+    fx1, fy1 = m["frame_x"], m["frame_y"]
+    fx2, fy2 = m["frame_x"] + m["frame_w"], m["frame_y"] + m["frame_h"]
+    tol = 1e-3
+    violations: list[str] = []
+
+    def _check_box(label: str, x1: float, y1: float, x2: float, y2: float) -> None:
+        gx1, gy1, gx2, gy2 = x1 + ox, y1 + oy, x2 + ox, y2 + oy
+        if gx1 < fx1 - tol or gy1 < fy1 - tol or gx2 > fx2 + tol or gy2 > fy2 + tol:
+            violations.append(
+                f"{label} ({gx1:.1f},{gy1:.1f})-({gx2:.1f},{gy2:.1f}) clipped outside frame "
+                f"({fx1:.1f},{fy1:.1f})-({fx2:.1f},{fy2:.1f})"
+            )
+
+    for n in view.nodes.values():
+        _check_box(f"node:{n.id}", n.abs_x, n.abs_y, n.abs_x + n.width, n.abs_y + n.height)
+        for pt in n.ports:
+            _check_box(f"port:{pt.id}", pt.abs_x, pt.abs_y, pt.abs_x + pt.width, pt.abs_y + pt.height)
+            _, _, _, (bx1, by1, bx2, by2) = _port_label_placement(pt, t)
+            _check_box(f"port_label:{pt.id}", bx1, by1, bx2, by2)
+
+    for edge in view.edges:
+        for sec in edge.sections:
+            for idx, (px, py) in enumerate(sec.points):
+                _check_box(f"edge:{edge.id}:pt{idx}", px, py, px, py)
+        for lbl in edge.labels:
+            lw = max(24.0, lbl.width)
+            lh = max(16.0, lbl.height)
+            _check_box(f"edge_label:{edge.id}", lbl.abs_x, lbl.abs_y, lbl.abs_x + lw, lbl.abs_y + lh)
+
+    return {
+        "view_name": view.view_name,
+        "all_in_bounds": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "viewbox": [0.0, 0.0, round(m["total_w"], 2), round(m["total_h"], 2)],
+        "offset": [round(ox, 2), round(oy, 2)],
+    }
 
 
 def _render_defs(prefix: str) -> str:
@@ -345,27 +527,7 @@ def _render_leaf_node(node: AbsNode, view_name: str, t: dict[str, float]) -> str
 
 
 def _render_port(pt: AbsPort, view_name: str, t: dict[str, float]) -> str:
-    if pt.label_abs_x is not None and pt.label_abs_y is not None:
-        lx = pt.label_abs_x
-        ly = pt.label_abs_y + t["font_size_port"]
-        anchor = "start"
-    elif pt.side == "EAST":
-        lx = pt.abs_x + pt.width + 4.0
-        ly = pt.abs_y + pt.height + 10.5
-        anchor = "start"
-    elif pt.side == "WEST":
-        lx = pt.abs_x - 4.0
-        ly = pt.abs_y + pt.height + 10.5
-        anchor = "end"
-    elif pt.side == "NORTH":
-        lx = pt.abs_x + pt.width / 2.0
-        ly = pt.abs_y - 4.0
-        anchor = "middle"
-    else:
-        lx = pt.abs_x + pt.width / 2.0
-        ly = pt.abs_y + pt.height + 11.0
-        anchor = "middle"
-
+    lx, ly, anchor, _bbox = _port_label_placement(pt, t)
     port_stroke = PORT_CATEGORY_COLORS.get(pt.category, "#0f4c81")
     conj_prefix = "~" if pt.conjugated else ""
     dir_suffix = f" [{pt.direction}]" if pt.direction else ""
@@ -448,30 +610,22 @@ def render_view_svg(
     *,
     inline_html: bool = False,
     typography: dict[str, float] | None = None,
+    id_salt: str = "",
 ) -> str:
-    """Render a ``PositionedView`` to standards-compliant SysML v2 SVG."""
+    """Render a ``PositionedView`` to standards-compliant SysML v2 SVG with zero clipping."""
     t = typography or load_typography()
-    prefix = f"v15-{view.view_name.lower()}"
+    safe_view = _sanitize_id_token(view.view_name, fallback="view")
+    if id_salt:
+        safe_salt = _sanitize_id_token(id_salt, fallback="s")
+        prefix = f"v15-{safe_view}-{safe_salt}"
+    else:
+        prefix = f"v15-{safe_view}"
 
-    margin_x = 24.0
-    frame_top = 44.0
-    legend_h = 30.0
-    margin_bottom = 18.0
-
-    port_pad_x = 56.0 if view.ports else 0.0
-    port_pad_y = 24.0 if any(p.side in ("NORTH", "SOUTH") for p in view.ports.values()) else 0.0
-    offset_x = margin_x + port_pad_x / 2.0
-    offset_y = frame_top + 10.0 + port_pad_y / 2.0
-
-    total_w = max(600.0, view.width + 2.0 * margin_x + port_pad_x)
-    total_h = max(260.0, offset_y + view.height + port_pad_y / 2.0 + legend_h + margin_bottom)
-
-    frame_x = 8.0
-    frame_y = 8.0
-    frame_w = total_w - 16.0
-    frame_h = total_h - 16.0
-    tab_w = min(frame_w - 20.0, max(210.0, len(view.frame_label) * 7.8 + 28.0))
-    tab_h = 26.0
+    m = compute_svg_canvas_metrics(view, typography=t)
+    offset_x, offset_y = m["offset_x"], m["offset_y"]
+    total_w, total_h = m["total_w"], m["total_h"]
+    frame_x, frame_y, frame_w, frame_h = m["frame_x"], m["frame_y"], m["frame_w"], m["frame_h"]
+    tab_w, tab_h = m["tab_w"], m["tab_h"]
 
     svg_open = (
         f'<svg class="{SVG_CLASS}" {ATTR_VIEW}="{escape(view.view_name)}" '
@@ -519,7 +673,12 @@ def render_view_svg(
     lines.append("  </g>")
 
     edge_kinds = {e.spec.kind for e in view.edges if e.spec}
-    if edge_kinds & {"power_bus", "logic_power", "control_signal", "data_link", "mech_load", "flow_isolated"}:
+    if view.view_name == "RequirementView" or (edge_kinds & {"verify", "satisfy"}):
+        legend_text = (
+            "图例：橙框 = 需求 («requirement») | 青框 = 验证用例 («verification») | "
+            "青虚线 = «verify» | 橙虚线 = «satisfy» | 绿/红徽章 = Judge PASS/FAIL"
+        )
+    elif edge_kinds & {"power_bus", "logic_power", "control_signal", "data_link", "mech_load", "flow_isolated"}:
         legend_text = (
             "图例：红实线 = 动力母线 | 橙实线 = 逻辑供电 | 蓝虚线 = 控制信号 | "
             "紫虚线 = 数据链路 | 灰实线 = 机械载荷 | 青虚线 = 孤立流 | □ = 贴边端口"
@@ -546,5 +705,7 @@ __all__ = [
     "MONO_FONT",
     "NODE_PALETTE",
     "PORT_CATEGORY_COLORS",
+    "compute_svg_canvas_metrics",
     "render_view_svg",
+    "verify_svg_bounds",
 ]

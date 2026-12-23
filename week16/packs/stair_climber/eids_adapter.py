@@ -31,6 +31,7 @@ from mbse_core.eids import (
     compute_value_hash,
 )
 from mbse_core.runtime.project_store import assert_writable_project_dir
+from mbse_core.sysml.parser import wait_for_warmup_if_running
 from packs.protocol import EidsResult
 
 
@@ -124,6 +125,7 @@ def project_stair_climber_to_eids(
 
     sysml_text = sysml_path.read_text(encoding="utf-8-sig")
     source_sha256 = hashlib.sha256(sysml_text.encode("utf-8")).hexdigest()
+    wait_for_warmup_if_running(announce=False)
     parsed = parse_sysml(sysml_text)
     ir = extract_ir(parsed)
 
@@ -430,7 +432,9 @@ def project_stair_climber_to_eids(
         _add_scalar("environment", attr_name, val, scope="environment", locked_attrs=t.locked_attrs, attr_spans=t.attr_spans)
 
     # 5b. Non-library custom SysML parts (kept strictly in SysML layer)
+    custom_part_ids: set[str] = set()
     for cp in ir.custom_parts:
+        custom_part_ids.add(cp.id)
         units.append(
             EidsUnit(
                 unit_id=cp.id,
@@ -441,6 +445,17 @@ def project_stair_climber_to_eids(
                 doc=cp.note or cp.zh_name,
             )
         )
+        cp_ports = getattr(cp, "ports", None) or ()
+        for cp_pname in cp_ports:
+            ports.append(
+                EidsPort(
+                    port_id=f"{cp.id}.{cp_pname}",
+                    unit_id=cp.id,
+                    port_name=str(cp_pname),
+                    port_def="MountPort",
+                    category="mech_load",
+                )
+            )
 
     units.append(
         EidsUnit(
@@ -461,8 +476,46 @@ def project_stair_climber_to_eids(
     ):
         _add_scalar("solver", attr_name, val, scope="solver", locked_attrs=s.locked_attrs, attr_spans=s.attr_spans)
 
-    # 6. Connections -> Interfaces
+    # 6. Connections -> Interfaces (and ensure all connection-referenced endpoints & custom_parts have EidsPort)
+    known_unit_ids = {u.unit_id for u in units}
+    seen_port_ids: set[str] = set()
+    dedup_ports: list[EidsPort] = []
+    for pt in ports:
+        if pt.port_id not in seen_port_ids:
+            seen_port_ids.add(pt.port_id)
+            dedup_ports.append(pt)
+    ports = dedup_ports
+
+    def _ensure_port(unit_id: str, port_name: str) -> None:
+        if not unit_id or not port_name:
+            return
+        if unit_id not in known_unit_ids:
+            known_unit_ids.add(unit_id)
+            units.append(
+                EidsUnit(
+                    unit_id=unit_id,
+                    short_name="",
+                    def_name="CustomPart",
+                    display_name=unit_id,
+                    category="custom_part",
+                )
+            )
+        pid = f"{unit_id}.{port_name}"
+        if pid not in seen_port_ids:
+            seen_port_ids.add(pid)
+            ports.append(
+                EidsPort(
+                    port_id=pid,
+                    unit_id=unit_id,
+                    port_name=port_name,
+                    port_def="MountPort",
+                    category="mech_load",
+                )
+            )
+
     for idx, conn in enumerate(ir.connections, start=1):
+        _ensure_port(conn.source_part, conn.source_port)
+        _ensure_port(conn.target_part, conn.target_port)
         iid = conn.short_name or conn.id or f"J{idx}"
         interfaces.append(
             EidsInterface(
@@ -486,6 +539,11 @@ def project_stair_climber_to_eids(
                 note=conn.joint_type,
             )
         )
+
+    # Ensure every custom_part has at least one declared EidsPort even if not yet connected
+    for cp_id in sorted(custom_part_ids):
+        if not any(pt.unit_id == cp_id for pt in ports):
+            _ensure_port(cp_id, "mount")
 
     # 7. Requirements, VerificationCases & TraceLinks
     sat_by_usage: dict[str, list[str]] = {}

@@ -22,7 +22,11 @@ from .generic_ir import (
 )
 from .generic_patcher import GenericPatchEdit, GenericPatchResult, patch_generic_scalars
 from .generic_validator import ValidationIssue, ValidationReport, validate_generic_ir
-from .generic_views import build_generic_bdd_ibd_views
+from .generic_views import (
+    build_generic_bdd_ibd_views,
+    build_generic_grid_view,
+    build_generic_views,
+)
 from .parser import (
     MIXED_WARMUP_SNIPPET,
     ParseResult,
@@ -71,6 +75,8 @@ __all__ = [
     "ValidationReport",
     "VerificationNode",
     "build_generic_bdd_ibd_views",
+    "build_generic_grid_view",
+    "build_generic_views",
     "check_sysml_identifier",
     "check_sysml_short_name",
     "ensure_parser_warmed",

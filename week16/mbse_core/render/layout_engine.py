@@ -1,4 +1,5 @@
-"""Independent offline ELK 0.12.2 layout engine, absolute coordinate resolver, and 5 geometric hard checks.
+"""Independent offline ELK 0.12.2 layout engine, absolute coordinate resolver, 7 geometric hard checks,
+and readability advisories.
 
 Uses the shared vendored ``week16/studio_assets/vendor/elk.bundled.js`` (0.12.2),
 ``week16/studio_assets/run_elk.js``, and ``week16/studio_assets/layout_config.json``.
@@ -10,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -124,6 +126,7 @@ class GeometryReport:
     canvas_height: float
     layout_ms: int
     checks: dict[str, CheckResult] = field(default_factory=dict)
+    advisories: dict[str, CheckResult] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +145,14 @@ class GeometryReport:
                     "violations": list(v.violations),
                 }
                 for k, v in self.checks.items()
+            },
+            "advisories": {
+                k: {
+                    "passed": v.passed,
+                    "violation_count": len(v.violations),
+                    "violations": list(v.violations),
+                }
+                for k, v in self.advisories.items()
             },
         }
 
@@ -173,29 +184,75 @@ def load_layout_config(config_path: Path | None = None) -> dict[str, Any]:
 
 
 def find_node_executable(node_exe: Path | str | None = None) -> str:
-    """Locate Node.js with ``PATH`` lookup first, falling back to ``D:\\node.js\\node.exe``."""
+    """Locate Node.js: explicit ``node_exe`` > ``MBSE_NODE_EXE`` > ``PATH`` > ``D:\\node.js\\node.exe``."""
     if node_exe is not None:
         p = Path(node_exe)
         if p.is_file():
             return str(p)
         raise LayoutEngineError(f"Specified node executable not found: {p}")
+    env_node = os.environ.get("MBSE_NODE_EXE", "").strip()
+    if env_node:
+        p = Path(env_node)
+        if p.is_file():
+            return str(p)
+        raise LayoutEngineError(f"MBSE_NODE_EXE points to missing file: {p}")
     which_node = shutil.which("node")
     if which_node:
         return which_node
     if FALLBACK_NODE_EXE.is_file():
         return str(FALLBACK_NODE_EXE)
-    raise LayoutEngineError("Node.js executable not found (checked PATH and D:\\node.js\\node.exe).")
+    raise LayoutEngineError(
+        "Node.js executable not found (checked MBSE_NODE_EXE, PATH, and D:\\node.js\\node.exe)."
+    )
 
 
-def _view_node_to_elk(node: ViewNode, container_padding: str, port_spacing: float = 22.0) -> dict[str, Any]:
+def _serialize_elk_ports(
+    ports: list[PortSpec],
+    typography: dict[str, float],
+) -> list[dict[str, Any]]:
+    port_fs = float(typography.get("font_size_port", DEFAULT_TYPOGRAPHY["font_size_port"]))
+    return [
+        {
+            "id": p.id,
+            "width": float(p.width),
+            "height": float(p.height),
+            "layoutOptions": {"elk.port.side": p.side.upper()},
+            "labels": [
+                {
+                    "text": p.name,
+                    "width": float(math.ceil(estimate_text_width(p.name, port_fs, typography=typography) + 6.0)),
+                    "height": 12.0,
+                }
+            ],
+        }
+        for p in ports
+    ]
+
+
+def _view_node_to_elk(
+    node: ViewNode,
+    container_padding: str,
+    port_spacing: float = 22.0,
+    typography: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    t = typography or DEFAULT_TYPOGRAPHY
     out: dict[str, Any] = {"id": node.id}
     if node.is_container:
-        out["layoutOptions"] = {
+        layout_opts: dict[str, str] = {
             "elk.padding": container_padding,
-            "elk.nodeSize.constraints": "MINIMUM_SIZE",
+            "elk.nodeSize.constraints": "MINIMUM_SIZE PORTS" if node.ports else "MINIMUM_SIZE",
             "elk.nodeSize.minimum": f"({int(math.ceil(node.width))}, {int(math.ceil(node.height))})",
         }
-        out["children"] = [_view_node_to_elk(ch, container_padding, port_spacing) for ch in node.children]
+        if node.ports:
+            layout_opts.update({
+                "elk.portConstraints": "FIXED_SIDE",
+                "elk.spacing.portPort": str(int(round(port_spacing))),
+                "elk.portLabels.placement": "OUTSIDE",
+                "elk.portLabels.nextToPortIfPossible": "true",
+            })
+            out["ports"] = _serialize_elk_ports(node.ports, t)
+        out["layoutOptions"] = layout_opts
+        out["children"] = [_view_node_to_elk(ch, container_padding, port_spacing, t) for ch in node.children]
     else:
         out["width"] = float(node.width)
         out["height"] = float(node.height)
@@ -208,32 +265,32 @@ def _view_node_to_elk(node: ViewNode, container_padding: str, port_spacing: floa
                 "elk.nodeSize.constraints": "MINIMUM_SIZE PORTS",
                 "elk.nodeSize.minimum": f"({int(math.ceil(node.width))}, {int(math.ceil(node.height))})",
             }
-            out["ports"] = [
-                {
-                    "id": p.id,
-                    "width": float(p.width),
-                    "height": float(p.height),
-                    "layoutOptions": {"elk.port.side": p.side.upper()},
-                    "labels": [
-                        {
-                            "text": p.name,
-                            "width": float(math.ceil(estimate_text_width(p.name, 9.5) + 6.0)),
-                            "height": 12.0,
-                        }
-                    ],
-                }
-                for p in node.ports
-            ]
+            out["ports"] = _serialize_elk_ports(node.ports, t)
     return out
 
 
-def view_graph_to_elk(view: ViewGraph, config: dict[str, Any]) -> dict[str, Any]:
+def view_graph_to_elk(
+    view: ViewGraph,
+    config: dict[str, Any],
+    *,
+    typography: dict[str, float] | None = None,
+) -> dict[str, Any]:
     """Convert a ``ViewGraph`` into an ELK JSON input graph using ``layout_config.json``."""
+    t = dict(DEFAULT_TYPOGRAPHY)
+    if isinstance(config.get("typography"), dict):
+        t.update({k: float(v) for k, v in config["typography"].items()})
+    if typography is not None:
+        t.update(typography)
+
     opts: dict[str, str] = {}
     opts.update({k: str(v) for k, v in config.get("common", {}).items()})
-    opts.update({k: str(v) for k, v in config.get("views", {}).get(view.view_name, {}).items()})
-    if "elk.direction" not in opts:
+    opts.update({k: str(v) for k, v in config.get("default_view", {}).items()})
+    view_specific = config.get("views", {}).get(view.view_name, {})
+    opts.update({k: str(v) for k, v in view_specific.items()})
+    if "elk.direction" not in view_specific and view.direction:
         opts["elk.direction"] = view.direction
+    elif "elk.direction" not in opts:
+        opts["elk.direction"] = view.direction or "DOWN"
     if "elk.randomSeed" not in opts:
         opts["elk.randomSeed"] = "1"
 
@@ -260,7 +317,7 @@ def view_graph_to_elk(view: ViewGraph, config: dict[str, Any]) -> dict[str, Any]
     return {
         "id": view.view_name,
         "layoutOptions": opts,
-        "children": [_view_node_to_elk(n, container_padding, port_spacing) for n in view.nodes],
+        "children": [_view_node_to_elk(n, container_padding, port_spacing, t) for n in view.nodes],
         "edges": elk_edges,
     }
 
@@ -270,6 +327,8 @@ def run_elk_batch(
     *,
     node_exe: Path | str | None = None,
     run_elk_js: Path | None = None,
+    partial_ok: bool = False,
+    timeout_s: float = 60.0,
 ) -> tuple[str, dict[str, tuple[int, dict[str, Any]]]]:
     """Run offline Node ``run_elk.js`` once for a batch of ELK graphs."""
     node_path = find_node_executable(node_exe)
@@ -277,15 +336,25 @@ def run_elk_batch(
     if not script_path.is_file():
         raise LayoutEngineError(f"Offline ELK runner script not found: {script_path}")
 
-    payload = {"graphs": [{"view": name, "graph": g} for name, g in graphs]}
-    proc = subprocess.run(
-        [node_path, str(script_path)],
-        input=json.dumps(payload, ensure_ascii=False),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
+    payload: dict[str, Any] = {
+        "partial_ok": bool(partial_ok),
+        "graphs": [{"view": name, "graph": g} for name, g in graphs],
+    }
+    try:
+        proc = subprocess.run(
+            [node_path, str(script_path)],
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise LayoutEngineError(f"run_elk.js timed out after {timeout_s}s.") from exc
+    except OSError as exc:
+        raise LayoutEngineError(f"Failed to launch Node.js ({node_path}): {exc}") from exc
+
     if proc.returncode != 0:
         raise LayoutEngineError(f"run_elk.js failed (rc={proc.returncode}): {proc.stderr.strip()}")
     try:
@@ -298,7 +367,13 @@ def run_elk_batch(
     version = str(resp.get("elkjs_version", "unknown"))
     out: dict[str, tuple[int, dict[str, Any]]] = {}
     for item in resp.get("results", []):
-        out[str(item["view"])] = (int(item.get("layout_ms", 0)), item["graph"])
+        vname = str(item["view"])
+        if item.get("ok") is False:
+            if not partial_ok:
+                raise LayoutEngineError(f"ELK layout failed for {vname}: {item.get('error')}")
+            out[vname] = (int(item.get("layout_ms", 0)), {"_elk_error": str(item.get("error") or "unknown error")})
+        else:
+            out[vname] = (int(item.get("layout_ms", 0)), item["graph"])
     return version, out
 
 
@@ -647,22 +722,76 @@ def _segment_intersects_open_rect(
     return t0 < t1 - 1e-9
 
 
+def _rects_overlap(
+    ax1: float,
+    ay1: float,
+    ax2: float,
+    ay2: float,
+    bx1: float,
+    by1: float,
+    bx2: float,
+    by2: float,
+    tol: float = 1e-3,
+) -> bool:
+    return (
+        ax1 < bx2 - tol
+        and bx1 < ax2 - tol
+        and ay1 < by2 - tol
+        and by1 < ay2 - tol
+    )
+
+
+def _first_nonzero_segment(points: list[tuple[float, float]], tol: float = 1e-3) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    for i in range(1, len(points)):
+        x1, y1 = points[i - 1]
+        x2, y2 = points[i]
+        if math.hypot(x2 - x1, y2 - y1) > tol:
+            return (x1, y1), (x2, y2)
+    return None
+
+
+def _last_nonzero_segment(points: list[tuple[float, float]], tol: float = 1e-3) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    for i in range(len(points) - 1, 0, -1):
+        x1, y1 = points[i - 1]
+        x2, y2 = points[i]
+        if math.hypot(x2 - x1, y2 - y1) > tol:
+            return (x1, y1), (x2, y2)
+    return None
+
+
+def _is_inward_direction(side: str, dx: float, dy: float, *, is_leaving: bool, tol: float = 1e-3) -> bool:
+    """Return True if a port edge segment points back INTO its own node interior."""
+    s = side.upper()
+    # For leaving source: vector is outward normal. For arriving target: reversed vector points away from target.
+    vx, vy = (dx, dy) if is_leaving else (-dx, -dy)
+    if s == "WEST":
+        return vx > tol
+    if s == "EAST":
+        return vx < -tol
+    if s == "NORTH":
+        return vy > tol
+    if s == "SOUTH":
+        return vy < -tol
+    return False
+
+
 def check_view_geometry(
     view: PositionedView,
     *,
     typography: dict[str, float] | None = None,
 ) -> GeometryReport:
-    """Run all 5 mandatory geometric hard checks on a positioned view."""
+    """Run all 7 geometric hard checks (5 legacy + 2 new) plus readability advisories."""
     t = typography or DEFAULT_TYPOGRAPHY
     tol = 1e-3
     pad_x = t["pad_x"]
     pad_y = t["pad_y"]
 
     anc_map = {nid: _ancestors(nid, view.nodes) for nid in view.nodes}
+    node_list = [view.nodes[nid] for nid in view.node_order]
+    port_owner = {pid: pt.owner_id for pid, pt in view.ports.items()}
 
     # 1. no_node_overlap (+ parent containment)
     overlap_violations: list[str] = []
-    node_list = [view.nodes[nid] for nid in view.node_order]
     for i in range(len(node_list)):
         a = node_list[i]
         if a.parent_id is not None and a.parent_id in view.nodes:
@@ -681,11 +810,10 @@ def check_view_geometry(
             b = node_list[j]
             if a.id in anc_map[b.id] or b.id in anc_map[a.id]:
                 continue
-            if (
-                a.abs_x < b.abs_x + b.width - tol
-                and b.abs_x < a.abs_x + a.width - tol
-                and a.abs_y < b.abs_y + b.height - tol
-                and b.abs_y < a.abs_y + a.height - tol
+            if _rects_overlap(
+                a.abs_x, a.abs_y, a.abs_x + a.width, a.abs_y + a.height,
+                b.abs_x, b.abs_y, b.abs_x + b.width, b.abs_y + b.height,
+                tol=tol,
             ):
                 overlap_violations.append(f"Overlap between {a.id} and {b.id}")
 
@@ -724,11 +852,10 @@ def check_view_geometry(
                 )
             for jdx in range(idx + 1, len(n.ports)):
                 pt2 = n.ports[jdx]
-                if (
-                    pt.abs_x < pt2.abs_x + pt2.width - tol
-                    and pt2.abs_x < pt.abs_x + pt.width - tol
-                    and pt.abs_y < pt2.abs_y + pt2.height - tol
-                    and pt2.abs_y < pt.abs_y + pt.height - tol
+                if _rects_overlap(
+                    pt.abs_x, pt.abs_y, pt.abs_x + pt.width, pt.abs_y + pt.height,
+                    pt2.abs_x, pt2.abs_y, pt2.abs_x + pt2.width, pt2.abs_y + pt2.height,
+                    tol=tol,
                 ):
                     port_violations.append(f"Ports {pt.id} and {pt2.id} overlap on {n.id}")
 
@@ -755,7 +882,6 @@ def check_view_geometry(
 
     # 4. edges_no_node_crossing
     crossing_violations: list[str] = []
-    port_owner = {pid: pt.owner_id for pid, pt in view.ports.items()}
     for e in view.edges:
         src_node = port_owner.get(e.source, e.source)
         tgt_node = port_owner.get(e.target, e.target)
@@ -803,12 +929,128 @@ def check_view_geometry(
                     f"Node {n.id} text height {req_h:.1f}px exceeds inner height {avail_h:.1f}px (box {n.height:.1f}px)"
                 )
 
+    # 6. port_exit_direction (hard check: edge segment at a port must not penetrate backward into own node)
+    port_exit_violations: list[str] = []
+    for e in view.edges:
+        if not e.sections:
+            continue
+        src_node_id = port_owner.get(e.source, e.source)
+        tgt_node_id = port_owner.get(e.target, e.target)
+
+        if e.source in view.ports:
+            sp = view.ports[e.source]
+            owner = view.nodes.get(sp.owner_id)
+            internal_to_child = owner is not None and owner.is_container and (owner.id in anc_map.get(tgt_node_id, set()))
+            if owner is not None and not internal_to_child:
+                seg = _first_nonzero_segment(e.sections[0].points, tol=tol)
+                if seg is not None:
+                    (x1, y1), (x2, y2) = seg
+                    if _is_inward_direction(sp.side, x2 - x1, y2 - y1, is_leaving=True, tol=tol):
+                        port_exit_violations.append(
+                            f"Edge {e.id} leaves {sp.side} port {sp.id} inward into node {owner.id} "
+                            f"({x1:.1f},{y1:.1f})->({x2:.1f},{y2:.1f})"
+                        )
+
+        if e.target in view.ports:
+            tp = view.ports[e.target]
+            owner = view.nodes.get(tp.owner_id)
+            internal_from_child = owner is not None and owner.is_container and (owner.id in anc_map.get(src_node_id, set()))
+            if owner is not None and not internal_from_child:
+                seg = _last_nonzero_segment(e.sections[-1].points, tol=tol)
+                if seg is not None:
+                    (x1, y1), (x2, y2) = seg
+                    if _is_inward_direction(tp.side, x2 - x1, y2 - y1, is_leaving=False, tol=tol):
+                        port_exit_violations.append(
+                            f"Edge {e.id} enters {tp.side} port {tp.id} from inside node {owner.id} "
+                            f"({x1:.1f},{y1:.1f})->({x2:.1f},{y2:.1f})"
+                        )
+
+    # 7. no_edge_label_node_overlap (hard check: edge labels must not overlap non-container nodes)
+    edge_label_node_violations: list[str] = []
+    non_containers = [n for n in node_list if not n.is_container]
+    for e in view.edges:
+        for lbl in e.labels:
+            lw = max(1.0, lbl.width)
+            lh = max(1.0, lbl.height)
+            for n in non_containers:
+                if _rects_overlap(
+                    lbl.abs_x, lbl.abs_y, lbl.abs_x + lw, lbl.abs_y + lh,
+                    n.abs_x, n.abs_y, n.abs_x + n.width, n.abs_y + n.height,
+                    tol=0.5,
+                ):
+                    edge_label_node_violations.append(
+                        f"Edge {e.id} label {lbl.text!r} overlaps node {n.id}"
+                    )
+
+    # Advisory 1: label_label_overlap (edge label vs edge label)
+    label_overlap_advisories: list[str] = []
+    all_edge_labels: list[tuple[str, AbsEdgeLabel]] = [
+        (e.id, lbl) for e in view.edges for lbl in e.labels
+    ]
+    for i in range(len(all_edge_labels)):
+        e1_id, l1 = all_edge_labels[i]
+        for j in range(i + 1, len(all_edge_labels)):
+            e2_id, l2 = all_edge_labels[j]
+            if e1_id == e2_id:
+                continue
+            if _rects_overlap(
+                l1.abs_x, l1.abs_y, l1.abs_x + max(1.0, l1.width), l1.abs_y + max(1.0, l1.height),
+                l2.abs_x, l2.abs_y, l2.abs_x + max(1.0, l2.width), l2.abs_y + max(1.0, l2.height),
+                tol=0.5,
+            ):
+                label_overlap_advisories.append(f"Edge labels overlap: {e1_id} ({l1.text!r}) and {e2_id} ({l2.text!r})")
+
+    # Advisory 2: collinear_edge_overlap (different-source & different-target edges sharing a collinear segment)
+    collinear_advisories: list[str] = []
+    edge_segs: list[tuple[AbsEdge, str, float, float, float]] = []
+    for e in view.edges:
+        for sec in e.sections:
+            for k in range(1, len(sec.points)):
+                x1, y1 = sec.points[k - 1]
+                x2, y2 = sec.points[k]
+                if abs(y1 - y2) <= tol and abs(x2 - x1) > 2.0:
+                    edge_segs.append((e, "H", y1, min(x1, x2), max(x1, x2)))
+                elif abs(x1 - x2) <= tol and abs(y2 - y1) > 2.0:
+                    edge_segs.append((e, "V", x1, min(y1, y2), max(y1, y2)))
+
+    reported_pairs: set[tuple[str, str]] = set()
+    for i in range(len(edge_segs)):
+        e1, o1, c1, lo1, hi1 = edge_segs[i]
+        for j in range(i + 1, len(edge_segs)):
+            e2, o2, c2, lo2, hi2 = edge_segs[j]
+            if e1.id == e2.id or o1 != o2:
+                continue
+            # Exclude legal shared-source / shared-target bus trunks
+            if e1.source == e2.source or e1.target == e2.target:
+                continue
+            if abs(c1 - c2) <= 0.5:
+                ov = min(hi1, hi2) - max(lo1, lo2)
+                if ov > 2.0:
+                    pair = (e1.id, e2.id) if e1.id < e2.id else (e2.id, e1.id)
+                    if pair not in reported_pairs:
+                        reported_pairs.add(pair)
+                        collinear_advisories.append(
+                            f"Collinear overlap ({ov:.1f}px) between unrelated edges {e1.id} and {e2.id}"
+                        )
+
     checks = {
         "no_node_overlap": CheckResult("no_node_overlap", len(overlap_violations) == 0, overlap_violations),
         "ports_on_border": CheckResult("ports_on_border", len(port_violations) == 0, port_violations),
         "edges_orthogonal": CheckResult("edges_orthogonal", len(ortho_violations) == 0, ortho_violations),
         "edges_no_node_crossing": CheckResult("edges_no_node_crossing", len(crossing_violations) == 0, crossing_violations),
         "text_no_overflow": CheckResult("text_no_overflow", len(text_violations) == 0, text_violations),
+        "port_exit_direction": CheckResult("port_exit_direction", len(port_exit_violations) == 0, port_exit_violations),
+        "no_edge_label_node_overlap": CheckResult(
+            "no_edge_label_node_overlap", len(edge_label_node_violations) == 0, edge_label_node_violations
+        ),
+    }
+    advisories = {
+        "label_label_overlap": CheckResult(
+            "label_label_overlap", len(label_overlap_advisories) == 0, label_overlap_advisories
+        ),
+        "collinear_edge_overlap": CheckResult(
+            "collinear_edge_overlap", len(collinear_advisories) == 0, collinear_advisories
+        ),
     }
     all_ok = all(c.passed for c in checks.values())
     return GeometryReport(
@@ -821,6 +1063,7 @@ def check_view_geometry(
         canvas_height=view.height,
         layout_ms=view.layout_ms,
         checks=checks,
+        advisories=advisories,
     )
 
 
@@ -849,7 +1092,7 @@ def layout_view_graphs(
     node_exe: Path | str | None = None,
     run_elk_js: Path | None = None,
 ) -> dict[str, PositionedView]:
-    """Lay out an arbitrary subset of ``ViewGraph`` objects in one offline batch ELK call."""
+    """Lay out an arbitrary subset of ``ViewGraph`` objects in one offline batch ELK call (indexed by key)."""
     if not views:
         return {}
     config = load_layout_config(layout_config_path)
@@ -857,13 +1100,12 @@ def layout_view_graphs(
     merged_overrides = overrides if overrides is not None else load_layout_overrides(overrides_path)
     random_seed = str(config.get("common", {}).get("elk.randomSeed", "1"))
 
-    view_list = list(views.values())
-    elk_inputs = [(v.view_name, view_graph_to_elk(v, config)) for v in view_list]
+    elk_inputs = [(key, view_graph_to_elk(v, config, typography=typography)) for key, v in views.items()]
     elk_version, batch_results = run_elk_batch(elk_inputs, node_exe=node_exe, run_elk_js=run_elk_js)
 
     positioned: dict[str, PositionedView] = {}
     for key, v in views.items():
-        layout_ms, laid_out = batch_results[v.view_name]
+        layout_ms, laid_out = batch_results[key]
         ns, ps, es = _index_view_specs(v)
         rw, rh, abs_nodes, node_order, abs_ports, abs_edges = resolve_absolute_coordinates(
             laid_out,
@@ -925,7 +1167,7 @@ def build_layout_report(
     package_name: str,
     positioned: dict[str, PositionedView],
 ) -> dict[str, Any]:
-    """Build JSON-serializable ``layout_report.json`` summarizing all diagram views & 5 hard checks."""
+    """Build JSON-serializable ``layout_report.json`` summarizing all diagram views, 7 hard checks & advisories."""
     views_report: dict[str, Any] = {}
     all_passed = True
     elk_ver = "0.12.2"

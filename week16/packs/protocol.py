@@ -1,18 +1,39 @@
-"""Strongly-typed 9-stage DomainPack protocol and return Dataclasses for V15 MBSE.
+"""Strongly-typed 9-stage DomainPack protocol, incremental capability sub-protocols, and Dataclasses.
 
 Design constraints:
-- Pure standard-library types only; zero dependency on ``v14_*`` or any concrete domain pack.
-- All 9 core engineering stages return dedicated Dataclasses so compliance tests verify
-  substantive typed fields instead of opaque ``dict[str, Any]`` blobs.
-- ``omc_runner`` and ``budget_facade`` are intentionally deferred to M2 (when a second
-  domain pack exercises them).
+- Pure standard-library types only; ZERO dependency on ``v14_*`` or any concrete domain pack.
+- ``DomainPack`` retains its original 9 stages + 3 entrypoints signature 100% unchanged so
+  minimal packs and existing test doubles pass ``isinstance(..., DomainPack)`` without breakage.
+- Extended capabilities are modeled as optional ``@runtime_checkable`` sub-protocols
+  (``ConfirmablePack``, ``RenderablePack``, ``SimulatablePack``) plus declarative
+  ``CommandSpec`` and ``PackCapabilities`` metadata mounted on ``PackDescriptor``.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
+
+# Standardized Literal status type aliases
+StageStatus = Literal["ok", "conflict", "error", "geometry_failed"]
+PreflightStatus = Literal["PASS", "WARN", "BLOCKED", "ERROR"]
+EidsStatus = Literal["PASS", "WARN", "FAIL", "ERROR"]
+AssembleStatus = Literal["PASS", "FAIL", "CONFIRMATION_REQUIRED", "BUDGET_BLOCKED"]
+JudgeStatus = Literal["PASS", "FAIL", "WARN", "NOT_RUN", "UNVERIFIED", "ERROR"]
+ConfirmStatus = Literal["CONFIRMED", "FAIL", "BLOCKED"]
+RenderStatus = Literal["ok", "geometry_failed", "error"]
+SimulationStatus = Literal["PASS", "FAIL", "COMPILE_FAILED", "TIMEOUT", "ERROR", "NOT_RUN"]
+StudioBackendKind = Literal["mbse_core", "v14_legacy"]
+
+VALID_STAGE_STATUSES: frozenset[str] = frozenset({"ok", "conflict", "error", "geometry_failed"})
+VALID_PREFLIGHT_STATUSES: frozenset[str] = frozenset({"PASS", "WARN", "BLOCKED", "ERROR"})
+VALID_EIDS_STATUSES: frozenset[str] = frozenset({"PASS", "WARN", "FAIL", "ERROR"})
+VALID_ASSEMBLE_STATUSES: frozenset[str] = frozenset({"PASS", "FAIL", "CONFIRMATION_REQUIRED", "BUDGET_BLOCKED"})
+VALID_JUDGE_STATUSES: frozenset[str] = frozenset({"PASS", "FAIL", "WARN", "NOT_RUN", "UNVERIFIED", "ERROR"})
+VALID_CONFIRM_STATUSES: frozenset[str] = frozenset({"CONFIRMED", "FAIL", "BLOCKED"})
+VALID_RENDER_STATUSES: frozenset[str] = frozenset({"ok", "geometry_failed", "error"})
+VALID_SIMULATION_STATUSES: frozenset[str] = frozenset({"PASS", "FAIL", "COMPILE_FAILED", "TIMEOUT", "ERROR", "NOT_RUN"})
 
 
 def _serialize_value(value: Any) -> Any:
@@ -31,6 +52,32 @@ class _ResultMixin:
 
 
 @dataclass(frozen=True)
+class CommandSpec(_ResultMixin):
+    """Declarative CLI routing & read/write metadata for a domain pack command."""
+
+    name: str
+    readonly: bool = False
+    value_flags: tuple[str, ...] = ()
+    write_trigger_flags: tuple[str, ...] = ()
+    readonly_trigger_flags: tuple[str, ...] = ()
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class PackCapabilities(_ResultMixin):
+    """Declarative capability flags for Studio frontend/backend & workflow orchestration."""
+
+    studio_backend: StudioBackendKind = "mbse_core"
+    studio_views: tuple[str, ...] = ("GeneralView", "InterconnectionView")
+    can_patch_scalars: bool = True
+    can_edit_struct: bool = False
+    can_simulate: bool = False
+    has_grid: bool = True
+    has_judge_overlay: bool = True
+    has_eids: bool = True
+
+
+@dataclass(frozen=True)
 class PackDescriptor(_ResultMixin):
     """Static metadata describing a registered V15 domain pack."""
 
@@ -41,6 +88,11 @@ class PackDescriptor(_ResultMixin):
     supported_commands: tuple[str, ...] = ()
     default_template: str | None = None
     status: str = "active"
+    command_specs: tuple[CommandSpec, ...] = ()
+    capabilities: PackCapabilities = field(default_factory=PackCapabilities)
+
+    def command_spec_map(self) -> dict[str, CommandSpec]:
+        return {spec.name: spec for spec in self.command_specs if spec.name}
 
 
 @dataclass
@@ -157,9 +209,53 @@ class DiagnoseResult(_ResultMixin):
     details: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class ConfirmResult(_ResultMixin):
+    """Incremental capability result: freezing/confirming canonical ``model.sysml``."""
+
+    status: str
+    project_dir: Path
+    receipt_path: Path | None = None
+    sysml_sha256: str = ""
+    actor: str = ""
+    issues: tuple[str, ...] = ()
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class RenderViewsResult(_ResultMixin):
+    """Incremental capability result: rendering offline SVG / Draw.io / HTML views."""
+
+    status: str
+    out_dir: Path
+    views: tuple[str, ...] = ()
+    all_views_passed: bool = True
+    svg_paths: dict[str, Path] = field(default_factory=dict)
+    drawio_path: Path | None = None
+    preview_html_path: Path | None = None
+    layout_report_path: Path | None = None
+    errors: tuple[str, ...] = ()
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class SimulationResult(_ResultMixin):
+    """Incremental capability result: executing OMC compilation & simulation scenarios."""
+
+    status: str
+    project_dir: Path
+    work_dir: Path | None = None
+    csv_paths: dict[str, Path] = field(default_factory=dict)
+    scenario_count: int = 0
+    passed_count: int = 0
+    elapsed_s: float = 0.0
+    issues: tuple[str, ...] = ()
+    details: dict[str, Any] = field(default_factory=dict)
+
+
 @runtime_checkable
 class DomainPack(Protocol):
-    """Contract implemented by every V15 domain cartridge."""
+    """Core contract implemented by every V15 domain cartridge (original 9 stages + 3 entrypoints)."""
 
     @property
     def descriptor(self) -> PackDescriptor:
@@ -228,16 +324,82 @@ class DomainPack(Protocol):
         ...
 
 
+@runtime_checkable
+class ConfirmablePack(Protocol):
+    """Optional capability sub-protocol for packs supporting explicit design confirmation."""
+
+    def confirm_design(
+        self,
+        project_dir: Path,
+        *,
+        actor: str = "user",
+        note: str = "",
+        **kwargs: Any,
+    ) -> ConfirmResult:
+        ...
+
+
+@runtime_checkable
+class RenderablePack(Protocol):
+    """Optional capability sub-protocol for packs supporting offline multi-view rendering."""
+
+    def render_views(
+        self,
+        project_dir: Path,
+        *,
+        out_dir: Path | None = None,
+        **kwargs: Any,
+    ) -> RenderViewsResult:
+        ...
+
+
+@runtime_checkable
+class SimulatablePack(Protocol):
+    """Optional capability sub-protocol for packs supporting programmatic simulation execution."""
+
+    def run_simulation(
+        self,
+        project_dir: Path,
+        **kwargs: Any,
+    ) -> SimulationResult:
+        ...
+
+
 __all__ = [
+    "AssembleStatus",
+    "CommandSpec",
+    "ConfirmResult",
+    "ConfirmStatus",
+    "ConfirmablePack",
     "DerivationResult",
     "DesignPromptResult",
     "DiagnoseResult",
     "DomainPack",
     "EidsResult",
+    "EidsStatus",
     "JudgeResult",
+    "JudgeStatus",
     "ModelicaAssembleResult",
+    "PackCapabilities",
     "PackDescriptor",
     "PreflightResult",
+    "PreflightStatus",
+    "RenderStatus",
+    "RenderViewsResult",
+    "RenderablePack",
+    "SimulatablePack",
+    "SimulationResult",
+    "SimulationStatus",
     "SpecReadResult",
+    "StageStatus",
+    "StudioBackendKind",
     "SysmlBuildResult",
+    "VALID_ASSEMBLE_STATUSES",
+    "VALID_CONFIRM_STATUSES",
+    "VALID_EIDS_STATUSES",
+    "VALID_JUDGE_STATUSES",
+    "VALID_PREFLIGHT_STATUSES",
+    "VALID_RENDER_STATUSES",
+    "VALID_SIMULATION_STATUSES",
+    "VALID_STAGE_STATUSES",
 ]

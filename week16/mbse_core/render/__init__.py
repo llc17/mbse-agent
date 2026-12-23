@@ -1,5 +1,6 @@
 """V15 domain-independent rendering & layout subsystem (zero dependency on ``v14_*``)."""
 
+from .diagram_cli import render_generic_sysml_artifacts, run_diagram_cli
 from .drawio_export import CANONICAL_DRAWIO_TABS, export_drawio
 from .html_preview import render_html_preview
 from .layout_engine import (
@@ -30,7 +31,9 @@ from .svg_render import (
     EDGE_PALETTE,
     NODE_PALETTE,
     PORT_CATEGORY_COLORS,
+    compute_svg_canvas_metrics,
     render_view_svg,
+    verify_svg_bounds,
 )
 from .view_types import (
     ATTR_END_LINE,
@@ -113,6 +116,7 @@ __all__ = [
     "build_layout_report",
     "check_view_geometry",
     "compute_node_text_metrics",
+    "compute_svg_canvas_metrics",
     "estimate_text_width",
     "export_drawio",
     "find_node_executable",
@@ -123,12 +127,15 @@ __all__ = [
     "load_layout_overrides",
     "load_typography",
     "pack_badge_rows",
+    "render_generic_sysml_artifacts",
     "render_html_preview",
     "render_view_svg",
     "resolve_absolute_coordinates",
+    "run_diagram_cli",
     "run_elk_batch",
     "size_view_edge",
     "size_view_node",
+    "verify_svg_bounds",
     "view_graph_to_elk",
     "wrap_text",
 ]

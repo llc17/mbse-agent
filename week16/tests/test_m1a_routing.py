@@ -43,6 +43,8 @@ from mbse_core.runtime.project_store import (  # noqa: E402
 )
 from packs.bootstrap import create_default_registry  # noqa: E402
 from packs.protocol import (  # noqa: E402
+    CommandSpec,
+    ConfirmablePack,
     DerivationResult,
     DesignPromptResult,
     DiagnoseResult,
@@ -52,6 +54,7 @@ from packs.protocol import (  # noqa: E402
     ModelicaAssembleResult,
     PackDescriptor,
     PreflightResult,
+    RenderablePack,
     SpecReadResult,
     SysmlBuildResult,
 )
@@ -75,6 +78,16 @@ class _DummySecondPack:
             pack_version="0.1.0",
             description="用于验证多领域注册与自动路由的离线测试领域包",
             supported_commands=("status", "check-sources", "uav-sizing"),
+            command_specs=(
+                CommandSpec("status", readonly=True, value_flags=("--format",)),
+                CommandSpec("check-sources", readonly=True),
+                CommandSpec(
+                    "uav-sizing",
+                    readonly=True,
+                    value_flags=("--rotor-count", "--payload-kg"),
+                    write_trigger_flags=("--write-spec",),
+                ),
+            ),
             status="experimental",
         )
 
@@ -165,6 +178,10 @@ class TestM1aProtocolAndGuards(unittest.TestCase):
     def test_01_protocol_dataclasses_and_runtime_checkable(self) -> None:
         pack = StairClimberPack()
         self.assertIsInstance(pack, DomainPack)
+        self.assertIsInstance(pack, ConfirmablePack)
+        self.assertIsInstance(pack, RenderablePack)
+        self.assertEqual(pack.descriptor.capabilities.studio_backend, "v14_legacy")
+        self.assertGreater(len(pack.descriptor.command_specs), 0)
         self.assertIsInstance(_DummySecondPack(), DomainPack)
         self.assertEqual(pack.domain_id, "stair_climber")
         self.assertEqual(pack.descriptor.domain_id, "stair_climber")
@@ -335,18 +352,39 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             self.assertEqual(dummy.dispatched[0][0], "status")
 
             # Custom command declared ONLY by the second domain pack routes dynamically via registry
+            # INCLUDING custom CommandSpec.value_flags (--rotor-count, --payload-kg) placed BEFORE project path
             buf_custom = StringIO()
             with redirect_stdout(buf_custom):
-                rc_custom = v15.main(["uav-sizing", str(uav_dir)], registry=reg)
+                rc_custom = v15.main(
+                    ["uav-sizing", "--rotor-count", "6", "--payload-kg", "0.5", str(uav_dir)],
+                    registry=reg,
+                )
             self.assertEqual(rc_custom, 0)
             self.assertEqual(dummy.dispatched[-1][0], "uav-sizing")
             self.assertEqual(json.loads(buf_custom.getvalue())["routed_domain"], "uav_quadrotor")
+            self.assertEqual(Path(json.loads(buf_custom.getvalue())["project"]).resolve(), uav_dir.resolve())
+
+            # `v15 <cmd> <project> --help` routes via valid project manifest (to uav_quadrotor, NOT stair_climber!)
+            buf_proj_help = StringIO()
+            with redirect_stdout(buf_proj_help):
+                rc_proj_help = v15.main(["status", str(uav_dir), "--help"], registry=reg)
+            self.assertEqual(rc_proj_help, 0)
+            self.assertEqual(dummy.dispatched[-1][0], "status")
+            self.assertIn("--help", dummy.dispatched[-1][1])
+            self.assertEqual(dummy.dispatched[-1][2].resolve(), uav_dir.resolve())
 
             buf_help = StringIO()
             with redirect_stdout(buf_help):
                 rc_help = v15.main(["uav-sizing", "--help"], registry=reg)
             self.assertEqual(rc_help, 0)
             self.assertEqual(dummy.dispatched[-1][0], "uav-sizing")
+
+            # v15 diagram --help routes via mbse_core/render/diagram_cli.py cleanly
+            buf_diag_help = StringIO()
+            with redirect_stdout(buf_diag_help):
+                rc_diag_help = v15.main(["diagram", "--help"], registry=reg)
+            self.assertEqual(rc_diag_help, 0)
+            self.assertIn("v15 diagram render", buf_diag_help.getvalue())
 
             # UAV model.sysml without project.json -> rejected cleanly (rc=2, NO misroute to stair_climber)
             uav_no_id = root / "无身份证无人机"
@@ -636,7 +674,7 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
         self.assertEqual(payload["default_domain"], "stair_climber")
 
     def test_08_architecture_import_isolation_invariants(self) -> None:
-        """Enforce zero ``import week15`` across week16/ and zero ``import v14_`` inside mbse_core/ & packs/protocol.py."""
+        """Enforce zero ``import week15`` across week16/ and zero ``import v14_`` inside mbse_core/, packs/protocol.py, v15.py & v15_chat.py."""
         w15_imports: list[str] = []
         core_v14_imports: list[str] = []
 
@@ -645,7 +683,7 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
                 continue
             tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
             rel = str(py_file.relative_to(WEEK16_DIR)).replace("\\", "/")
-            is_core = rel.startswith("mbse_core/") or rel == "packs/protocol.py"
+            is_core = rel.startswith("mbse_core/") or rel in ("packs/protocol.py", "v15.py", "v15_chat.py")
             for node in ast.walk(tree):
                 names: list[str] = []
                 if isinstance(node, ast.Import):
@@ -659,7 +697,11 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
                         core_v14_imports.append(f"{rel}:{node.lineno} -> {mod}")
 
         self.assertEqual(w15_imports, [], f"检测到违规导入 week14/week15：{w15_imports}")
-        self.assertEqual(core_v14_imports, [], f"mbse_core/ 或 packs/protocol.py 禁止导入 v14_*：{core_v14_imports}")
+        self.assertEqual(
+            core_v14_imports,
+            [],
+            f"mbse_core/、packs/protocol.py、v15.py 或 v15_chat.py 禁止导入 v14_*：{core_v14_imports}",
+        )
 
         # Verify packs/stair_climber/pack.py has zero reverse circular import of v15
         pack_ast = ast.parse((WEEK16_DIR / "packs" / "stair_climber" / "pack.py").read_text(encoding="utf-8-sig"))
