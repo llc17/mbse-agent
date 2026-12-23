@@ -1,0 +1,592 @@
+{
+  "design_sha256": "0ecbcffee0e04a9018b9f72aeff944f95d5c35668535fa4096423703b8ffa06a",
+  "input_sha256": "1516b709095da32c883ee0b9b44b4dddb147cd79d3368877172760f0f828ff7c",
+  "mapping_schema": "confirmed_planar_v1",
+  "parameters": {
+    "bodyMass": 85.0,
+    "radiusMain": 0.1195,
+    "radiusNose": 0.07,
+    "axleXNose": 0.54,
+    "axleZNose": 0.0705,
+    "axleXFront": 0.22,
+    "axleXRear": -0.23,
+    "wheelInertiaNose": 0.02205,
+    "wheelInertiaMain": 0.12852225,
+    "lockedPitchInertia": 20.0,
+    "torqueLimitMain": 40.0,
+    "torqueLimitNose": 17.0,
+    "speedTarget": 0.4,
+    "speedScale": 0.1,
+    "contactK": 40000.0,
+    "contactC": 3000.0,
+    "frictionMu": 0.85,
+    "slipScale": 0.005,
+    "initialBodyZ": 0.1295,
+    "stepCount": 20,
+    "stepRise": 0.08,
+    "stepRun": 0.28,
+    "lastRise19": 0.0775,
+    "lastRise20": 0.065,
+    "gap19": 0.22,
+    "gap20": 0.08,
+    "firstRiserX": 2.0,
+    "lastRiserX": 7.06,
+    "topLanding": 2.0,
+    "downEntryX": 9.34,
+    "upExitX": 7.56,
+    "downExitX": 15.18,
+    "gravity": 9.81,
+    "bodyDamping": 50.0,
+    "pitchDamping": 300.0
+  },
+  "source": {
+    "bodyMass": {
+      "field": "已知车辆质量",
+      "literal": "85",
+      "unit": "kg",
+      "scale": "1",
+      "quote": "入模数值参数.bodyMass=85",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "radiusMain": {
+      "field": "主轮外径",
+      "literal": "0.1195",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.radiusMain=0.1195",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "radiusNose": {
+      "field": "辅助轮外径",
+      "literal": "0.07",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.radiusNose=0.07",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleXNose": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "0.54",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleXNose=0.54",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleZNose": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "0.0705",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleZNose=0.0705",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleXFront": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "0.22",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleXFront=0.22",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleZFront": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleZFront=0",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleXRear": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "-0.23",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleXRear=-0.23",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "axleZRear": {
+      "field": "轮轴安装位置（轴距与高低差）",
+      "literal": "0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.axleZRear=0",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "wheelInertiaNose": {
+      "field": "轮组转动惯量",
+      "literal": "0.02205",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "入模数值参数.wheelInertiaNose=0.02205",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "wheelInertiaMain": {
+      "field": "轮组转动惯量",
+      "literal": "0.12852225",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "入模数值参数.wheelInertiaMain=0.12852225",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "wheelInertiaRear": {
+      "field": "轮组转动惯量",
+      "literal": "0.12852225",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "前后主轮组惯量对称，由入模数值参数.wheelInertiaMain=0.12852225 补齐",
+      "source_category": "用户给定",
+      "structured": true,
+      "symmetric_from": "wheelInertiaMain"
+    },
+    "lockedPitchInertia": {
+      "field": "整车俯仰转动惯量",
+      "literal": "20",
+      "unit": "kg·m²",
+      "scale": "1",
+      "quote": "入模数值参数.lockedPitchInertia=20",
+      "source_category": "用户给定",
+      "structured": true,
+      "inertia_basis": "轮组锁定"
+    },
+    "torqueLimitMain": {
+      "field": "主驱动额定扭矩",
+      "literal": "40",
+      "unit": "N·m/组",
+      "scale": "1",
+      "quote": "入模数值参数.torqueLimitMain=40",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "torqueLimitNose": {
+      "field": "辅助驱动额定扭矩",
+      "literal": "17",
+      "unit": "N·m/组",
+      "scale": "1",
+      "quote": "入模数值参数.torqueLimitNose=17",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "speedTarget": {
+      "field": "驱动与控制策略",
+      "literal": "0.4",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.speedTarget=0.4",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "speedScale": {
+      "field": "驱动与控制策略",
+      "literal": "0.1",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.speedScale=0.1",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "contactK": {
+      "field": "接触刚度、阻尼与试验数据",
+      "literal": "40000",
+      "unit": "N/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactK=40000",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "contactC": {
+      "field": "接触刚度、阻尼与试验数据",
+      "literal": "3000",
+      "unit": "N·s/m",
+      "scale": "1",
+      "quote": "入模数值参数.contactC=3000",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "frictionMu": {
+      "field": "轮地摩擦系数",
+      "literal": "0.85",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.frictionMu=0.85",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "slipScale": {
+      "field": "接触刚度、阻尼与试验数据",
+      "literal": "0.005",
+      "unit": "m/s",
+      "scale": "1",
+      "quote": "入模数值参数.slipScale=0.005",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "initialBodyX": {
+      "field": "起步状态",
+      "literal": "0",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.initialBodyX=0",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "initialBodyZ": {
+      "field": "起步状态",
+      "literal": "0.1295",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.initialBodyZ=0.1295",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "stepCount": {
+      "field": "连续台阶数",
+      "literal": "20",
+      "unit": "级",
+      "scale": "1",
+      "quote": "入模数值参数.stepCount=20",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "stepRise": {
+      "field": "台阶高度",
+      "literal": "0.08",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.stepRise=0.08",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "stepRun": {
+      "field": "踏步深度",
+      "literal": "0.28",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.stepRun=0.28",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "lastRise19": {
+      "field": "特殊台阶说明",
+      "literal": "0.0775",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.lastRise19=0.0775",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "lastRise20": {
+      "field": "特殊台阶说明",
+      "literal": "0.065",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.lastRise20=0.065",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "gap19": {
+      "field": "特殊台阶说明",
+      "literal": "0.22",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.gap19=0.22",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "gap20": {
+      "field": "特殊台阶说明",
+      "literal": "0.08",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.gap20=0.08",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "firstRiserX": {
+      "field": "起点、平台与出口",
+      "literal": "2",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.firstRiserX=2",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "lastRiserX": {
+      "field": "起点、平台与出口",
+      "literal": "7.06",
+      "unit": "m",
+      "scale": "1",
+      "quote": "上行末级 x=7.06 m"
+    },
+    "topLanding": {
+      "field": "起点、平台与出口",
+      "literal": "2.00",
+      "unit": "m",
+      "scale": "1",
+      "quote": "顶部平台2.00 m"
+    },
+    "downEntryX": {
+      "field": "起点、平台与出口",
+      "literal": "9.34",
+      "unit": "m",
+      "scale": "1",
+      "quote": "入模数值参数.downEntryX=9.34",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "lastDownRiserX": {
+      "field": "起点、平台与出口",
+      "literal": "14.40",
+      "unit": "m",
+      "scale": "1",
+      "quote": "末级竖面 x=14.40 m"
+    },
+    "downExitBaseline": {
+      "field": "起点、平台与出口",
+      "literal": "14.68",
+      "unit": "m",
+      "scale": "1",
+      "quote": "出口基准 x=14.68 m"
+    },
+    "stairTop": {
+      "field": "起点、平台与出口",
+      "literal": "1.5825",
+      "unit": "m",
+      "scale": "1",
+      "quote": "总高1.5825 m"
+    },
+    "lastUpTread": {
+      "field": "起点、平台与出口",
+      "literal": "0.28",
+      "unit": "m",
+      "scale": "1",
+      "quote": "末级踏面0.28 m"
+    },
+    "upExitX": {
+      "field": "任务原文",
+      "literal": "7.56",
+      "unit": "m",
+      "scale": "1",
+      "quote": "上行末级竖面后0.50 m（x=7.56 m"
+    },
+    "downExitX": {
+      "field": "任务原文",
+      "literal": "15.18",
+      "unit": "m",
+      "scale": "1",
+      "quote": "下楼出口基准后0.50 m（x=15.18 m"
+    },
+    "upExitMargin": {
+      "field": "任务原文",
+      "literal": "0.50",
+      "unit": "m",
+      "scale": "1",
+      "quote": "上行末级竖面后0.50 m"
+    },
+    "downExitMargin": {
+      "field": "任务原文",
+      "literal": "0.50",
+      "unit": "m",
+      "scale": "1",
+      "quote": "下楼出口基准后0.50 m"
+    },
+    "taskDownEntryX": {
+      "field": "任务原文",
+      "literal": "9.34",
+      "unit": "m",
+      "scale": "1",
+      "quote": "依序沿+x越过x=9.34 m"
+    },
+    "gravity": {
+      "field": "指定的建模与仿真设置",
+      "literal": "9.81",
+      "unit": "m/s²",
+      "scale": "1",
+      "quote": "入模数值参数.gravity=9.81",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "bodyDamping": {
+      "field": "指定的建模与仿真设置",
+      "literal": "50",
+      "unit": "N·s/m",
+      "scale": "1",
+      "quote": "入模数值参数.bodyDamping=50",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "pitchDamping": {
+      "field": "指定的建模与仿真设置",
+      "literal": "300",
+      "unit": "N·m·s/rad",
+      "scale": "1",
+      "quote": "入模数值参数.pitchDamping=300",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "stop_time_s": {
+      "field": "指定的建模与仿真设置",
+      "literal": "300",
+      "unit": "s",
+      "scale": "1",
+      "quote": "入模数值参数.stop_time_s=300",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "output_interval_s": {
+      "field": "指定的建模与仿真设置",
+      "literal": "0.01",
+      "unit": "s",
+      "scale": "1",
+      "quote": "入模数值参数.output_interval_s=0.01",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "max_step_s": {
+      "field": "指定的建模与仿真设置",
+      "literal": "0.002",
+      "unit": "s",
+      "scale": "1",
+      "quote": "入模数值参数.max_step_s=0.002",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "tolerance": {
+      "field": "指定的建模与仿真设置",
+      "literal": "1e-05",
+      "unit": "1",
+      "scale": "1",
+      "quote": "入模数值参数.tolerance=1e-05",
+      "source_category": "用户给定",
+      "structured": true
+    },
+    "taskStop": {
+      "field": "任务原文",
+      "literal": "300",
+      "unit": "s",
+      "scale": "1",
+      "quote": "0–300 s"
+    },
+    "taskIntrusion": {
+      "field": "任务原文",
+      "literal": "1e-7",
+      "unit": "m",
+      "scale": "1",
+      "quote": "距离容差1e-7 m"
+    },
+    "taskCompression": {
+      "field": "任务原文",
+      "literal": "0.20",
+      "unit": "1",
+      "scale": "1",
+      "quote": "对应轮半径不大于0.20"
+    },
+    "taskEnergy": {
+      "field": "任务原文",
+      "literal": "0.01",
+      "unit": "1",
+      "scale": "1",
+      "quote": "累计耗散能) 不大于0.01"
+    },
+    "taskSupportTolerance": {
+      "field": "任务原文",
+      "literal": "0.2",
+      "unit": "1",
+      "scale": "1",
+      "quote": "顶面减0.2倍轮半径"
+    }
+  },
+  "outputs": [
+    "xBody",
+    "zBody",
+    "pitch",
+    "xNose",
+    "zNose",
+    "xFront",
+    "zFront",
+    "xRear",
+    "zRear",
+    "noseFrontHeight",
+    "normalFront",
+    "normalRear",
+    "topSupportFront",
+    "topSupportRear",
+    "supportStepFront",
+    "supportStepRear",
+    "maxPenetrationRatio",
+    "maxCenterIntrusion",
+    "energyResidualRatio",
+    "torqueNose",
+    "torqueFront",
+    "torqueRear",
+    "contactXFront",
+    "contactXRear",
+    "contactZFront",
+    "contactZRear",
+    "contactUpFront",
+    "contactUpRear",
+    "penetrationNose",
+    "penetrationFront",
+    "penetrationRear",
+    "centerIntrusionNose",
+    "centerIntrusionFront",
+    "centerIntrusionRear",
+    "wheelBottomNose",
+    "wheelBottomFront",
+    "wheelBottomRear",
+    "mechanicalEnergy",
+    "driveWork",
+    "dissipatedEnergy"
+  ],
+  "optional_outputs": [],
+  "model_notes": "固定鼻轮、前主轮、后主轮组成三个左右等效驱动组；全部持续正向，控制采用指定绝对轮缘速度反馈。平地 z=0；车体 x 初值、俯仰角、车体线速度、俯仰角速度及各轮自转速度初值皆为零。轴位相对质心，主轮轴 z=0。lockedPitchInertia 为锁轮整车惯量，在含独立自转的展开式中扣除三组自转惯量以免重复。lastRise19/20、gap19/20 分别表示本次倒数第二/最后一级。x/zBody 和各 x/zNose/Front/Rear 分别为同一世界坐标中的质心和轮心。wheelBottom 为轮心 z 减对应半径。逐级支撑复算使用同一有效接触的 contactX/Z（世界坐标）、contactUp（法向力的向上分量，N）、normal（法力大小，N）。存在新踏面/外凸角正向支撑时输出对应接触，topSupport 给向上支撑力，supportStep 报该上行级号，无上行支撑时为 0。penetration 为各轮压入量，centerIntrusion 为各轮心入实体深度，均为 m。mechanicalEnergy 为包括势能、动能及接触弹性能的总机械能，driveWork 为实际驱动作用与反作用的累计净功，dissipatedEnergy 为摩擦与阻尼等实际耗散的累计能量，均为 J，供逐采样复算能量残差。",
+  "stop_time_s": 300.0,
+  "output_interval_s": 0.01,
+  "max_step_s": 0.002,
+  "tolerance": 1e-05,
+  "intervals": 30000,
+  "model_name": "V13AssembledVehicle",
+  "modelica_sha256": "9bee06b09f30ae63a8b9eb356e4f84cce06ac92e88fcac9b4b3a138522b66b67",
+  "sysml_sha256": "ea33cbc643b7f35729994feb52a78fd68c673a5503ade80ba2caef4769d1fb54",
+  "component_manifest": {
+    "authority_mode": "shared_budget",
+    "design_sha256": "0ecbcffee0e04a9018b9f72aeff944f95d5c35668535fa4096423703b8ffa06a",
+    "library_sha256": "5b612cfefb8a2cfea2f6aa6fbbfd2446d622ff5ccfb1b6fdbe552f35508a8968",
+    "probe_sha256": "8ebcf5085948bd6976dcdea7ab804e57237ac4a3b20a46c583fd1e870f6bd571",
+    "probe_csv_sha256": "556c4aaee1fb0fd6d6a017fa2486705442ca990ebe6bd7626aa9a9ffafeb0941",
+    "probe_dir": "D:\\mbse\\week14\\results\\component-probe-cache\\probe-d6b912391b5226df",
+    "skeleton_sha256": "ea33cbc643b7f35729994feb52a78fd68c673a5503ade80ba2caef4769d1fb54",
+    "request_action": "后续-02",
+    "raw_sha256": "9f8f3e7d22e0eb70961537808b0fe5136f9ca2bd7484f9be7d9b326759b27b04",
+    "auto_repairs": [
+      {
+        "round": 1,
+        "language": "modelica",
+        "slot": "后续-03",
+        "raw_sha256": "e59928aaa72f0e867f18ca7e63169821da47ce3d6bda71e2056443143669a124",
+        "issues_before": [
+          "不支持的地形数组维数：terrainFaces"
+        ]
+      }
+    ]
+  },
+  "terrain_mapping": {
+    "operation": "V13Planar.mirrorFaces/mirrorLevels",
+    "version": 1,
+    "product_modelica_sha256": "9bee06b09f30ae63a8b9eb356e4f84cce06ac92e88fcac9b4b3a138522b66b67",
+    "effective_modelica_sha256": "9bee06b09f30ae63a8b9eb356e4f84cce06ac92e88fcac9b4b3a138522b66b67",
+    "mapping_report_sha256": "f4c5ae31d586c2505c8215689671440e648f222815de0333242c847c7f0f9f0c",
+    "status": "PASS"
+  },
+  "checks_sha256": "649fc43fb5dca6671414cfe4830c26497b48d76853fdafcf27b02c7062531b8a"
+}

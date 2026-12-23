@@ -1,0 +1,53 @@
+{
+  "schema": "v14_golden_fixtures_sha256_v1",
+  "files": {
+    "asym2_planar/确认设计.json": {
+      "project": "Asym2_V2复验01",
+      "source_rel_under_week14_projects": "Asym2_V2复验01/设计审阅/确认-0ecbcffee0e04a9018b9f72aeff944f95d5c35668535fa4096423703b8ffa06a/确认设计.json",
+      "bytes": 50460,
+      "sha256": "db9ace71ab7b339d47ce95322b874cafbd4a1c719824414277fb7409834b2425"
+    },
+    "asym2_planar/manifest.json": {
+      "project": "Asym2_V2复验01",
+      "source_rel_under_week14_projects": "Asym2_V2复验01/双源码/装配-56905098ca66eb2ee8ae8e5a536cd87f10a55375b7c9e1cd7888fb1da3df3d95/manifest.json",
+      "bytes": 18021,
+      "sha256": "56905098ca66eb2ee8ae8e5a536cd87f10a55375b7c9e1cd7888fb1da3df3d95"
+    },
+    "m5_arm_slider/确认设计.json": {
+      "project": "M5终审_摆臂串联伸缩双向",
+      "source_rel_under_week14_projects": "M5终审_摆臂串联伸缩双向/设计审阅/确认-bf1da74584bfc4946b45c19b81d864a4ee290845b5faab3720df7c553f4b4093/确认设计.json",
+      "bytes": 72960,
+      "sha256": "b7c28ae0ba9920094c225110434e59f31335d4aecd11171406ed6d58a1276d7e"
+    },
+    "m5_arm_slider/manifest.json": {
+      "project": "M5终审_摆臂串联伸缩双向",
+      "source_rel_under_week14_projects": "M5终审_摆臂串联伸缩双向/双源码/装配-5716a63240ef2fa1caf0f2ac5bb45a245a250856d2ad514fa03efb7bc5b44ec6/manifest.json",
+      "bytes": 35136,
+      "sha256": "5716a63240ef2fa1caf0f2ac5bb45a245a250856d2ad514fa03efb7bc5b44ec6"
+    },
+    "flat_cruise/确认设计.json": {
+      "project": "M5终审_零台阶平地巡航",
+      "source_rel_under_week14_projects": "M5终审_零台阶平地巡航/设计审阅/确认-7d40261a362cb8340aa8da7f138cdbcedf400c927f76ce444a9051a887ace9c9/确认设计.json",
+      "bytes": 65567,
+      "sha256": "bed0c6db86a1689c4b8156e9c3874f7c5b7ecbbed35e0cb6bce1bbcafa932480"
+    },
+    "flat_cruise/manifest.json": {
+      "project": "M5终审_零台阶平地巡航",
+      "source_rel_under_week14_projects": "M5终审_零台阶平地巡航/双源码/装配-f4705be967fe6cfbe020ab0a514273405439d023e4e26405339a94387a36194b/manifest.json",
+      "bytes": 27156,
+      "sha256": "f4705be967fe6cfbe020ab0a514273405439d023e4e26405339a94387a36194b"
+    },
+    "four_wheel/确认设计.json": {
+      "project": "常规四轮宽裕爬楼_V2极简02",
+      "source_rel_under_week14_projects": "常规四轮宽裕爬楼_V2极简02/设计审阅/确认-8ffb407e8261e009fb0e24f660642028f74b984347db8cd049059c1e4928f31b/确认设计.json",
+      "bytes": 49428,
+      "sha256": "7699364246831264ddbf5ca2c0eff9acdf0372d48c227f6c003bfa7bdead1b54"
+    },
+    "four_wheel/manifest.json": {
+      "project": "常规四轮宽裕爬楼_V2极简02",
+      "source_rel_under_week14_projects": "常规四轮宽裕爬楼_V2极简02/双源码/装配-5d1900f5e43c7cc874fd8ced29a82b795254029e72430088d4cd79f7f92f3e71/manifest.json",
+      "bytes": 19031,
+      "sha256": "5d1900f5e43c7cc874fd8ced29a82b795254029e72430088d4cd79f7f92f3e71"
+    }
+  }
+}

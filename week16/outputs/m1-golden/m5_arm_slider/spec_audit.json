@@ -1,0 +1,1421 @@
+{
+  "schema": "v14_spec_audit_v1",
+  "project": "M5终审_摆臂串联伸缩双向",
+  "backend_hint": "V13MultiBody",
+  "provenance": {
+    "project": "M5终审_摆臂串联伸缩双向",
+    "source": "DeepSeek 实际调用",
+    "request_sha256": "ace2bf384b1369111411bdae8d344fef15c973c13fac7c0bc13a5efe0ba7b478",
+    "readback_sha256": "95b09023e081725bc4718e5af0598025c48ad24781d788171df7a382d58eb3c0",
+    "raw_reply_sha256": "0abd5a35fce956903dcd54005daa0c7246e740c45517214c02299549cb4abd66",
+    "actual_reply_request_sha256": "ace2bf384b1369111411bdae8d344fef15c973c13fac7c0bc13a5efe0ba7b478",
+    "previous_version": null,
+    "modification": null,
+    "input_record": "87e87270c1abd35da715e25ab80a21ee696526eeeae89889b7ac43bb56a36457",
+    "reply_registry": "首次整车设计",
+    "confirmation_receipt": {
+      "项目": "M5终审_摆臂串联伸缩双向",
+      "输入记录": "87e87270c1abd35da715e25ab80a21ee696526eeeae89889b7ac43bb56a36457",
+      "请求SHA256": "ace2bf384b1369111411bdae8d344fef15c973c13fac7c0bc13a5efe0ba7b478",
+      "原始回复SHA256": "0abd5a35fce956903dcd54005daa0c7246e740c45517214c02299549cb4abd66",
+      "来源": "DeepSeek 实际调用",
+      "设计SHA256": "bf1da74584bfc4946b45c19b81d864a4ee290845b5faab3720df7c553f4b4093",
+      "确认": "明确批准整车设计及参数",
+      "确认者": "Agent专业测试用户",
+      "测试用户": true,
+      "确认UTC": "2026-12-03T07:19:55.087173+00:00",
+      "展示校验SHA256": "ef124af007f65c38d3b7b75309049d76f5f905f9607569a8a0a33379ae719946"
+    },
+    "manifest_mapping_schema": "confirmed_multibody_v1",
+    "manifest_design_sha256": "bf1da74584bfc4946b45c19b81d864a4ee290845b5faab3720df7c553f4b4093",
+    "manifest_model_name": "V13MultiBodyVehicle"
+  },
+  "modeling_basis": {
+    "inertia_basis": "不含轮组自转",
+    "backend_hint": "V13MultiBody",
+    "chassis_net_policy": "车架净重/质心补偿/Steiner净惯量不写入 model.sysml 与 ir.py，由 M2 物理校验器按输入实时反算。"
+  },
+  "locked_keys": {
+    "R_MISSION": {
+      "source": "user",
+      "sheet_fields": [
+        "任务说明与完成条件"
+      ],
+      "state": "用户锁定"
+    },
+    "environment.stepCount": {
+      "source": "user",
+      "sheet_fields": [
+        "连续台阶数"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "stepCount",
+      "manifest_field": "入模数值参数.地形"
+    },
+    "environment.stepRise": {
+      "source": "user",
+      "sheet_fields": [
+        "台阶高度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "stepRise",
+      "manifest_field": "入模数值参数.地形"
+    },
+    "environment.stepRun": {
+      "source": "user",
+      "sheet_fields": [
+        "踏步深度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "stepRun",
+      "manifest_field": "入模数值参数.地形"
+    },
+    "environment.firstRiserX": {
+      "source": "user",
+      "sheet_fields": [
+        "起点、平台与出口"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "firstRiserX",
+      "manifest_field": "入模数值参数.地形"
+    },
+    "environment.landingRun": {
+      "source": "user",
+      "sheet_fields": [
+        "起点、平台与出口"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "landingRun",
+      "manifest_field": "入模数值参数.地形"
+    },
+    "frontMain.radius": {
+      "source": "user",
+      "sheet_fields": [
+        "主轮外径"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "frontMain_radius",
+      "manifest_field": "入模数值参数.轮组[frontMain]"
+    },
+    "rearMain.radius": {
+      "source": "user",
+      "sheet_fields": [
+        "主轮外径"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "rearMain_radius",
+      "manifest_field": "入模数值参数.轮组[rearMain]"
+    },
+    "noseWheels.radius": {
+      "source": "user",
+      "sheet_fields": [
+        "辅助轮外径"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "noseWheels_radius",
+      "manifest_field": "入模数值参数.轮组[noseWheels]"
+    },
+    "frontMain.dx": {
+      "source": "user",
+      "sheet_fields": [
+        "轮轴安装位置（可填轴距和高低差）"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "frontMain_dx",
+      "manifest_field": "入模数值参数.轮组[frontMain]"
+    },
+    "frontMain.dz": {
+      "source": "user",
+      "sheet_fields": [
+        "轮轴安装位置（可填轴距和高低差）"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "frontMain_dz",
+      "manifest_field": "入模数值参数.轮组[frontMain]"
+    },
+    "rearMain.dx": {
+      "source": "user",
+      "sheet_fields": [
+        "轮轴安装位置（可填轴距和高低差）"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "rearMain_dx",
+      "manifest_field": "入模数值参数.轮组[rearMain]"
+    },
+    "rearMain.dz": {
+      "source": "user",
+      "sheet_fields": [
+        "轮轴安装位置（可填轴距和高低差）"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "rearMain_dz",
+      "manifest_field": "入模数值参数.轮组[rearMain]"
+    },
+    "frontMain.torqueLimit": {
+      "source": "user",
+      "sheet_fields": [
+        "主驱动额定扭矩"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "frontMain_torqueLimit",
+      "manifest_field": "入模数值参数.轮组[frontMain]"
+    },
+    "rearMain.torqueLimit": {
+      "source": "user",
+      "sheet_fields": [
+        "主驱动额定扭矩"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "rearMain_torqueLimit",
+      "manifest_field": "入模数值参数.轮组[rearMain]"
+    },
+    "noseWheels.torqueLimit": {
+      "source": "user",
+      "sheet_fields": [
+        "辅助驱动额定扭矩"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "noseWheels_torqueLimit",
+      "manifest_field": "入模数值参数.轮组[noseWheels]"
+    },
+    "arm.dx": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂安装位置与臂长"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_dx",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.dz": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂安装位置与臂长"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_dz",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.armDx": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂安装位置与臂长"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_armDx",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.phiMinDeg": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂起始姿态与工作摆角"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_phiMinDeg",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.phiMaxDeg": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂起始姿态与工作摆角"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_phiMaxDeg",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.phiInitDeg": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂起始姿态与工作摆角"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_phiInitDeg",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.maxTorque": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂驱动扭矩与速度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_maxTorque",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "arm.maxOmega": {
+      "source": "user",
+      "sheet_fields": [
+        "摆臂驱动扭矩与速度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "arm_maxOmega",
+      "manifest_field": "入模数值参数.机构[arm]"
+    },
+    "extension.sMin": {
+      "source": "user",
+      "sheet_fields": [
+        "伸缩长度与行程"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "extension_sMin",
+      "manifest_field": "入模数值参数.机构[extension]"
+    },
+    "extension.sMax": {
+      "source": "user",
+      "sheet_fields": [
+        "伸缩长度与行程"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "extension_sMax",
+      "manifest_field": "入模数值参数.机构[extension]"
+    },
+    "extension.sInit": {
+      "source": "user",
+      "sheet_fields": [
+        "伸缩长度与行程"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "extension_sInit",
+      "manifest_field": "入模数值参数.机构[extension]"
+    },
+    "extension.maxForce": {
+      "source": "user",
+      "sheet_fields": [
+        "伸缩驱动推力与速度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "extension_maxForce",
+      "manifest_field": "入模数值参数.机构[extension]"
+    },
+    "extension.maxSpeed": {
+      "source": "user",
+      "sheet_fields": [
+        "伸缩驱动推力与速度"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "extension_maxSpeed",
+      "manifest_field": "入模数值参数.机构[extension]"
+    },
+    "chassis.initialBodyX": {
+      "source": "user",
+      "sheet_fields": [
+        "起步状态"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "initialBodyX",
+      "manifest_field": "入模数值参数"
+    },
+    "chassis.initialBodyZ": {
+      "source": "user",
+      "sheet_fields": [
+        "起步状态"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "initialBodyZ",
+      "manifest_field": "入模数值参数"
+    },
+    "chassis.initialPitch": {
+      "source": "user",
+      "sheet_fields": [
+        "起步状态"
+      ],
+      "state": "用户锁定",
+      "manifest_source_key": "initialPitch",
+      "manifest_field": "入模数值参数"
+    }
+  },
+  "part_audit": {
+    "P1": {
+      "id": "chassis",
+      "original_name": "车架与电池总成",
+      "basis": "任务与整车 D17、D22；质量明细 D20。",
+      "location_note": "整车质心与车架中心附近，车架箱体 580×170 mm，底面离地 100 mm；初始车架中心高 185 mm。"
+    },
+    "P2": {
+      "id": "payload",
+      "original_name": "任务载荷",
+      "basis": "任务与整车 D19、D21、D22。",
+      "location_note": "车架顶面中点，左右、前后居中；仿真质量并入 bodyMass 与车架净重反算。"
+    },
+    "P3": {
+      "id": "frontMain",
+      "equivalent_members": [
+        "P3"
+      ],
+      "original_names": [
+        "前主轮组（左右各一轮）"
+      ],
+      "bases": [
+        "任务与整车 D10、D16；轮组与机构 D19、D20、D21。"
+      ]
+    },
+    "P4": {
+      "id": "rearMain",
+      "equivalent_members": [
+        "P4"
+      ],
+      "original_names": [
+        "后主轮组（左右各一轮）"
+      ],
+      "bases": [
+        "任务与整车 D10、D16；轮组与机构 D19、D20、D21。"
+      ]
+    },
+    "P7": {
+      "id": "noseWheels",
+      "equivalent_members": [
+        "P7"
+      ],
+      "original_names": [
+        "鼻轮组（左右各一轮）"
+      ],
+      "bases": [
+        "任务与整车 D14；轮组与机构 D7、D9、D25。"
+      ]
+    },
+    "P5": {
+      "id": "arm",
+      "original_name": "左右同步摆臂等效总成",
+      "basis": "轮组与机构 D22、D23、D24。"
+    },
+    "P6": {
+      "id": "extension",
+      "original_name": "同轴直线伸缩杆等效总成",
+      "basis": "轮组与机构 D25、D26。"
+    }
+  },
+  "connection_audit": {
+    "J1": {
+      "id": "payloadFix",
+      "joint_type": "FixedJoint",
+      "merged_members": [
+        "J1"
+      ],
+      "drive_and_reaction_notes": [
+        "无驱动；载荷力直接传给车架。"
+      ],
+      "bases": [
+        "任务与整车 D21、D22。"
+      ]
+    },
+    "J2": {
+      "id": "rearMainAxle",
+      "joint_type": "RevoluteJoint",
+      "merged_members": [
+        "J2"
+      ],
+      "drive_and_reaction_notes": [
+        "左右轮独立电机驱动，反作用矩作用于车架。"
+      ],
+      "bases": [
+        "任务与整车 D10、D16；轮组与机构 D7、D8、D13、D19、D20。"
+      ]
+    },
+    "J3": {
+      "id": "frontMainAxle",
+      "joint_type": "RevoluteJoint",
+      "merged_members": [
+        "J3"
+      ],
+      "drive_and_reaction_notes": [
+        "左右轮独立电机驱动，反作用矩作用于车架。"
+      ],
+      "bases": [
+        "任务与整车 D10、D16；轮组与机构 D7、D8、D13、D19、D20。"
+      ]
+    },
+    "J4": {
+      "id": "armPivot",
+      "joint_type": "RevoluteJoint",
+      "merged_members": [
+        "J4"
+      ],
+      "drive_and_reaction_notes": [
+        "左右同步驱动，总限幅 40 N·m，最大 1.2 rad/s；反作用矩作用于车架。"
+      ],
+      "bases": [
+        "轮组与机构 D22、D23、D24。"
+      ]
+    },
+    "J5": {
+      "id": "extensionSlide",
+      "joint_type": "PrismaticJoint",
+      "merged_members": [
+        "J5"
+      ],
+      "drive_and_reaction_notes": [
+        "左右同步直线驱动，总推力 300 N，最大速度 0.12 m/s；反作用力作用于摆臂。"
+      ],
+      "bases": [
+        "轮组与机构 D25、D26。"
+      ]
+    },
+    "J6": {
+      "id": "noseWheelsAxle",
+      "joint_type": "RevoluteJoint",
+      "merged_members": [
+        "J6"
+      ],
+      "drive_and_reaction_notes": [
+        "左右鼻轮独立电机驱动，双轮额定合计 8 N·m、制动合计 8 N·m；反作用矩作用于滑块。"
+      ],
+      "bases": [
+        "任务与整车 D14；轮组与机构 D7、D9、D14、D25。"
+      ]
+    }
+  },
+  "wheel_audit": {
+    "P3": {
+      "id": "frontMain",
+      "equivalent_members": [
+        "P3"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "wheel_inertia_mode": "formula_default",
+      "per_wheel_torque_derivation": {
+        "source_category": "AI 推算",
+        "formula": "torqueLimit / equivalent_count",
+        "unit": "N·m/轮",
+        "note": "单轮额定扭矩由 model.sysml 轮组总扭矩上限除以等效轮数推算，审计文件不重复存储数值。"
+      }
+    },
+    "P4": {
+      "id": "rearMain",
+      "equivalent_members": [
+        "P4"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "wheel_inertia_mode": "formula_default",
+      "per_wheel_torque_derivation": {
+        "source_category": "AI 推算",
+        "formula": "torqueLimit / equivalent_count",
+        "unit": "N·m/轮",
+        "note": "单轮额定扭矩由 model.sysml 轮组总扭矩上限除以等效轮数推算，审计文件不重复存储数值。"
+      }
+    },
+    "P7": {
+      "id": "noseWheels",
+      "equivalent_members": [
+        "P7"
+      ],
+      "equivalent_note": "左右等效 x2",
+      "wheel_inertia_mode": "formula_default",
+      "per_wheel_torque_derivation": {
+        "source_category": "AI 推算",
+        "formula": "torqueLimit / equivalent_count",
+        "unit": "N·m/轮",
+        "note": "单轮额定扭矩由 model.sysml 轮组总扭矩上限除以等效轮数推算，审计文件不重复存储数值。"
+      }
+    }
+  },
+  "mechanism_audit": {
+    "P5": {
+      "id": "arm",
+      "kind": "SwingArm",
+      "control_mode": "位置伺服",
+      "action_strategy": "上行前上抬至 +8°~+18°，平台回 0°，下行下探至 -15°~-22°，出口回 0°"
+    },
+    "P6": {
+      "id": "extension",
+      "kind": "Slider",
+      "control_mode": "位置伺服",
+      "action_strategy": "上行伸出 0.04~0.08 m，平台回 0，下行伸出 0.05~0.09 m，出口回 0"
+    }
+  },
+  "field_sources": [
+    {
+      "field_name": "任务说明与完成条件",
+      "row_ref": "任务与整车!R7",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "文字",
+      "purpose": "总体任务与验证目标。",
+      "basis_note": "任务原值锁定：+x 连续双向，3 级上行、1.3 m 平台、3 级对称下行，最后轮完全驶出末级后底部平地继续 ≥0.3 m，禁止倒车。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "完成时限或速度要求",
+      "row_ref": "任务与整车!R8",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "s 或 m/s",
+      "purpose": "速度控制与观察区间。",
+      "basis_note": "原值锁定：无硬性完成时限；期望巡航/爬楼速度约 0.22 m/s。该值作为控制目标，不当作最低速度。",
+      "unverified_impact": "无硬时限；未给最低速度。"
+    },
+    {
+      "field_name": "连续台阶数",
+      "row_ref": "任务与整车!R9",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "级",
+      "purpose": "楼梯几何输入。",
+      "basis_note": "原值锁定：上行 3 级，并按下行对称 3 级。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "台阶高度",
+      "row_ref": "任务与整车!R10",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm",
+      "purpose": "楼梯几何输入。",
+      "basis_note": "原值锁定：级高 85 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "踏步深度",
+      "row_ref": "任务与整车!R11",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm",
+      "purpose": "楼梯几何输入。",
+      "basis_note": "原值锁定：踏步深 300 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "特殊台阶说明",
+      "row_ref": "任务与整车!R12",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "文字",
+      "purpose": "路线和地形生成。",
+      "basis_note": "原值锁定：双向对称等阶，顶部平台 1.3 m，总升 255 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "起点、平台与出口",
+      "row_ref": "任务与整车!R13",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "文字",
+      "purpose": "世界坐标与地形布置。",
+      "basis_note": "原值锁定：起点平地 x=0~1.0 m，第一级 x=1.0 m，上段 x=1.0~1.9 m，平台 x=1.9~3.2 m，下段 x=3.2~4.1 m，出口至 x=5.7 m。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "小车结构说明",
+      "row_ref": "任务与整车!R14",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "文字",
+      "purpose": "结构拓扑与连接。",
+      "basis_note": "原值锁定：六轮、前后主轮各 2、车头左右对称转动摆臂串联直线伸缩杆、末端 2 主动鼻轮。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "整车总长",
+      "row_ref": "任务与整车!R15",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm",
+      "purpose": "整车外廓与地形起点校核。",
+      "basis_note": "原值锁定：摆臂 0°、伸缩 0 收回态总长 950 mm；全伸 100 mm 时 1050 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "整车总宽",
+      "row_ref": "任务与整车!R16",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm",
+      "purpose": "横向布置与轮宽校核。",
+      "basis_note": "原值锁定：整车总宽 480 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "车身尺寸与安装限制",
+      "row_ref": "任务与整车!R17",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm 或文字",
+      "purpose": "车架、质心高度和轮轴布置。",
+      "basis_note": "原值锁定：车架箱体 580×170 mm，底面离地 100 mm；初始车架中心高约 185 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "已知车辆质量",
+      "row_ref": "任务与整车!R18",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "kg · 空车",
+      "purpose": "质量口径。",
+      "basis_note": "原值锁定：空车质量 22 kg。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "任务载荷质量",
+      "row_ref": "任务与整车!R19",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "kg",
+      "purpose": "满载总质量 28 kg。",
+      "basis_note": "原值锁定：本次载荷质量 6 kg。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "部件质量明细",
+      "row_ref": "任务与整车!R20",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "kg 或文字",
+      "purpose": "质量与惯量分配。",
+      "basis_note": "原值锁定：空车分配车架电池 15 kg、主轮 4 kg、车头机构 3 kg；满载 28 kg。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "载荷安装位置",
+      "row_ref": "任务与整车!R21",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm 或文字",
+      "purpose": "质心与载荷装配。",
+      "basis_note": "原值锁定：载荷 6 kg 居中固定于车架顶面中点。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "整车质心位置",
+      "row_ref": "任务与整车!R22",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm · 按实际分布",
+      "purpose": "质心输入。",
+      "basis_note": "原值锁定：满载质心在前后主轴中点、左右中心面、主轴上 35 mm；对应离地约 185 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "整车俯仰转动惯量",
+      "row_ref": "任务与整车!R23",
+      "source_category": "AI 推算",
+      "lock_state": "委派 AI",
+      "unit": "kg·m²",
+      "purpose": "俯仰动力学初设；机构运动另行由子体惯量体现。",
+      "basis_note": "D23 空且委派 AI。初设按 m=28 kg、L=0.95 m、H=0.30 m 的均布长方体绕横向 y 轴：I_y=m(L²+H²)/12=2.32。口径为不含轮组自转，初始姿态摆臂 0°、伸缩 0。初设近似，待实物核实。",
+      "unverified_impact": "待 CAD 或实测修正；全伸姿态惯量会增大。"
+    },
+    {
+      "field_name": "轮组清单与驱动分配",
+      "row_ref": "轮组与机构!R7",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "前后主轴各有一对左右主轮",
+      "purpose": "驱动分配与轮组建模。",
+      "basis_note": "原值锁定：6 轮全主动，前后主轮和鼻轮均各轮独立电机；构型为三组同轴轮组。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "主轮外径",
+      "row_ref": "轮组与机构!R8",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm",
+      "purpose": "轮径与速度换算。",
+      "basis_note": "原值锁定：主轮外径 300 mm，R=0.15 m。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "辅助轮外径",
+      "row_ref": "轮组与机构!R9",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm",
+      "purpose": "鼻轮速度与布置。",
+      "basis_note": "原值锁定：鼻轮外径 140 mm，R=0.07 m。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "轮轴安装位置（可填轴距和高低差）",
+      "row_ref": "轮组与机构!R10",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm 或文字",
+      "purpose": "轮轴布置与初态。",
+      "basis_note": "原值锁定：主轮轴距 460 mm，前后轴 x=∓230 mm；原文 z=0 按两主轴等高差为 0 理解，结合 R=150 与车架底面离地 100，仿真取轴心相对车架中心 z=-35 mm。",
+      "unverified_impact": "竖向基准若按绝对 z=0 读取，会与轮径和离地间隙冲突；现按等高差处理。"
+    },
+    {
+      "field_name": "轮组转动惯量",
+      "row_ref": "轮组与机构!R11",
+      "source_category": "AI 推算",
+      "lock_state": "委派 AI",
+      "unit": "kg·m²/组",
+      "purpose": "轮组自转惯量与滚动动力学。",
+      "basis_note": "主轮单轮 1.0 kg、R=0.15，按实心圆盘，单轮 0.01125，每轴双轮 0.0225；鼻轮暂取 0.25 kg/只、R=0.07，每对 0.001225。均绕横向 y 轴，初设近似，待实物核实。",
+      "unverified_impact": "鼻轮单只质量及结构未给，影响自转惯量。"
+    },
+    {
+      "field_name": "车轮差异或额外车轮",
+      "row_ref": "轮组与机构!R12",
+      "source_category": "不适用",
+      "lock_state": "不适用",
+      "unit": "",
+      "purpose": "无需重复。",
+      "basis_note": "无额外车轮差异；三组轮组已覆盖全部六轮。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "主驱动额定扭矩",
+      "row_ref": "轮组与机构!R13",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "N·m/轮",
+      "purpose": "主轮驱动能力。",
+      "basis_note": "原值锁定：每只主驱动轮轮端额定连续扭矩 16 N·m；每轴双轮合计 32 N·m。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "辅助驱动额定扭矩",
+      "row_ref": "轮组与机构!R14",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "N·m",
+      "purpose": "鼻轮驱动能力。",
+      "basis_note": "原值锁定：每只鼻轮轮端额定连续 4.0 N·m；两轮合计 8.0 N·m。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "峰值扭矩与允许时长",
+      "row_ref": "轮组与机构!R15",
+      "source_category": "AI 选值",
+      "lock_state": "委派 AI",
+      "unit": "N·m/轮，s",
+      "purpose": "短时越障需求的上限候选。",
+      "basis_note": "无电机厂家峰值与热资料。初设按额定 1.5 倍短时过载，仅作选型目标，并需供电、限流、热条件核实；仿真额定能力仍取 D13/D14。",
+      "unverified_impact": "实际峰值允许时长待核；不把峰值当作额定。"
+    },
+    {
+      "field_name": "减速比与传动效率",
+      "row_ref": "轮组与机构!R16",
+      "source_category": "不适用",
+      "lock_state": "不适用",
+      "unit": "",
+      "purpose": "无传动折算。",
+      "basis_note": "按轮毂直驱理解，无减速传动；无需补减速比与效率。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "轮端转速与扭矩曲线",
+      "row_ref": "轮组与机构!R17",
+      "source_category": "AI 推算",
+      "lock_state": "委派 AI",
+      "unit": "rpm，N·m",
+      "purpose": "控制工作点和能力核对。",
+      "basis_note": "按 n=60v/(2πr)：主轮 0.22/(2π×0.15)×60≈14.0 rpm，鼻轮≈30.0 rpm。无厂家转速-扭矩曲线，仅给任务工作点和选型目标；实际持续与短时能力待资料。",
+      "unverified_impact": "曲线缺失，不能验证全速度范围能力。"
+    },
+    {
+      "field_name": "制动与驻车保持能力",
+      "row_ref": "轮组与机构!R18",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "N·m 或文字",
+      "purpose": "下楼限速与驻车参考。",
+      "basis_note": "原值锁定：四主轮电机制动限速，每轮 ≤16 N·m；鼻轮每轮 ≤4.0 N·m 辅助制动。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "前主轮轮距",
+      "row_ref": "轮组与机构!R19",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm",
+      "purpose": "横向布置。",
+      "basis_note": "原值锁定：前主轮轮距 420 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "后主轮轮距",
+      "row_ref": "轮组与机构!R20",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "mm",
+      "purpose": "横向布置。",
+      "basis_note": "原值锁定：后主轮轮距 420 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "安装空间与间隙",
+      "row_ref": "轮组与机构!R21",
+      "source_category": "AI 推算",
+      "lock_state": "委派 AI",
+      "unit": "mm",
+      "purpose": "轮宽、横向干涉与安装空间。",
+      "basis_note": "由整车宽 480 与主轮距 420 推得主轮名义外宽匹配胎宽 60，即 420+60=480；鼻轮暂取 30 且左右对称置于 480 包络内；摆臂、伸缩杆与主轮或车架最小设计间隙取 10 初设。初设近似，待实物核实。",
+      "unverified_impact": "实际胎宽、鼻轮横向位置和机构扫掠未给，需核实。"
+    },
+    {
+      "field_name": "摆臂安装位置与臂长",
+      "row_ref": "轮组与机构!R22",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm 或文字",
+      "purpose": "摆臂几何与连接。",
+      "basis_note": "原值锁定：摆臂转轴相对车架中心 x=+320 mm、z=+40 mm；基段长 180 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "摆臂起始姿态与工作摆角",
+      "row_ref": "轮组与机构!R23",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "° 或文字",
+      "purpose": "摆臂姿态与限位。",
+      "basis_note": "原值锁定：0°为 +x 水平朝前，上抬为正；机械限位 -25°~+35°，初始 0°。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "摆臂驱动扭矩与速度",
+      "row_ref": "轮组与机构!R24",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "N·m / rad/s",
+      "purpose": "摆臂驱动能力。",
+      "basis_note": "原值锁定：左右同步，单侧 20 N·m，总 40 N·m；最大角速度 1.2 rad/s。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "伸缩长度与行程",
+      "row_ref": "轮组与机构!R25",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "mm",
+      "purpose": "伸缩副几何与行程。",
+      "basis_note": "原值锁定：伸缩杆串联于摆臂末端，沿臂轴外向；行程 0~100 mm，初始 0；全伸时转轴至鼻轮轴心 280 mm。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "伸缩驱动推力与速度",
+      "row_ref": "轮组与机构!R26",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "N / mm/s / W",
+      "purpose": "伸缩驱动能力。",
+      "basis_note": "原值锁定：左右同步，单侧 150 N，总 300 N；最大伸缩速度 120 mm/s。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "驱动与控制策略",
+      "row_ref": "控制与验证!R7",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "文字",
+      "purpose": "速度闭环与制动控制。",
+      "basis_note": "保留 D 原策略：六轮轮缘线速度独立闭环，目标 0.22 m/s，下楼电机制动限速。可复算律建议 τ=τ额定×clamp((0.22−v_rim)/0.05,−1,+1)，主轮额定 16 N·m/轮、鼻轮 4 N·m/轮；误差尺度 0.05 m/s 为 AI 初设增益。",
+      "unverified_impact": "控制增益未实测，接触与执行器延迟待核。"
+    },
+    {
+      "field_name": "机构动作时序与切换",
+      "row_ref": "控制与验证!R8",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "文字",
+      "purpose": "机构动作时序。",
+      "basis_note": "保留 D 原时序；建议平滑曲线：平地 0°/0 mm，接近上行前升至 +8°~+18°并伸 0.04~0.08 m，平台回 0/0，接近下行至 -15°~-22°并伸 0.05~0.09 m，出口回 0/0。具体插值由 AI 按伺服速度限制生成。",
+      "unverified_impact": "实际时序和切换点待仿真调参；不改变用户意图。"
+    },
+    {
+      "field_name": "轮胎与楼梯接触表面",
+      "row_ref": "控制与验证!R9",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "文字",
+      "purpose": "接触组合。",
+      "basis_note": "高附着橡胶轮胎与干燥混凝土楼梯，用于接触模型选择。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "接触参数与试验数据",
+      "row_ref": "控制与验证!R10",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "按参数注明单位",
+      "purpose": "接触力和牵引仿真。",
+      "basis_note": "保留 D 原文 mu=0.88，按静/动摩擦同值初设；补充接触模型参数 k=1e6 N/m、c=1e3 N·s/m、slipScale=0.01（AI 选值，无量纲或模型参数）。初设近似，待试验核实。",
+      "unverified_impact": "摩擦与刚度阻尼无试验数据，影响冲击峰值。"
+    },
+    {
+      "field_name": "起步状态",
+      "row_ref": "控制与验证!R11",
+      "source_category": "用户给定",
+      "lock_state": "用户锁定",
+      "unit": "文字",
+      "purpose": "初态与初速度。",
+      "basis_note": "原值锁定：平地 x=0.45 m 静止，四主轮贴地、车架水平，摆臂 0°、伸缩 0。x=0.45 按车架或质心纵向基准进入模型。",
+      "unverified_impact": "若 x=0.45 指车头或前轮缘，初态需整体平移。"
+    },
+    {
+      "field_name": "车辆遇到什么情况必须停车",
+      "row_ref": "控制与验证!R12",
+      "source_category": "不适用",
+      "lock_state": "不适用",
+      "unit": "",
+      "purpose": "无附加停车规则。",
+      "basis_note": "D 空且 G 为不适用：无额外停车触发；仿真仍独立监测单阶持续无进展、侧翻和数值失败。",
+      "unverified_impact": "提醒时间未指定，观察区间另行记录。"
+    },
+    {
+      "field_name": "附加验收或记录要求",
+      "row_ref": "控制与验证!R13",
+      "source_category": "用户给定",
+      "lock_state": "用户已给",
+      "unit": "文字",
+      "purpose": "附加验收与记录。",
+      "basis_note": "原值锁定：记录串联机构轨迹、角度/行程、扭矩/推力、硬限位、双向逐级通过、能量残差、数值可信度；不得翻车。",
+      "unverified_impact": "能量残差阈值未指定，仅记录。"
+    },
+    {
+      "field_name": "能耗、供电与热限制",
+      "row_ref": "控制与验证!R14",
+      "source_category": "不适用",
+      "lock_state": "不适用",
+      "unit": "",
+      "purpose": "无能耗与热通过标准。",
+      "basis_note": "任务不要求电耗、供电容量或温升；仅记录数值能量残差，不建立热或电模型。",
+      "unverified_impact": null
+    },
+    {
+      "field_name": "指定的建模与仿真设置",
+      "row_ref": "控制与验证!R15",
+      "source_category": "AI 推算",
+      "lock_state": "委派 AI",
+      "unit": "文字/模型参数",
+      "purpose": "求解器、容差、步长、输出与观察区间。",
+      "basis_note": "按任务长度约 3.95 m 和 0.22 m/s，纯平行驶约 18 s，考虑机构动作与越障取 40 s 观察窗；DASSL 适合含接触与机构的多体问题。接触、控制增益与峰值均初设，待实物核实。",
+      "unverified_impact": "接触和驱动资料不足；结果用于初设阶段，不外推实际能力。"
+    }
+  ],
+  "narrative": {
+    "task_summary": "一次连续双向行程：28 kg 六轮复合爬楼车从下层平地 x=0.45 m 静止起步，沿 +x 正向上爬 3 级高 85 mm、深 300 mm 台阶，驶过 1.3 m 顶部平台后车头朝前正向下 3 级对称台阶，最后一只轮子完全驶出下楼末级并在底部出口平地继续前驶至少 0.3 m；目标巡航/爬楼速度约 0.22 m/s，无硬性完成时限，禁止倒车下楼。",
+    "business_time_limit": "未指定",
+    "min_speed": "未指定",
+    "clarifications": [],
+    "applicability_and_unknowns": [
+      {
+        "事项": "主轴竖向基准",
+        "影响": "D10 原文两主轴相对车架中心 z=0 若按绝对高度直读，会与 R=150 及底面离地 100 冲突；现按两主轴等高差为 0 处理，取轴心相对车架中心 z=-35 mm、质心离地 185 mm。",
+        "适用条件": "平地初始姿态；如确认 z=0 为其他绝对基准，需整体调整轴高和初态。"
+      },
+      {
+        "事项": "起步位置参照",
+        "影响": "x=0.45 m 现按车架或质心纵向基准使用；若指前轮缘、车头顶端或后轮，初态整体平移，影响首次台阶接触时刻。",
+        "适用条件": "当前初态组装的平面纵向仿真；需与实物起步照片或图纸复核。"
+      },
+      {
+        "事项": "峰值扭矩与转速-扭矩曲线",
+        "影响": "缺少电机厂家峰值、允许持续时间、供电限流和热数据；当前仅给主轮 24 N·m/轮、鼻轮 6 N·m/轮且 ≤5 s 的选型目标，仿真默认用额定能力。",
+        "适用条件": "初设越障和额定能力仿真；实际峰值能力与热限制不外推。"
+      },
+      {
+        "事项": "接触参数",
+        "影响": "mu=0.88 为用户给定；k=1e6 N/m、c=1e3 N·s/m、slipScale=0.01 为 AI 初设，未标定，影响冲击峰值、牵引与能量残差。",
+        "适用条件": "橡胶胎与干燥混凝土的初版接触仿真；正式结论需试验或厂家接触数据。"
+      },
+      {
+        "事项": "鼻轮质量与横向尺寸",
+        "影响": "D20 仅给车头机构总 3 kg；现假设摆臂 1.5、滑杆 1.0、两只鼻轮共 0.5 kg，鼻轮胎宽 30 mm，横向对称置于 480 mm 包络内。",
+        "适用条件": "质量分配、鼻轮惯量和宽度校核；需实物称重和尺寸测量。"
+      },
+      {
+        "事项": "整车俯仰惯量",
+        "影响": "D23 为 AI 候选 2.32 kg·m²，口径不含轮组自转，初始姿态 m=28、L=0.95、H=0.30 均布；待 CAD 或实测修正。",
+        "适用条件": "初始姿态第一版俯仰动力学；摆臂和伸缩运动引起的惯量变化由子体位置体现。"
+      },
+      {
+        "事项": "安装间隙与运动扫掠",
+        "影响": "主轮胎宽 60 由 480 和 420 反推；摆臂、伸缩杆、鼻轮与主轮或车架最小 10 mm 间隙未实测，需检查各姿态扫掠。",
+        "适用条件": "初始与 D8 工作角/行程范围内的几何干涉校核。"
+      },
+      {
+        "事项": "横向稳定性验证",
+        "影响": "当前按左右对称的平面纵向多体建模，直接验证纵向翻倒与机构通过性；横向侧翻只能由轮距 420、整车宽 480 和对称假设约束，需三维模型或试验另行核实。",
+        "适用条件": "纵向爬楼初设仿真；不得把平面结果外推为完整三维侧翻通过结论。"
+      },
+      {
+        "事项": "能量残差阈值",
+        "影响": "附加验收要求记录能量残差和数值可信度，但未给通过阈值；当前只记录，不设通过标准。",
+        "适用条件": "所有试算运行；数值失败、步长异常和能量漂移需人工复核。"
+      }
+    ]
+  },
+  "mission_criteria": [
+    {
+      "任务阶段": "上行 3 级",
+      "判据": "沿 +x 从起步平地进入上行段，连续通过 3 级每级高 85 mm、深 300 mm 台阶，逐级到达下一踏面，不反向，主轮与鼻轮接触正常。",
+      "观测编号": [
+        "O1",
+        "O3",
+        "O4",
+        "O7"
+      ],
+      "依据": "任务与整车 D7、D9-D13。"
+    },
+    {
+      "任务阶段": "顶部平台",
+      "判据": "车架中心纵向位置通过 x=1.9 m 至 x=3.2 m 的 1.3 m 平台并保持 +x 前进；摆臂与伸缩回到 0° 和 0 mm。",
+      "观测编号": [
+        "O1",
+        "O5"
+      ],
+      "依据": "任务与整车 D7、D8、D13。"
+    },
+    {
+      "任务阶段": "下行 3 级",
+      "判据": "车头保持朝前，沿 +x 正向连续下 3 级对称台阶至 x 约 4.1 m、z=0，不发生倒车；各级接触连续且无翻车。",
+      "观测编号": [
+        "O1",
+        "O2",
+        "O3",
+        "O4",
+        "O7"
+      ],
+      "依据": "任务与整车 D7、D12、D13；控制与验证 D13。"
+    },
+    {
+      "任务阶段": "最后轮完全驶出末级",
+      "判据": "后主轮作为最后轮，其触地点进入 x≥4.1 m、z=0 的底部平地，且接触状态表明不再接触任何楼梯面；此时刻记为完成出口起点并记录后主轮 x0。",
+      "观测编号": [
+        "O1",
+        "O2",
+        "O3",
+        "O7"
+      ],
+      "依据": "任务与整车 D7、D13。"
+    },
+    {
+      "任务阶段": "底部出口续行",
+      "判据": "从最后轮完全驶出末级时刻起，后主轮触地点 x 相对 x0 沿 +x 增量 ≥0.3 m，同时车架 x_body 同向前进；期间保持底部平地 z=0。",
+      "观测编号": [
+        "O1",
+        "O2",
+        "O3"
+      ],
+      "依据": "任务与整车 D7、D13。"
+    },
+    {
+      "任务阶段": "全程安全",
+      "判据": "全程不得翻车：按平面纵向模型车身未倒置、未出现不可恢复俯仰翻倒；左右对称布置下无横向失稳证据；摆臂和伸缩不越过机械硬限位。",
+      "观测编号": [
+        "O4",
+        "O5",
+        "O7"
+      ],
+      "依据": "控制与验证 D13；轮组与机构 D23、D24、D25。"
+    }
+  ],
+  "engineering_notes": {
+    "spatial_layout": [
+      {
+        "涉及部件": [
+          "P1",
+          "P2"
+        ],
+        "基准": "整车质心与地面；+x 向前、+z 向上",
+        "位置与范围": "车架箱体长 580 mm、高 170 mm，底面离地 100 mm；初始车架中心高 185 mm；载荷位于顶面中点；摆臂 0°/伸缩 0 时总长 950 mm，全伸 100 mm 时 1050 mm。",
+        "依据": "任务与整车 D15、D17、D22；轮组与机构 D25。"
+      },
+      {
+        "涉及部件": [
+          "P3",
+          "P4"
+        ],
+        "基准": "整车质心；+x 向前、+z 向上",
+        "位置与范围": "后轴 x=-230 mm、前轴 x=+230 mm，z=-35 mm；轮距均 420 mm，R=150 mm；主轮胎宽初设 60 mm，420+60=480 mm 与整车宽一致。",
+        "依据": "任务与整车 D10、D16；轮组与机构 D19、D20、D21。"
+      },
+      {
+        "涉及部件": [
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "基准": "车架中心及整车质心",
+        "位置与范围": "摆臂转轴 x=+320 mm、z=+40 mm；臂长 180 mm；角度 -25°~+35°；伸缩 0~100 mm。初始 0°/0 时鼻轮中心约 x=+500 mm、z=+40 mm，R=70 mm，轮底约离地 155 mm；全伸时鼻轮中心 x=+600 mm，最前缘约 +670 mm，总长 1050 mm。",
+        "依据": "任务与整车 D15；轮组与机构 D22、D23、D25。"
+      },
+      {
+        "涉及部件": [
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "基准": "车架中心线",
+        "位置与范围": "左右对称；主轮外宽 420+60=480 mm；鼻轮初设胎宽 30 mm，横向布置需保持在 ±240 mm 包络内。",
+        "依据": "任务与整车 D16；轮组与机构 D19、D20、D21。"
+      },
+      {
+        "涉及部件": [
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "基准": "世界坐标，地面 z=0，+x 前进",
+        "位置与范围": "起步平地 x=0~1.0 m，第一级 x=1.0 m；上行 3 级 rise 85 mm、run 300 mm 至 z=0.255 m、x=1.9 m；平台 1.3 m 至 x=3.2 m；下行 3 级至 x=4.1 m、z=0；出口平地至 x=5.7 m；起步 x=0.45 m。",
+        "依据": "任务与整车 D9-D13。"
+      }
+    ],
+    "mass_and_inertia": [
+      {
+        "涉及部件": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "计重口径": "满载初始姿态；bodyMass 为整车总质量，含载荷、轮组与机构",
+        "质量与质心惯量": "空车 22 kg + 本次载荷 6 kg = 28 kg。质量分配：车架与电池 15 kg、任务载荷 6 kg、四主轮共 4 kg（1 kg/只）、摆臂段 1.5 kg、伸缩杆 1.0 kg 初设、两鼻轮共 0.5 kg 初设；合计 28 kg。",
+        "依据": "任务与整车 D18、D19、D20；轮组与机构 D11。"
+      },
+      {
+        "涉及部件": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "计重口径": "满载、平地初始姿态",
+        "质量与质心惯量": "整车质心位于前后主轴中点 x=0、左右中心线、主轴上 35 mm；主轴离地 150 mm，故质心离地 185 mm。质心相对地面高 0.185 m，仿真车架原点取质心高度。",
+        "依据": "任务与整车 D17、D22；轮组与机构 D8、D19。"
+      },
+      {
+        "涉及部件": [
+          "P3",
+          "P4"
+        ],
+        "计重口径": "主轮组每轴一对，含左右轮自转",
+        "质量与质心惯量": "单轮 1.0 kg、R=0.15 m，实心圆盘 I=0.5×1×0.15²=0.01125 kg·m²；每轴双轮 0.0225 kg·m²；前、后轴相同。",
+        "依据": "任务与整车 D20；轮组与机构 D8、D11、D19。"
+      },
+      {
+        "涉及部件": [
+          "P7"
+        ],
+        "计重口径": "鼻轮组一对，含左右轮自转",
+        "质量与质心惯量": "初设单轮 0.25 kg、R=0.07 m，I=0.5×0.25×0.07²=0.0006125 kg·m²；每对 0.001225 kg·m²。",
+        "依据": "任务与整车 D14、D20；轮组与机构 D9、D11。"
+      },
+      {
+        "涉及部件": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "计重口径": "D23 整车俯仰惯量，口径不含轮组自转；初始姿态摆臂 0°/伸缩 0",
+        "质量与质心惯量": "AI 候选 2.32 kg·m²。按 m=28 kg、L=0.95 m、H=0.30 m 均布长方体绕横向 y 轴：I_y=m(L²+H²)/12≈2.32。该值供第一版仿真，轮组自转惯量另按 0.0225 与 0.001225 叠加或由子体计算。",
+        "依据": "任务与整车 D15、D17、D22、D23。"
+      },
+      {
+        "涉及部件": [
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "计重口径": "车头串联机构质量分配，初设",
+        "质量与质心惯量": "D20 车头总 3 kg。初设分配：摆臂等效体 1.5 kg、滑杆等效体 1.0 kg、两鼻轮 0.5 kg；结构实际质量、质心和分项惯量待称重或 CAD。",
+        "依据": "任务与整车 D20；轮组与机构 D22、D25。"
+      }
+    ],
+    "drive_and_operation": [
+      {
+        "任务阶段": "起步与接近上行",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "动作与条件": "六轮从 x=0.45 m 静止起步，目标轮缘线速度 0.22 m/s；每轮独立速度闭环，τ=τ额定×clamp((0.22−v_rim)/0.05,−1,+1)。摆臂 0°、伸缩 0 为初态，接近台阶时按 D8 平滑上抬和伸出。",
+        "依据": "控制与验证 D7、D8、D11；轮组与机构 D7、D13、D14。"
+      },
+      {
+        "任务阶段": "上行 3 级",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "动作与条件": "主轮和鼻轮均主动，速度闭环目标 0.22 m/s；主轮每轮额定 16 N·m、鼻轮每轮 4 N·m。摆臂在 +8°~+18°、伸缩 0.04~0.08 m 范围内辅助探阶牵引，不超过机械限位。",
+        "依据": "控制与验证 D7、D8；轮组与机构 D13、D14、D23、D24、D25、D26。"
+      },
+      {
+        "任务阶段": "顶部平台",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "动作与条件": "继续 +x 通过 1.3 m 平台，摆臂和伸缩平稳回正至 0°/0 mm；轮速闭环保持 0.22 m/s，状态连续进入下楼段。",
+        "依据": "任务与整车 D7、D13；控制与验证 D7、D8。"
+      },
+      {
+        "任务阶段": "下行 3 级",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "动作与条件": "车头朝前正向沿 +x 下 3 级，禁止倒车。轮速闭环超速时输出负扭矩制动，主轮每轮 ≤16 N·m、鼻轮每轮 ≤4.0 N·m；摆臂至 -15°~-22°、伸缩 0.05~0.09 m 提前承托。",
+        "依据": "控制与验证 D7、D8；轮组与机构 D18、D23、D24、D25、D26。"
+      },
+      {
+        "任务阶段": "底部出口与完成",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "动作与条件": "摆臂和伸缩回 0°/0 mm，继续 +x 至少 0.3 m；六轮维持 0.22 m/s 速度闭环，达到完成条件后停止驱动。",
+        "依据": "任务与整车 D7、D8、D13；控制与验证 D7、D8。"
+      },
+      {
+        "任务阶段": "短时越障峰值",
+        "作用对象": [
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "动作与条件": "如额定扭矩不足以越障，可按初设峰值主轮 24 N·m/轮、鼻轮 6 N·m/轮短时使用 ≤5 s；仿真默认仅用 D13/D14 额定能力，峰值需资料支持。",
+        "依据": "轮组与机构 D13、D14、D15；控制与验证 D7。"
+      }
+    ],
+    "simulation_expression": [
+      {
+        "对象": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "模型表达": "平面纵向多体模型；车架刚体，三组同轴轮组作为带自转的轮体，载荷并入 bodyMass 并固连；使用整车质心与俯仰惯量输入。",
+        "设计或近似": "bodyMass=28 kg；pitchInertia=2.32 kg·m² 且口径为不含轮组自转；轴位相对质心；轮组质量与惯量按前表。",
+        "依据": "任务与整车 D15-D23；轮组与机构 D8-D11。"
+      },
+      {
+        "对象": [
+          "P5",
+          "P6",
+          "J4",
+          "J5",
+          "P7"
+        ],
+        "模型表达": "转动摆臂加移动伸缩串联机构；摆臂位置伺服，伸缩位置伺服，鼻轮组挂于伸缩末端并带独立驱动。",
+        "设计或近似": "初始 phi=0°、s=0；限位 -25°~+35°、0~0.10 m；最大摆臂总扭矩 40 N·m、总推力 300 N、最大摆速 1.2 rad/s、最大伸缩速度 0.12 m/s；底层伺服增益用冻结元件库默认。",
+        "依据": "轮组与机构 D22-D26；控制与验证 D8。"
+      },
+      {
+        "对象": [
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "模型表达": "双向对称楼梯接触：第一级踏面起点 x=1.0 m，3 级 rise 0.085 m、run 0.3 m，平台 1.3 m，随后对称下行；轮与台阶用圆盘接触。",
+        "设计或近似": "摩擦 mu=0.88；接触 k=1e6 N/m、c=1e3 N·s/m、slipScale=0.01；初设模型参数，待实物标定。",
+        "依据": "任务与整车 D9-D13；控制与验证 D9、D10。"
+      },
+      {
+        "对象": [
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "模型表达": "六轮独立轮缘速度闭环，目标 0.22 m/s，误差尺度 0.05 m/s，轮端扭矩或推力限幅；下楼时负扭矩制动。",
+        "设计或近似": "τ=τ额定×clamp((0.22−v_rim)/0.05,−1,+1)；主轮每轴双轮限幅 32 N·m、鼻轮双轮 8 N·m；速度取轮缘或轨迹。",
+        "依据": "控制与验证 D7、D8；轮组与机构 D13、D14、D18。"
+      },
+      {
+        "对象": [
+          "P1",
+          "P3",
+          "P4",
+          "P7"
+        ],
+        "模型表达": "求解器 DASSL，容差 1e-6，最大积分步长 0.001 s，输出间隔 0.01 s，观察窗 40 s；记录能量残差和数值失败标志。",
+        "设计或近似": "stop_time 取 40 s 覆盖约 18 s 平驶时间并留机构动作与越障余量；无业务时限，该区间不是通过时限。",
+        "依据": "任务与整车 D8；控制与验证 D13、D15。"
+      },
+      {
+        "对象": [
+          "P1",
+          "P3",
+          "P4",
+          "P7",
+          "J4",
+          "J5"
+        ],
+        "模型表达": "不建立电耗、供电容量和温升模型；仅用扭矩与速度限幅和能量残差检查数值可信度。",
+        "设计或近似": "D14 控制页标注不适用；峰值热能力作为待核，不进入初版仿真通过判据。",
+        "依据": "控制与验证 D14、D15；轮组与机构 D15。"
+      }
+    ],
+    "required_observations": [
+      {
+        "编号": "O1",
+        "变量": "x_body，车架或整车质心的纵向位置",
+        "对象": "P1",
+        "单位或口径": "m，世界坐标 +x"
+      },
+      {
+        "编号": "O2",
+        "变量": "后主轮轮心与触地点 x、z，以及是否仍接触台阶",
+        "对象": "P4",
+        "单位或口径": "m；接触状态"
+      },
+      {
+        "编号": "O3",
+        "变量": "各主轮和鼻轮轮底高度、触地状态、完全驶离末级标志",
+        "对象": "P3、P4、P7",
+        "单位或口径": "m；无量纲状态"
+      },
+      {
+        "编号": "O4",
+        "变量": "车架俯仰角与纵向翻倒判据；三维扩展时记录横滚角",
+        "对象": "P1",
+        "单位或口径": "deg，世界水平为 0"
+      },
+      {
+        "编号": "O5",
+        "变量": "摆臂角 phi、伸缩位移 s、硬限位压入状态",
+        "对象": "J4、J5",
+        "单位或口径": "deg、m；状态"
+      },
+      {
+        "编号": "O6",
+        "变量": "各驱动轮轮缘速度、轮端扭矩、摆臂扭矩与伸缩推力",
+        "对象": "P3、P4、P7、J4、J5",
+        "单位或口径": "m/s、N·m、N"
+      },
+      {
+        "编号": "O7",
+        "变量": "各轮接触法向力、接触状态及与楼梯面或平地接触分类",
+        "对象": "P3、P4、P7",
+        "单位或口径": "N；接触状态"
+      },
+      {
+        "编号": "O8",
+        "变量": "总机械能、能量残差、求解器容差、步长与数值失败标志",
+        "对象": "P1",
+        "单位或口径": "J、无量纲、s"
+      }
+    ]
+  }
+}

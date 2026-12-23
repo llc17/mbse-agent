@@ -7,15 +7,17 @@ projects/
 results/
 m0_probe/out/
 
-# Databases, logs, tabular dumps, secrets
+# Databases, logs, tabular dumps, secrets, locks
 *.sqlite
 *.sqlite3
 *.sqlite-*
 *.db
 *.csv
 *.log
+.studio.lock
 .env
 .env.*
+api.txt
 
 # Python / OS caches
 __pycache__/
@@ -23,3 +25,13 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 Thumbs.db
+
+# Allowlist read-only spec templates & golden regression baselines (overrides repo root outputs/)
+!/outputs/
+/outputs/*
+!/outputs/正式规格表/
+/outputs/正式规格表/*
+!/outputs/正式规格表/爬楼小车规格表-V2.xlsx
+!/outputs/导师演示_Asym2留空V2/
+!/outputs/新拟参数表_四轮极简留空V2/
+!/outputs/m1-golden/

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg class="v14-svg" data-view="InterconnectionView" viewBox="0 0 1093 702" width="1093" height="702" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="v14-interconnectionview-comp-diamond" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M1,6 L6,2.5 L11,6 L6,9.5 Z" fill="#1e3a8a" stroke="#1e3a8a" stroke-width="1"/>
+    </marker>
+    <marker id="v14-interconnectionview-type-tri-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M11,1.5 L2,6 L11,10.5 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+    </marker>
+    <marker id="v14-interconnectionview-open-verify" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M2,2 L10,6 L2,10" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-interconnectionview-open-satisfy-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M10,2 L2,6 L10,10" fill="none" stroke="#b45309" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-interconnectionview-open-uses" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M2,2 L10,6 L2,10" fill="none" stroke="#0e7490" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="v14-interconnectionview-joint-revolute" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1,2 L10,6 L1,10 Z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="v14-interconnectionview-joint-prismatic" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1,2 L10,6 L1,10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="v14-interconnectionview-joint-fixed" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M2,2 L10,6 L2,10 Z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1093" height="702" fill="#f8fafc"/>
+  <rect x="8" y="8" width="1077" height="686" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <path d="M8,8 H410.4 L400.4,34 H8 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.1"/>
+  <text x="18" y="25.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" font-weight="700" fill="#1e293b">ibd [part def] FourWheelVehicle::ClimbingVehicle</text>
+  <text x="1073" y="25.5" text-anchor="end" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" fill="#64748b">ELK 0.12.2 · seed=1 · RIGHT</text>
+  <g class="v14-diagram-layer" transform="translate(43,50)">
+    <g class="v14-clickable v14-node" data-sysml-id="part:chassis" data-view="InterconnectionView" data-start-line="147" data-end-line="158">
+      <title>&lt;P1&gt; chassis : Chassis (刚性车架、电池、控制器及传感器总成) [L147-L158]</title>
+      <rect class="v14-box" x="28" y="219" width="234" height="151" rx="10" fill="#ffffff" stroke="#0369a1" stroke-width="1.6"/>
+      <path d="M38.8,219.8 H251.2 A10,10 0 0,1 261.2,229.8 V284 H28.8 V229.8 A10,10 0 0,1 38.8,219.8 Z" fill="#e0f2fe"/>
+      <line x1="28" y1="284" x2="262" y2="284" stroke="#0369a1" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="28" y="219" width="234" height="151" rx="10" fill="none" stroke="#0369a1" stroke-width="1.6"/>
+      <text x="145" y="239.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«part»</text>
+      <text x="145" y="257" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#0c4a6e">&lt;P1&gt; chassis : Chassis</text>
+      <text x="145" y="274.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">刚性车架、电池、控制器及传感器总成</text>
+      <text x="44" y="301" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">bodyMass = 35 kg</text>
+      <text x="44" y="317.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">pitchInertia = 5.91 kg·m²</text>
+      <text x="44" y="334" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">init = (-0.8, 0.2) m</text>
+      <text x="44" y="350.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">speedTarget = 0.12 m/s</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="part:payload" data-view="InterconnectionView" data-start-line="159" data-end-line="162">
+      <title>&lt;P2&gt; payload : Payload (任务载荷) [L159-L162]</title>
+      <rect class="v14-box" x="759" y="44" width="220" height="128" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+      <path d="M769.8,44.8 H968.2 A10,10 0 0,1 978.2,54.8 V109 H759.8 V54.8 A10,10 0 0,1 769.8,44.8 Z" fill="#f1f5f9"/>
+      <line x1="759" y1="109" x2="979" y2="109" stroke="#475569" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="759" y="44" width="220" height="128" rx="10" fill="none" stroke="#475569" stroke-width="1.6"/>
+      <text x="869" y="64.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«part»</text>
+      <text x="869" y="82" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#334155">&lt;P2&gt; payload : Payload</text>
+      <text x="869" y="99.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">任务载荷</text>
+      <rect x="775" y="113" width="95" height="18" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="0.9"/>
+<g transform="translate(780,116.5)"><circle cx="3.2" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/><circle cx="7.0" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/></g>
+      <text x="792.5" y="125.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#92400e">已并入车身质量</text>
+      <text x="775" y="150" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">质量并入 chassis.bodyMass</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="part:frontPair" data-view="InterconnectionView" data-start-line="163" data-end-line="177">
+      <title>&lt;P3&gt; frontPair : Wheel (前主轴左右轮组) [L163-L177]</title>
+      <rect class="v14-box" x="759" y="214" width="220" height="161" rx="10" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.6"/>
+      <path d="M769.8,214.8 H968.2 A10,10 0 0,1 978.2,224.8 V279 H759.8 V224.8 A10,10 0 0,1 769.8,214.8 Z" fill="#eff6ff"/>
+      <line x1="759" y1="279" x2="979" y2="279" stroke="#1d4ed8" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="759" y="214" width="220" height="161" rx="10" fill="none" stroke="#1d4ed8" stroke-width="1.6"/>
+      <text x="869" y="234.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«part»</text>
+      <text x="869" y="252" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e3a8a">&lt;P3&gt; frontPair : Wheel</text>
+      <text x="869" y="269.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">前主轴左右轮组</text>
+      <rect x="775" y="283" width="132.5" height="18" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="0.9"/>
+<g transform="translate(780,286.5)"><circle cx="3.2" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/><circle cx="7.0" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/></g>
+      <text x="792.5" y="295.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#92400e">左右等效 ×2 (P3+P4)</text>
+      <text x="775" y="320" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">r = 0.2 m, dx=0.415, dz=0</text>
+      <text x="775" y="336.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">主动 T≤60 N·m, μ=0.9</text>
+      <text x="775" y="353" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">Iw = 0.08 (公式)</text>
+    </g>
+    <g class="v14-clickable v14-node" data-sysml-id="part:rearPair" data-view="InterconnectionView" data-start-line="178" data-end-line="192">
+      <title>&lt;P5&gt; rearPair : Wheel (后主轴左右轮组) [L178-L192]</title>
+      <rect class="v14-box" x="759" y="417" width="212" height="161" rx="10" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.6"/>
+      <path d="M769.8,417.8 H960.2 A10,10 0 0,1 970.2,427.8 V482 H759.8 V427.8 A10,10 0 0,1 769.8,417.8 Z" fill="#eff6ff"/>
+      <line x1="759" y1="482" x2="971" y2="482" stroke="#1d4ed8" stroke-width="0.9" stroke-opacity="0.45"/>
+      <rect class="v14-box-outline" x="759" y="417" width="212" height="161" rx="10" fill="none" stroke="#1d4ed8" stroke-width="1.6"/>
+      <text x="865" y="437.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#475569">«part»</text>
+      <text x="865" y="455" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="13" font-weight="700" fill="#1e3a8a">&lt;P5&gt; rearPair : Wheel</text>
+      <text x="865" y="472.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11.5" fill="#334155">后主轴左右轮组</text>
+      <rect x="775" y="486" width="132.5" height="18" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="0.9"/>
+<g transform="translate(780,489.5)"><circle cx="3.2" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/><circle cx="7.0" cy="5.5" r="2.2" fill="none" stroke="#92400e" stroke-width="1.2"/></g>
+      <text x="792.5" y="498.6" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10" font-weight="600" fill="#92400e">左右等效 ×2 (P5+P6)</text>
+      <text x="775" y="523" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">r = 0.2 m, dx=-0.415, dz=0</text>
+      <text x="775" y="539.5" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">主动 T≤60 N·m, μ=0.9</text>
+      <text x="775" y="556" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="11" fill="#1e293b">Iw = 0.08 (公式)</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="conn:J1" data-view="InterconnectionView" data-start-line="194" data-end-line="196">
+      <title>J1+J2 · Revolute (主动 60 N·m) [L194-L196]</title>
+      <polyline points="272,294.5 749,294.5" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="272,294.5 749,294.5" fill="none" stroke="#1d4ed8" stroke-width="2.0" marker-end="url(#v14-interconnectionview-joint-revolute)" stroke-linejoin="miter"/>
+      <rect x="439" y="303.5" width="200" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="539" y="317" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">J1+J2 · Revolute (主动 60 N·m)</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="conn:J3" data-view="InterconnectionView" data-start-line="197" data-end-line="199">
+      <title>J3+J4 · Revolute (主动 60 N·m) [L197-L199]</title>
+      <polyline points="272,334.75 387,334.75 387,497.5 749,497.5" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="272,334.75 387,334.75 387,497.5 749,497.5" fill="none" stroke="#1d4ed8" stroke-width="2.0" marker-end="url(#v14-interconnectionview-joint-revolute)" stroke-linejoin="miter"/>
+      <rect x="439" y="506.5" width="200" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="539" y="520" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">J3+J4 · Revolute (主动 60 N·m)</text>
+    </g>
+    <g class="v14-clickable v14-edge" data-sysml-id="conn:J5" data-view="InterconnectionView" data-start-line="200" data-end-line="200">
+      <title>J5 · Fixed (固连) [L200-L200]</title>
+      <polyline points="272,254.25 387,254.25 387,108 749,108" fill="none" stroke="transparent" stroke-width="10"/>
+      <polyline class="v14-edge-line" points="272,254.25 387,254.25 387,108 749,108" fill="none" stroke="#475569" stroke-width="2.2" marker-end="url(#v14-interconnectionview-joint-fixed)" stroke-linejoin="miter"/>
+      <rect x="480.5" y="117" width="117" height="18" rx="4" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="539" y="130.5" text-anchor="middle" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="10.5" fill="#1e293b">J5 · Fixed (固连)</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:chassis.frontPairMount" data-view="InterconnectionView" data-start-line="147" data-end-line="158">
+      <title>port part:chassis.frontPairMount : MountPort</title>
+      <rect class="v14-port-box" x="262" y="289.5" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="273" y="310" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">frontPairMount</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:chassis.rearPairMount" data-view="InterconnectionView" data-start-line="147" data-end-line="158">
+      <title>port part:chassis.rearPairMount : MountPort</title>
+      <rect class="v14-port-box" x="262" y="329.75" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="273" y="350.25" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">rearPairMount</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:chassis.payloadMount" data-view="InterconnectionView" data-start-line="147" data-end-line="158">
+      <title>port part:chassis.payloadMount : MountPort</title>
+      <rect class="v14-port-box" x="262" y="249.25" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="273" y="269.75" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">payloadMount</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:payload.base" data-view="InterconnectionView" data-start-line="159" data-end-line="162">
+      <title>port part:payload.base : MountPort</title>
+      <rect class="v14-port-box" x="749" y="103" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="719" y="123.5" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">base</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:frontPair.hub" data-view="InterconnectionView" data-start-line="163" data-end-line="177">
+      <title>port part:frontPair.hub : MountPort</title>
+      <rect class="v14-port-box" x="749" y="289.5" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="724" y="310" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">hub</text>
+    </g>
+    <g class="v14-clickable v14-port" data-sysml-id="port:rearPair.hub" data-view="InterconnectionView" data-start-line="178" data-end-line="192">
+      <title>port part:rearPair.hub : MountPort</title>
+      <rect class="v14-port-box" x="749" y="492.5" width="10" height="10" fill="#ffffff" stroke="#0f4c81" stroke-width="1.6"/>
+      <text x="724" y="513" text-anchor="start" font-family='Consolas, "Cascadia Mono", "Courier New", monospace' font-size="9.5" fill="#475569">hub</text>
+    </g>
+  </g>
+  <text x="20" y="684" font-family='"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif' font-size="9.5" fill="#64748b">图例：直角框 = 定义 (def)  |  圆角框 = 用法 (part)  |  □ = 贴边端口 (MountPort)  |  橙徽章 = 等效组 (@Equivalent)  |  红锁徽章 = 用户锁定 (@Locked)</text>
+</svg>
