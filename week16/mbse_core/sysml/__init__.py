@@ -35,6 +35,7 @@ from .parser import (
     parse_sysml,
     span_from_node,
     start_async_warmup,
+    wait_for_warmup_if_running,
     warmup_parser,
 )
 from .reserved import (
@@ -86,5 +87,6 @@ __all__ = [
     "span_from_node",
     "start_async_warmup",
     "validate_generic_ir",
+    "wait_for_warmup_if_running",
     "warmup_parser",
 ]

@@ -250,7 +250,13 @@ def run_probe(runs: int = 3) -> dict[str, Any]:
         {
             "module": "mbse_core/sysml/patcher.py",
             "evidence_type": "observed_in_m0b",
-            "change": "直接复用已通过 M0-b 核验（94/94、225/225、98/98 全命中且原地改数复解析 PASS）的 extract_value_span() 能力，开放无人机受控数值编辑。",
+            "change": (
+                f"直接复用已通过 M0-b 核验（"
+                f"{results['uav_full']['value_span_check']['value_span_extracted']}/{results['uav_full']['value_span_check']['feature_value_total']}、"
+                f"{results['uav_full_3x_stress']['value_span_check']['value_span_extracted']}/{results['uav_full_3x_stress']['value_span_check']['feature_value_total']}、"
+                f"{results['uav_fast_fallback']['value_span_check']['value_span_extracted']}/{results['uav_fast_fallback']['value_span_check']['feature_value_total']} "
+                f"全命中且原地改数复解析 PASS）的 extract_value_span() 能力，开放无人机受控数值编辑。"
+            ),
         },
         {
             "module": "mbse_core/sysml/parser_runtime (冷启动风险)",

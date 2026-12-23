@@ -1,6 +1,7 @@
 """V15 lightweight eIDS engine (``eids_view.json`` projection, checks, and clean-room SQLite export)."""
 
 from .checker import DomainPhysicsHook, EidsCheckSummary, check_eids_view
+from .cli import run_eids_check_cli, run_export_eids_db_cli
 from .exporter import (
     STANDARD_TABLES,
     STANDARD_VIEWS,
@@ -53,4 +54,6 @@ __all__ = [
     "compute_value_hash",
     "export_eids_sqlite",
     "project_generic_ir_to_eids",
+    "run_eids_check_cli",
+    "run_export_eids_db_cli",
 ]

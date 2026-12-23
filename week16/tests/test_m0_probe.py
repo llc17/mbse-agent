@@ -17,6 +17,7 @@ import ast
 import copy
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -32,12 +33,14 @@ from m0_probe.run_m0a_physics_probe import (
     build_flight_profiles_svg,
     compute_frozen_l0_sha256,
     eval_l0_momentum_power,
+    eval_propulsion_curve,
     eval_trajectory_and_power,
     evaluate_component_bench,
     evaluate_static_baseline,
     load_and_verify_bench_data,
     simulate_battery_step_python,
     simulate_dynamic_python,
+    summarize_omc_run,
 )
 from m0_probe.run_m0b_sysml_probe import SAMPLES, _verify_value_spans
 
@@ -93,9 +96,71 @@ class TestM0BenchDataAndFits(unittest.TestCase):
         self.assertLessEqual(c2["loocv_interior_max_rel_err_pct"], 5.0)
         self.assertTrue(c2["l0_momentum_fallback"]["monotonic_increasing"])
 
+        # Physical NNLS constraints: c0>=0, c1>=0, c2>0 and strictly non-negative power across thrust sweep
+        for label, comp_res in (("comp1", c1), ("comp2", c2)):
+            co = comp_res["coeffs"]
+            self.assertGreaterEqual(co["c0_w"], 0.0, f"{label} c0_w < 0")
+            self.assertGreaterEqual(co["c1_w_per_n"], 0.0, f"{label} c1_w_per_n < 0")
+            self.assertGreater(co["c2_w_per_n15"], 0.0, f"{label} c2_w_per_n15 <= 0")
+            tuple_c = (co["c0_w"], co["c1_w_per_n"], co["c2_w_per_n15"])
+            for t_n in (0.0, 0.05, 0.1, 0.5, 1.0, 5.0, 15.0):
+                self.assertGreaterEqual(
+                    eval_propulsion_curve(t_n, tuple_c),
+                    0.0,
+                    f"{label} negative extrapolated power at T={t_n} N",
+                )
+
         # Direct monotonicity test on L0 fallback across a thrust sweep
         vals = [eval_l0_momentum_power(t, 0.254, rho, fm, eta_em) for t in (0.5, 2.0, 5.0, 10.0, 15.0)]
         self.assertTrue(all(vals[i] < vals[i + 1] for i in range(len(vals) - 1)))
+
+    def test_mo_parameters_and_ocv_curve_match_frozen_bench_data(self) -> None:
+        mo_text = (_WEEK16_ROOT / "m0_probe" / "MultirotorMissionProbe.mo").read_text(encoding="utf-8")
+        self.assertIn("initial equation", mo_text)
+        self.assertNotIn("initial() and", mo_text)
+
+        param_vals: dict[str, float] = {}
+        for m in re.finditer(r"^\s*parameter\s+(?:Real|Integer)\s+(\w+)\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)", mo_text, re.M):
+            param_vals[m.group(1)] = float(m.group(2))
+
+        env = self.l0["environment"]
+        bat = self.l0["battery_4s_5000mah"]
+        af = self.l0["airframe_and_avionics"]
+        pr = self.l0["propulsion_and_redlines"]
+        bom = self.bench["aircraft_benchmark"]["bom"]
+        expected_params = {
+            "n_rotors": float(bom["num_rotors"]),
+            "m_total": float(bom["dev_kit_mass_without_battery_kg"]) + float(bat["mass_kg_nominal"]),
+            "g": float(env["g_mps2"]),
+            "rho_air": float(env["rho_air_kg_m3"]),
+            "cd_a": float(af["cd_a_m2_nominal"]),
+            "p_avionics": float(af["avionics_power_w_nominal"]),
+            "v_ref": float(self.bench["single_component_1_4s_10in"]["motor_specs"]["v_ref_v"]),
+            "eta_prop_em": float(pr["eta_prop_em_incremental"]),
+            "descent_power_min_ratio": float(pr["descent_power_min_ratio"]),
+            "n_cells": float(bat["cells"]),
+            "c_eff_ah": float(bat["nominal_capacity_ah"]) * float(bat["usable_capacity_ratio_nominal"]),
+            "r_pack": float(bat["r_pack_ohm_nominal"]),
+            "soc_init": float(bat["initial_soc"]),
+            "soc_cutoff": float(bat["soc_cutoff_a"]),
+            "v_cutoff_cell": float(bat["v_cell_cutoff_b_v"]),
+            "i_esc_max": float(pr["i_esc_max_a"]),
+            "i_bat_max": float(pr["i_bus_cont_max_a"]),
+            "v_extrap_ratio": float(pr["v_extrap_warn_ratio"]),
+        }
+        for k, exp_v in expected_params.items():
+            self.assertIn(k, param_vals, f"Missing parameter {k} in MultirotorMissionProbe.mo")
+            self.assertAlmostEqual(param_vals[k], exp_v, places=6, msg=f".mo param mismatch for {k}")
+
+        m_bps = re.search(r"bp_s\[14\]\s*=\s*\{([^}]+)\}", mo_text)
+        m_bpv = re.search(r"bp_v\[14\]\s*=\s*\{([^}]+)\}", mo_text)
+        self.assertIsNotNone(m_bps)
+        self.assertIsNotNone(m_bpv)
+        assert m_bps is not None and m_bpv is not None
+        mo_bps = [float(x.strip()) for x in m_bps.group(1).split(",")]
+        mo_bpv = [float(x.strip()) for x in m_bpv.group(1).split(",")]
+        self.assertEqual(mo_bps, [float(x) for x in bat["ocv_cell_soc_breakpoints"]])
+        self.assertEqual(mo_bpv, [float(x) for x in bat["ocv_cell_voltage_v"]])
 
 
 class TestM0APhysicsEngine(unittest.TestCase):
@@ -140,7 +205,47 @@ class TestM0APhysicsEngine(unittest.TestCase):
         })
         res = simulate_dynamic_python(p, self.bp_s, self.bp_v, dt=0.05)
         self.assertTrue(res["voltage_collapsed"])
+        self.assertTrue(res["undervoltage"])
+        self.assertTrue(res["voltage_extrapolation_warn"])
         self.assertLess(res["t_end_s"], 15.0)
+
+        # Independent time-series fallback in summarize_omc_run catches redlines even if discrete flags stayed 0
+        sc_mock = {"id": "ts_fallback_probe", "group": "test", "params": p}
+        cols_mock = {
+            "time": [0.0, 0.5],
+            "soc": [1.0, 0.99],
+            "v_bus": [13.1, 12.8],
+            "v_oc": [16.8, 16.7],
+            "delta": [5.0, 0.0005],
+            "i_pack": [65.0, 70.0],
+            "i_esc": [21.5, 22.0],
+            "p_load": [850.0, 896.0],
+            "t_motor": [9.5, 9.8],
+            "t_max_avail": [8.7, 8.3],
+            "e_ocv_j": [0.0, 560.0],
+            "e_load_j": [0.0, 440.0],
+            "e_int_j": [0.0, 120.0],
+            "e_pload_j": [0.0, 440.0],
+            "q_discharged_as": [0.0, 171.0],
+            "voltage_collapsed": [0.0, 0.0],
+            "thrust_saturated": [0.0, 0.0],
+            "esc_overcurrent": [0.0, 0.0],
+            "undervoltage": [0.0, 0.0],
+            "c_rate_exceeded": [0.0, 0.0],
+            "voltage_extrapolation_warn": [0.0, 0.0],
+            "t_soc_cutoff": [-1.0, -1.0],
+            "t_v_cutoff": [-1.0, -1.0],
+        }
+        summ = summarize_omc_run(sc_mock, cols_mock)
+        self.assertTrue(summ["flags"]["voltage_collapsed"])
+        self.assertTrue(summ["flags"]["undervoltage"])
+        self.assertTrue(summ["flags"]["c_rate_exceeded"])
+        self.assertTrue(summ["flags"]["esc_overcurrent"])
+        self.assertTrue(summ["flags"]["thrust_saturated"])
+        self.assertTrue(summ["voltage_extrapolation_warn"])
+        self.assertEqual(summ["t_v_cutoff_s"], 0.0)
+        self.assertEqual(summ["t_v_cutoff_min"], 0.0)
+        self.assertFalse(summ["redline_source_check"]["consistent"])
 
     def test_descent_power_clamp_and_extrapolation_warning(self) -> None:
         p = dict(self.base)
@@ -174,16 +279,19 @@ class TestM0APhysicsEngine(unittest.TestCase):
         res_ext = simulate_dynamic_python(p_ext, self.bp_s, self.bp_v, dt=0.5, t_max=300.0)
         self.assertTrue(res_ext["voltage_extrapolation_warn"])
 
-    def test_static_vs_dynamic_same_power_model_case_b(self) -> None:
+    def test_static_vs_dynamic_cases_a_b_r_sweep_and_c(self) -> None:
         dry_kg = float(self.bench["aircraft_benchmark"]["bom"]["dev_kit_mass_without_battery_kg"])
         bat_kg = float(self.l0["battery_4s_5000mah"]["mass_kg_nominal"])
-        mc = self.l0["mission_cases"]["case_b_dynamic_trap"]
-        for bound in (0, 1):
+        r_nom = float(self.l0["battery_4s_5000mah"]["r_pack_ohm_nominal"])
+
+        def _mission_p(case_key: str, bound: int, r_mult: float = 1.0) -> dict[str, float | int]:
+            mc = self.l0["mission_cases"][case_key]
             p = dict(self.base)
             p.update({
                 "mode": 1,
                 "forward_power_bound": bound,
                 "m_total": dry_kg + bat_kg + float(mc["payload_kg"]),
+                "r_pack": round(r_nom * r_mult, 6),
                 "z_cruise": mc["z_cruise_m"],
                 "v_climb": mc["v_climb_mps"],
                 "v_descent": mc["v_descent_mps"],
@@ -193,11 +301,79 @@ class TestM0APhysicsEngine(unittest.TestCase):
                 "a_z_max": mc["a_z_max_mps2"],
                 "a_x_max": mc["a_x_max_mps2"],
             })
-            st = evaluate_static_baseline(p)
-            dy = simulate_dynamic_python(p, self.bp_s, self.bp_v, dt=0.25)
-            self.assertEqual(st["verdict"], "PASS", f"Static should PASS on Case B bound={bound}")
-            self.assertTrue(dy["undervoltage"], f"Dynamic should catch undervoltage on Case B bound={bound}")
-            self.assertLess(dy["v_bus_min_v"], 14.0)
+            return p
+
+        for bound in (0, 1):
+            # Case A: both static & dynamic PASS
+            pa = _mission_p("case_a_normal", bound, 1.0)
+            self.assertEqual(evaluate_static_baseline(pa)["verdict"], "PASS")
+            dya = simulate_dynamic_python(pa, self.bp_s, self.bp_v, dt=0.25)
+            self.assertFalse(dya["undervoltage"])
+            self.assertFalse(dya["thrust_saturated"])
+            self.assertFalse(dya["c_rate_exceeded"])
+            self.assertGreater(dya["soc_end"], float(pa["soc_cutoff"]))
+
+            # Case B @ 0.5x R_pack (25 mOhm): static PASS & dynamic PASS
+            pb_050 = _mission_p("case_b_dynamic_trap", bound, 0.5)
+            self.assertEqual(evaluate_static_baseline(pb_050)["verdict"], "PASS")
+            dyb_050 = simulate_dynamic_python(pb_050, self.bp_s, self.bp_v, dt=0.25)
+            self.assertFalse(dyb_050["undervoltage"], f"Case B 0.5xR should PASS bound={bound}")
+            self.assertGreater(dyb_050["v_bus_min_v"], 14.0)
+
+            # Case B @ 0.75x R_pack (37.5 mOhm): static PASS & dynamic undervoltage FAIL
+            pb_075 = _mission_p("case_b_dynamic_trap", bound, 0.75)
+            self.assertEqual(evaluate_static_baseline(pb_075)["verdict"], "PASS")
+            dyb_075 = simulate_dynamic_python(pb_075, self.bp_s, self.bp_v, dt=0.25)
+            self.assertTrue(dyb_075["undervoltage"], f"Case B 0.75xR should FAIL undervoltage bound={bound}")
+            self.assertLess(dyb_075["v_bus_min_v"], 14.0)
+
+            # Case B @ 1.0x R_pack (50 mOhm): static PASS & dynamic undervoltage FAIL
+            pb_100 = _mission_p("case_b_dynamic_trap", bound, 1.0)
+            self.assertEqual(evaluate_static_baseline(pb_100)["verdict"], "PASS")
+            dyb_100 = simulate_dynamic_python(pb_100, self.bp_s, self.bp_v, dt=0.25)
+            self.assertTrue(dyb_100["undervoltage"], f"Case B 1.0xR should FAIL undervoltage bound={bound}")
+            self.assertLess(dyb_100["v_bus_min_v"], 14.0)
+
+            # Case C: both static & dynamic FAIL
+            pc = _mission_p("case_c_overload", bound, 1.0)
+            self.assertEqual(evaluate_static_baseline(pc)["verdict"], "FAIL")
+            dyc = simulate_dynamic_python(pc, self.bp_s, self.bp_v, dt=0.25)
+            self.assertTrue(dyc["thrust_saturated"])
+            self.assertTrue(dyc["undervoltage"])
+            self.assertTrue(dyc["c_rate_exceeded"])
+
+    def test_m0a_omc_report_collapse_and_mode1_dual_solver_consistency(self) -> None:
+        report_path = _WEEK16_ROOT / "m0_probe" / "out" / "m0a_report.json"
+        self.assertTrue(report_path.is_file(), f"Expected refreshed M0-a report at {report_path}")
+        rep = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(rep["frozen_l0_sha256"], self.bench["frozen_l0_sha256"])
+        self.assertEqual(rep["gate"]["status"], "PASS", rep["gate"])
+        self.assertTrue(rep["all_redlines_consistent"])
+        self.assertTrue(rep["omc_return_codes"])
+        self.assertTrue(all(rc == 0 for rc in rep["omc_return_codes"].values()))
+
+        # collapse_probe must report voltage_collapsed=True, undervoltage=True, voltage_extrapolation_warn=True
+        cp = rep["collapse_probe"]
+        self.assertTrue(cp["flags"]["voltage_collapsed"])
+        self.assertTrue(cp["flags"]["undervoltage"])
+        self.assertTrue(cp["voltage_extrapolation_warn"])
+        self.assertTrue(cp["redline_source_check"]["omc_discrete"]["undervoltage"])
+        self.assertTrue(cp["redline_source_check"]["omc_discrete"]["voltage_extrapolation_warn"])
+
+        # Dual-solver mode=0 and mode=1 cross-checks must both PASS with <0.5% diff
+        self.assertTrue(rep["dual_solver_crosscheck"]["passed"])
+        ds_m1 = rep["dual_solver_crosscheck_mode1"]
+        self.assertTrue(ds_m1["passed"], ds_m1)
+        self.assertTrue(ds_m1["flags_match"])
+        self.assertLess(ds_m1["soc_end_rel_diff_pct"], 0.5)
+        self.assertLess(ds_m1["v_bus_min_rel_diff_pct"], 0.5)
+        self.assertLess(ds_m1["i_pack_max_rel_diff_pct"], 0.5)
+
+        # Component 2 NNLS coefficients must be non-negative in refreshed report
+        c2_co = rep["component_fits"]["component_2"]["coeffs"]
+        self.assertGreaterEqual(c2_co["c0_w"], 0.0)
+        self.assertGreaterEqual(c2_co["c1_w_per_n"], 0.0)
+        self.assertGreater(c2_co["c2_w_per_n15"], 0.0)
 
     def test_offline_svg_generation_and_structure(self) -> None:
         dummy_series = {

@@ -10,9 +10,40 @@ Zero dependency on ``v14_*`` or any concrete domain pack.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any
+import re
+from typing import Any, Iterator
 
 from .parser import SourceSpan
+
+_RE_DATA_LINK = re.compile(
+    r"\b(?:data|datalink|telemetry|nav|gps|gnss|radio|uplink|downlink|uart|can|canbus|i2c|spi|eth|ethernet|mavlink|sbus|ibus|rs232|rs485)\b"
+)
+_RE_CONTROL_SIGNAL = re.compile(r"\b(?:signal|pwm|control|ctrl|dshot|oneshot|ppm|cmd)\b")
+_RE_LOGIC_POWER = re.compile(r"\b(?:logic|aux|bec|3v3|3\.3v|5v|12v)\b")
+_RE_POWER_BUS = re.compile(r"\b(?:power|dcbus|pwr|phase|battery|bat|vbat|bus)\b")
+_RE_MECH_LOAD = re.compile(
+    r"\b(?:mech|mount|rotor|force|torque|shaft|thrust|hub|joint|revolute|prismatic|fixed)\b"
+)
+
+
+def _tokenize_domain_text(text: str) -> str:
+    """Split CamelCase / snake_case identifiers into lowercase word-boundary tokens.
+
+    Preserves voltage tokens such as ``5v``, ``12v``, ``25v`` and protocol tokens like ``i2c`` / ``rs485``.
+    """
+    s = re.sub(r"[_/\-]+", " ", text)
+    s = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s)
+    s = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", s)
+    s = re.sub(r"(?<=[a-zA-Z])(?=\d+(?:\.\d+)?[vV](?:\b|(?=[A-Z_])))", " ", s)
+    s = re.sub(r"(?<=\d[vV])(?=[A-Z][a-z])", " ", s)
+    return s.lower()
+
+
+def _normalize_explicit_domain(raw: str) -> str:
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return ""
+    return cleaned
 
 
 def flip_direction(direction: str) -> str:
@@ -27,18 +58,31 @@ def flip_direction(direction: str) -> str:
     return ""
 
 
-def infer_port_category(port_def_name: str, item_types: list[str] | tuple[str, ...] = ()) -> str:
-    """Classify a port into a canonical visual/engineering category from its type/item names."""
-    hay = " ".join([port_def_name, *item_types]).lower()
-    if any(k in hay for k in ("logic", "aux", "regulated5v", "regulated12v", "bec", "5v", "12v")):
-        return "logic_power"
-    if any(k in hay for k in ("power", "dcbus", "pwr", "phase", "battery", "bus")):
-        return "power_bus"
-    if any(k in hay for k in ("signal", "pwm", "control", "ctrl")):
-        return "control_signal"
-    if any(k in hay for k in ("data", "telemetry", "nav", "gps", "gnss", "radio", "link", "uart", "can")):
+def infer_port_category(
+    port_def_name: str,
+    item_types: list[str] | tuple[str, ...] = (),
+    *,
+    explicit_domain: str = "",
+) -> str:
+    """Classify a port into a canonical visual/engineering category.
+
+    Priority: explicit ``@PortDomain`` metadata > word-boundary heuristics
+    (``data_link`` before ``power_bus`` so ``CanBusPort`` / ``I2cBusPort`` are data links,
+    and ``\\b5v\\b`` so ``PowerBus25VPort`` is ``power_bus`` instead of ``logic_power``).
+    """
+    exp = _normalize_explicit_domain(explicit_domain)
+    if exp:
+        return exp
+    hay = _tokenize_domain_text(" ".join([port_def_name, *item_types]))
+    if _RE_DATA_LINK.search(hay):
         return "data_link"
-    if any(k in hay for k in ("mech", "mount", "rotor", "force", "torque", "shaft", "thrust", "hub", "joint")):
+    if _RE_CONTROL_SIGNAL.search(hay):
+        return "control_signal"
+    if _RE_LOGIC_POWER.search(hay):
+        return "logic_power"
+    if _RE_POWER_BUS.search(hay):
+        return "power_bus"
+    if _RE_MECH_LOAD.search(hay):
         return "mech_load"
     return "generic"
 
@@ -47,24 +91,32 @@ def infer_interface_category(
     interface_def_name: str,
     src_port_category: str = "",
     tgt_port_category: str = "",
+    *,
+    explicit_domain: str = "",
 ) -> str:
-    """Classify an interface edge into a visual/semantic category."""
-    low = interface_def_name.lower()
-    if any(k in low for k in ("logic", "aux", "5v", "12v", "bec")):
-        return "logic_power"
-    if any(k in low for k in ("power", "bus")):
-        return "power_bus"
-    if any(k in low for k in ("control", "signal", "pwm")):
-        return "control_signal"
-    if any(k in low for k in ("data", "telemetry", "link", "nav")):
+    """Classify an interface edge into a visual/semantic category.
+
+    Unknown interfaces fall back to ``"generic"`` rather than forcing ``"mech_load"``.
+    """
+    exp = _normalize_explicit_domain(explicit_domain)
+    if exp:
+        return exp
+    hay = _tokenize_domain_text(interface_def_name)
+    if _RE_DATA_LINK.search(hay):
         return "data_link"
-    if any(k in low for k in ("mech", "mount", "joint", "revolute", "prismatic", "fixed")):
+    if _RE_CONTROL_SIGNAL.search(hay):
+        return "control_signal"
+    if _RE_LOGIC_POWER.search(hay):
+        return "logic_power"
+    if _RE_POWER_BUS.search(hay):
+        return "power_bus"
+    if _RE_MECH_LOAD.search(hay):
         return "mech_load"
     if src_port_category and src_port_category != "generic":
         return src_port_category
     if tgt_port_category and tgt_port_category != "generic":
         return tgt_port_category
-    return "mech_load"
+    return "generic"
 
 
 @dataclass
@@ -102,6 +154,7 @@ class PortDefIR:
     name: str
     features: list[PortFeatureIR] = field(default_factory=list)
     doc: str = ""
+    explicit_domain: str = ""
     span: SourceSpan | None = None
 
     def primary_direction(self, *, conjugated: bool = False) -> str:
@@ -133,6 +186,7 @@ class PortUsageIR:
     effective_direction: str = ""  # "in" | "out" | "inout" | ""
     effective_features: list[PortFeatureIR] = field(default_factory=list)
     category: str = "generic"
+    explicit_domain: str = ""
     span: SourceSpan | None = None
 
     def feature_by_name(self, feature_name: str) -> PortFeatureIR | None:
@@ -157,10 +211,14 @@ class GenericScalarAttr:
     is_default: bool = False
     locked: bool = False
     lock_source: str | None = None
-    origin_level: str | None = None  # "L0" | "L1" | "L2" | None
+    origin_level: str | None = None  # "L0" | "L1" | "L2" | "user" | "derived" | None
     origin_ref: str | None = None
     attr_span: SourceSpan | None = None
     value_span: SourceSpan | None = None
+    origin_meta_span: SourceSpan | None = None
+    origin_has_ref_id: bool = False
+    locked_meta_span: SourceSpan | None = None
+    body_span: SourceSpan | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -172,6 +230,7 @@ class PartDefIR:
     doc: str = ""
     default_attrs: dict[str, GenericScalarAttr] = field(default_factory=dict)
     ports: list[PortUsageIR] = field(default_factory=list)
+    is_composite: bool = False
     span: SourceSpan | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -189,6 +248,8 @@ class UnitNode:
     equivalent_count: int = 1
     equivalent_members: list[str] = field(default_factory=list)
     equivalent_note: str = ""
+    parent_unit: str | None = None
+    children: list[UnitNode] = field(default_factory=list)
     span: SourceSpan | None = None
 
     def port_by_name(self, port_name: str) -> PortUsageIR | None:
@@ -217,6 +278,7 @@ class InterfaceDefIR:
     name: str
     ends: list[InterfaceEndDefIR] = field(default_factory=list)
     doc: str = ""
+    explicit_domain: str = ""
     span: SourceSpan | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -233,7 +295,7 @@ class InterfaceEdge:
     target_unit: str
     target_port: str
     kind: str = "interface"  # "interface" | "connection"
-    category: str = "mech_load"
+    category: str = "generic"
     span: SourceSpan | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -326,29 +388,54 @@ class GenericSystemIR:
     raw_satisfy_refs: list[tuple[str, str, SourceSpan | None]] = field(default_factory=list)
     raw_verify_refs: list[tuple[str, str, SourceSpan | None]] = field(default_factory=list)
 
+    def iter_all_units(self) -> Iterator[UnitNode]:
+        """Yield top-level units and all nested descendant units in pre-order."""
+        def _walk(nodes: list[UnitNode]) -> Iterator[UnitNode]:
+            for node in nodes:
+                yield node
+                if node.children:
+                    yield from _walk(node.children)
+        yield from _walk(self.units)
+
     def unit_map(self) -> dict[str, UnitNode]:
-        return {u.usage_name: u for u in self.units}
+        """Map unit names (and full dotted paths for nested units) to ``UnitNode``."""
+        mapping: dict[str, UnitNode] = {}
+
+        def _visit(nodes: list[UnitNode], prefix: str) -> None:
+            for u in nodes:
+                full = f"{prefix}.{u.usage_name}" if prefix else u.usage_name
+                mapping[full] = u
+                if u.usage_name not in mapping:
+                    mapping[u.usage_name] = u
+                if u.children:
+                    _visit(u.children, full)
+
+        _visit(self.units, "")
+        return mapping
 
     def find_scalar(self, path: str) -> GenericScalarAttr | None:
-        """Locate a scalar attribute by canonical path (``unit.attr``, ``Mission.attr``, ``PartDef.attr``)."""
+        """Locate a scalar attribute by canonical path (``unit.attr``, ``parent.child.attr``, ``Mission.attr``, ``PartDef.attr``)."""
         if path in self.mission_attrs:
             return self.mission_attrs[path]
         if "." in path:
-            owner, attr_name = path.split(".", 1)
-            for u in self.units:
-                if u.usage_name == owner or u.short_name == owner:
+            owner_path, attr_name = path.rsplit(".", 1)
+            umap = self.unit_map()
+            if owner_path in umap and attr_name in umap[owner_path].attrs:
+                return umap[owner_path].attrs[attr_name]
+            for u in self.iter_all_units():
+                if u.usage_name == owner_path or u.short_name == owner_path:
                     if attr_name in u.attrs:
                         return u.attrs[attr_name]
-            if owner in self.part_defs and attr_name in self.part_defs[owner].default_attrs:
-                return self.part_defs[owner].default_attrs[attr_name]
+            if owner_path in self.part_defs and attr_name in self.part_defs[owner_path].default_attrs:
+                return self.part_defs[owner_path].default_attrs[attr_name]
             for mk, mv in self.mission_attrs.items():
-                if mk.lower() == path.lower() or (mv.owner_id == owner and mv.name == attr_name):
+                if mk.lower() == path.lower() or (mv.owner_id == owner_path and mv.name == attr_name):
                     return mv
         return None
 
     def all_attr_paths(self) -> list[str]:
         paths: list[str] = list(self.mission_attrs.keys())
-        for u in self.units:
+        for u in self.iter_all_units():
             for a in u.attrs.values():
                 paths.append(a.path)
         return paths

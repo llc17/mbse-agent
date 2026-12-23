@@ -202,7 +202,8 @@ package MultirotorUAV_Hexacopter_3xStress {
 
     package Mission {
         private import Library::*;
-        attribute payloadMassKg : Real = 1.20 { @Locked { source = "user"; } }
+        // 1.20 kg 光电吊舱已作为部件 <U7> gimbal.massKg 单一口径计入整机 BOM，此处仅计 BOM 外附加任务载荷（消除 +1.20 kg 双计）
+        attribute payloadMassKg : Real = 0.0 { @Locked { source = "user"; } }
         attribute cruiseRangeM : Real = 2500.0 { @Locked { source = "user"; } }
         attribute cruiseSpeedMps : Real = 10.0 { @Locked { source = "user"; } }
         attribute cruiseAltM : Real = 60.0 { @Locked { source = "user"; } }
@@ -254,7 +255,7 @@ package MultirotorUAV_Hexacopter_3xStress {
                 :>> massKg = 0.028;
             }
             part <U7> gimbal : PayloadGimbal {
-                doc /* 三轴光电巡检吊舱任务载荷 */
+                doc /* 三轴光电巡检吊舱任务载荷（全机唯一载荷质量计量口径 1.200 kg） */
                 :>> massKg = 1.200 { @Locked { source = "user"; } }
                 :>> powerW = 12.0 { @Origin { level = "L0"; refId = "hex_stress"; } }
             }

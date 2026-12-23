@@ -82,6 +82,7 @@ EDGE_PALETTE: dict[str, tuple[str, str, str]] = {
     "control_signal": ("#2563eb", "1.7", "6,4"),
     "data_link": ("#7c3aed", "1.7", "5,3"),
     "mech_load": ("#475569", "2.1", ""),
+    "generic": ("#64748b", "1.8", ""),
     "flow_isolated": ("#0284c7", "1.6", "4,3"),
     # Mechanical joint & requirement styles
     "revolute": ("#1d4ed8", "2.0", ""),
@@ -97,6 +98,7 @@ PORT_CATEGORY_COLORS: dict[str, str] = {
     "control_signal": "#2563eb",
     "data_link": "#7c3aed",
     "mech_load": "#475569",
+    "generic": "#64748b",
 }
 
 FONT_FAMILY = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", Arial, sans-serif'

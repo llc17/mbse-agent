@@ -129,10 +129,14 @@ class StairClimberPack:
         *,
         project_dir: Path | None = None,
     ) -> int:
-        if command in ("eids-check", "export-eids-db"):
-            import v15
+        if command == "eids-check":
+            from mbse_core.eids.cli import run_eids_check_cli
 
-            return int(v15.main([command, *argv]))
+            return int(run_eids_check_cli(argv, pack=self))
+        if command == "export-eids-db":
+            from mbse_core.eids.cli import run_export_eids_db_cli
+
+            return int(run_export_eids_db_cli(argv, pack=self))
         import v14
 
         return int(v14.main([command, *argv]))

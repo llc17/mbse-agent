@@ -23,19 +23,28 @@ WEEK16_DIR = Path(__file__).resolve().parent
 if str(WEEK16_DIR) not in sys.path:
     sys.path.insert(0, str(WEEK16_DIR))
 
-from mbse_core.eids import EidsView, export_eids_sqlite  # noqa: E402
+from mbse_core.eids.cli import run_eids_check_cli, run_export_eids_db_cli  # noqa: E402
 from mbse_core.registry import DomainRegistry, UnknownDomainError  # noqa: E402
-from mbse_core.sysml.parser import ensure_parser_warmed  # noqa: E402
 from mbse_core.runtime.project_store import (  # noqa: E402
     PROJECTS_ROOT,
     ProjectIdentityError,
     ProjectPathError,
     ReadonlyLegacyPathError,
-    assert_writable_project_dir,
     is_readonly_legacy_path,
     resolve_project_path,
 )
 from packs.bootstrap import create_default_registry  # noqa: E402
+
+_PLATFORM_COMMANDS: frozenset[str] = frozenset({
+    "domains",
+    "doctor",
+    "new",
+    "eids-check",
+    "export-eids-db",
+    "chat",
+    "diagram",
+    "help",
+})
 
 PROJECT_READONLY_COMMANDS: frozenset[str] = frozenset({
     "status",
@@ -337,17 +346,39 @@ def _cmd_new(argv: list[str], registry: DomainRegistry) -> int:
     return 0
 
 
+def _collect_registered_pack_commands(registry: DomainRegistry) -> set[str]:
+    """Dynamically aggregate all project-routed commands declared by registered domain packs."""
+    cmds: set[str] = set(PROJECT_ROUTED_COMMANDS)
+    for desc in registry.list_domains():
+        for cmd in desc.supported_commands:
+            if cmd and cmd not in _PLATFORM_COMMANDS:
+                cmds.add(cmd)
+    return cmds
+
+
+def _select_pack_for_command(command: str, registry: DomainRegistry):
+    """Select the pack best matching *command* when no existing project manifest is available (e.g. ``--help``)."""
+    default_id = registry.default_domain_id()
+    default_pack = registry.get(default_id)
+    if command in default_pack.descriptor.supported_commands:
+        return default_pack
+    for desc in registry.list_domains():
+        if command in desc.supported_commands:
+            return registry.get(desc.domain_id)
+    return default_pack
+
+
 def _cmd_project_routed(command: str, rest: list[str], registry: DomainRegistry) -> int:
     if any(tok in ("-h", "--help") for tok in rest):
-        return registry.get(registry.default_domain_id()).dispatch_cli(command, rest)
+        return int(_select_pack_for_command(command, registry).dispatch_cli(command, rest))
 
     proj_arg = _extract_positional_project_arg(rest)
     if proj_arg is None:
         # Let downstream argparse emit its normal usage error
-        return registry.get(registry.default_domain_id()).dispatch_cli(command, rest)
+        return int(_select_pack_for_command(command, registry).dispatch_cli(command, rest))
 
     is_write = (
-        command in PROJECT_WRITE_COMMANDS
+        command not in PROJECT_READONLY_COMMANDS
         or (command == "diagnose" and "--save" in rest)
         or (command == "judge" and "--recompute" in rest)
     )
@@ -369,145 +400,49 @@ def _cmd_project_routed(command: str, rest: list[str], registry: DomainRegistry)
             return 2
         except (ProjectIdentityError, ProjectPathError) as exc:
             if command == "build-sysml":
-                pack = registry.get(registry.default_domain_id())
+                pack = _select_pack_for_command(command, registry)
             else:
                 print(f"错误：{exc}", file=sys.stderr)
                 return 2
+    elif command == "build-sysml":
+        pack = _select_pack_for_command(command, registry)
     else:
-        if command == "build-sysml":
-            pack = registry.get(registry.default_domain_id())
-        else:
-            pack = registry.get(registry.default_domain_id())
+        print(f"错误：未找到项目目录（请先使用 v15 new 创建项目或核对路径）：{project_dir}", file=sys.stderr)
+        return 1
 
     return int(pack.dispatch_cli(command, rest, project_dir=project_dir))
 
 
 def _cmd_eids_check(argv: list[str], registry: DomainRegistry) -> int:
-    parser = argparse.ArgumentParser(
-        prog="v15 eids-check",
-        description="从规范 model.sysml 单向投影轻量 eIDS 视图并执行来源/哈希/覆盖度体检。",
-    )
-    parser.add_argument("project", metavar="项目名或目录")
-    parser.add_argument("--json", dest="as_json", action="store_true", help="输出结构化 JSON 结果")
-    parser.add_argument("--no-write", dest="no_write", action="store_true", help="只读模式，不写回 eids_view.json")
-    args = parser.parse_args(argv)
-
-    write_json = not args.no_write
-    try:
-        project_dir = resolve_project_path(args.project, must_be_writable=write_json)
-        if write_json and is_readonly_legacy_path(project_dir):
-            raise ReadonlyLegacyPathError(
-                f"禁止对只读历史基线目录（week14/week15）写入 eids_view.json（可加 --no-write 只读体检）：{project_dir}"
-            )
-        pack, manifest = registry.resolve_for_project(project_dir, allow_legacy_fallback=True)
-    except (ProjectPathError, ReadonlyLegacyPathError, ProjectIdentityError, UnknownDomainError) as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 2 if isinstance(exc, (UnknownDomainError, ProjectIdentityError)) else 1
-
-    ensure_parser_warmed(announce=not args.as_json)
-    res = pack.build_eids(project_dir, write_json=write_json)
-    payload = {
-        "schema": "v15_eids_check_v1",
-        "domain": manifest.domain,
-        "project_dir": str(project_dir),
-        "status": res.status,
-        "eids_json_path": str(res.eids_json_path) if res.eids_json_path else None,
-        "error_count": res.error_count,
-        "warn_count": res.warn_count,
-        "summary": res.summary,
-        "counts": (res.details or {}).get("counts", {}),
-        "check": (res.details or {}).get("check", {}),
-    }
-    if args.as_json:
-        _print_json(payload)
-    else:
-        print(f"[eIDS体检] {res.status} · {res.summary}")
-        if res.eids_json_path:
-            print(f"  已写入：{res.eids_json_path}")
-        for f in ((res.details or {}).get("check") or {}).get("findings", [])[:15]:
-            print(f"  [{f.get('severity')}] {f.get('rule_id')} {f.get('target')}: {f.get('message')}")
-    return 0 if res.status in ("PASS", "WARN") else 1
+    return run_eids_check_cli(argv, registry=registry)
 
 
 def _cmd_export_eids_db(argv: list[str], registry: DomainRegistry) -> int:
-    parser = argparse.ArgumentParser(
-        prog="v15 export-eids-db",
-        description="单向原子导出轻量 eIDS 通用 12 表 + 3 视图 SQLite 数据库。",
-    )
-    parser.add_argument("project", metavar="项目名或目录")
-    parser.add_argument("--out", dest="out_path", type=Path, default=None, metavar="输出.sqlite", help="可选输出路径（默认 <项目>/eids_export.sqlite）")
-    parser.add_argument("--json", dest="as_json", action="store_true", help="输出结构化 JSON 结果")
-    args = parser.parse_args(argv)
-
-    try:
-        project_dir = resolve_project_path(args.project, must_be_writable=(args.out_path is None))
-        target_db = (args.out_path if args.out_path is not None else (project_dir / "eids_export.sqlite")).resolve()
-        assert_writable_project_dir(target_db.parent)
-        pack, manifest = registry.resolve_for_project(project_dir, allow_legacy_fallback=True)
-    except (ProjectPathError, ReadonlyLegacyPathError, ProjectIdentityError, UnknownDomainError) as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 2 if isinstance(exc, (UnknownDomainError, ProjectIdentityError)) else 1
-
-    ensure_parser_warmed(announce=not args.as_json)
-    write_project_json = not is_readonly_legacy_path(project_dir) and args.out_path is None
-    res = pack.build_eids(project_dir, write_json=write_project_json)
-    if res.status == "ERROR":
-        if args.as_json:
-            _print_json({"schema": "v15_eids_export_v1", "status": "ERROR", "summary": res.summary})
-        else:
-            print(f"错误：{res.summary}", file=sys.stderr)
-        return 1
-
-    raw_view = (res.details or {}).get("eids_view")
-    if isinstance(raw_view, dict):
-        eids_view = EidsView.from_dict(raw_view)
-    elif res.eids_json_path and res.eids_json_path.is_file():
-        eids_view = EidsView.read_json(res.eids_json_path)
-    else:
-        print("错误：领域包未返回可导出的 eIDS 视图数据。", file=sys.stderr)
-        return 1
-
-    report = export_eids_sqlite(eids_view, target_db)
-    payload = {
-        "schema": "v15_eids_export_v1",
-        "status": "PASS" if res.error_count == 0 else "WARN_WITH_ERRORS",
-        "domain": manifest.domain,
-        "project_dir": str(project_dir),
-        "eids_status": res.status,
-        "error_count": res.error_count,
-        "warn_count": res.warn_count,
-        "export": report.to_dict(),
-    }
-    if args.as_json:
-        _print_json(payload)
-    else:
-        print(
-            f"[eIDS导出] 已原子写出 SQLite：{report.db_path} "
-            f"({report.table_count} 表 / {report.view_count} 视图 / FK={'OK' if report.foreign_keys_ok else 'FAIL'})"
-        )
-        print(f"  视图行数：{report.view_row_counts}")
-    return 0
+    return run_export_eids_db_cli(argv, registry=registry)
 
 
 def _print_help(registry: DomainRegistry) -> None:
     domains_str = ", ".join(registry.domain_ids()) or "(空)"
+    extra_cmds = sorted(_collect_registered_pack_commands(registry) - set(PROJECT_ROUTED_COMMANDS))
+    extra_line = f"\n已注册领域扩展命令：{', '.join(extra_cmds)}\n" if extra_cmds else ""
     print(
         "V15 多领域 MBSE 统一 CLI 入口（按 project.json 自动路由领域包）\n\n"
         f"当前已注册领域：{domains_str}\n\n"
         "平台级命令：\n"
-        "  v15 domains [--json]                           列出已注册领域包\n"
-        "  v15 doctor [--json] [--full-v14]               运行平台环境与领域包自检\n"
-        "  v15 new <项目名> [--domain <id>] [...]         新建项目并写入 project.json\n"
-        "  v15 chat [项目名或目录]                        进入 V15 选领域转交交互外壳\n"
-        "  v15 eids-check <项目> [--json] [--no-write]    轻量 eIDS 投影与来源/哈希体检\n"
-        "  v15 export-eids-db <项目> [--out <db>] [--json] 单向导出通用 12 表 + 3 视图 SQLite\n"
-        "  v15 diagram [...]                              离线四视图出图工具\n\n"
-        "按项目身份证自动路由的生命周期命令（兼容无 project.json 的历史 V14 爬楼车项目只读回退）：\n"
+        "  v15 domains [--json]                                        列出已注册领域包\n"
+        "  v15 doctor [--json] [--full-v14]                            运行平台环境与领域包自检\n"
+        "  v15 new <项目名> [--domain <id>] [...]                      新建项目并写入 project.json\n"
+        "  v15 chat [项目名或目录]                                     进入 V15 选领域转交交互外壳\n"
+        "  v15 eids-check <项目> [--json] [--no-write]                 轻量 eIDS 投影与来源/哈希体检\n"
+        "  v15 export-eids-db <项目> [--out <db>] [--allow-errors] [--json] 单向导出通用 12 表 + 3 视图 SQLite\n"
+        "  v15 diagram [...]                                           离线四视图出图工具\n\n"
+        "按项目身份证自动路由的生命周期命令（兼容历史 V14 爬楼车项目只读回退）：\n"
         "  status, authorize, read, preview, design, correct-design, review,\n"
         "  inspect-design, build-sysml, studio, confirm, generate (assemble),\n"
         "  sync, budget-status, patch, check-sources, parse, omc-run, compile,\n"
         "  simulate, readback, judge, judge-overlay, diagnose, follow-up,\n"
-        "  reopen, improve-control, readback-drill\n"
+        "  reopen, improve-control, readback-drill"
+        f"{extra_line}\n"
     )
 
 
@@ -541,7 +476,7 @@ def main(
         import v14_diagram
 
         return int(v14_diagram.main(rest))
-    if cmd in PROJECT_ROUTED_COMMANDS:
+    if cmd in _collect_registered_pack_commands(reg):
         return _cmd_project_routed(cmd, rest, reg)
 
     print(f"错误：未识别的 v15 子命令：{cmd!r}（运行 v15 --help 查看支持命令）", file=sys.stderr)

@@ -65,15 +65,16 @@ TEMPLATE_XLSX = WEEK16_DIR / "outputs" / "正式规格表" / "爬楼小车规格
 class _DummySecondPack:
     """Synthetic second domain pack proving DomainRegistry routes independently of stair_climber."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, eids_error_count: int = 0) -> None:
         self.dispatched: list[tuple[str, list[str], Path | None]] = []
         self.chat_projects: list[Path | None] = []
+        self._eids_error_count = eids_error_count
         self._descriptor = PackDescriptor(
             domain_id="uav_quadrotor",
             display_name="四旋翼无人机（测试替身）",
             pack_version="0.1.0",
             description="用于验证多领域注册与自动路由的离线测试领域包",
-            supported_commands=("status", "check-sources"),
+            supported_commands=("status", "check-sources", "uav-sizing"),
             status="experimental",
         )
 
@@ -121,7 +122,34 @@ class _DummySecondPack:
         return SysmlBuildResult(status="ok", sysml_path=project_dir / "model.sysml", parse_mode="SLL", ir_kind="generic_v15")
 
     def build_eids(self, project_dir: Path, **kwargs) -> EidsResult:
-        return EidsResult(status="PASS", eids_json_path=project_dir / "eids_view.json", error_count=0, warn_count=0, summary="ok")
+        from mbse_core.eids import EIDS_AUTHORITY, EIDS_SCHEMA_VERSION, EidsView
+
+        view = EidsView(
+            schema_version=EIDS_SCHEMA_VERSION,
+            authority=EIDS_AUTHORITY,
+            domain=self.domain_id,
+            meta={"package_name": "DummyUAV"},
+        )
+        if self._eids_error_count > 0:
+            return EidsResult(
+                status="FAIL",
+                eids_json_path=None,
+                error_count=self._eids_error_count,
+                warn_count=0,
+                summary=f"存在 {self._eids_error_count} 项 eIDS ERROR",
+                details={
+                    "eids_view": view.to_dict(),
+                    "check": {"status": "FAIL", "error_count": self._eids_error_count, "warn_count": 0, "findings": []},
+                },
+            )
+        return EidsResult(
+            status="PASS",
+            eids_json_path=project_dir / "eids_view.json",
+            error_count=0,
+            warn_count=0,
+            summary="ok",
+            details={"eids_view": view.to_dict()},
+        )
 
     def assemble_modelica(self, project_dir: Path, **kwargs) -> ModelicaAssembleResult:
         return ModelicaAssembleResult(status="PASS", modelica_path=project_dir / "model.mo")
@@ -228,10 +256,10 @@ class TestM1aProtocolAndGuards(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_project_manifest(p1, domain="stair_climber", pack_version="1.0.1", overwrite=False)
 
-            # Legacy V14 project without project.json -> read-only fallback writes ZERO bytes
+            # Legacy V14 stair-climber project without project.json (explicit Chassis/V13Planar signature) -> read-only fallback writes ZERO bytes
             p_legacy = root / "历史V14项目"
             p_legacy.mkdir()
-            (p_legacy / "model.sysml").write_text("package Demo {}\n", encoding="utf-8")
+            (p_legacy / "model.sysml").write_text("package Demo { part def Chassis {} }\n", encoding="utf-8")
             before_files = sorted(p.name for p in p_legacy.iterdir())
             inferred = read_project_manifest(p_legacy, allow_legacy_fallback=True)
             after_files = sorted(p.name for p in p_legacy.iterdir())
@@ -239,6 +267,22 @@ class TestM1aProtocolAndGuards(unittest.TestCase):
             self.assertEqual(inferred.domain, "stair_climber")
             self.assertEqual(before_files, after_files)
             self.assertFalse((p_legacy / PROJECT_MANIFEST_FILENAME).exists())
+
+            # UAV model.sysml (or generic model.sysml / manifest.json / judge.json) without project.json MUST NOT misroute to stair_climber
+            uav_sample = WEEK16_DIR / "m0_probe" / "sample_uav_full.sysml"
+            p_uav_no_id = root / "无身份证无人机项目"
+            p_uav_no_id.mkdir()
+            (p_uav_no_id / "model.sysml").write_text(uav_sample.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(ProjectIdentityError):
+                read_project_manifest(p_uav_no_id, allow_legacy_fallback=True)
+
+            p_generic_files = root / "仅通用文件目录"
+            p_generic_files.mkdir()
+            (p_generic_files / "manifest.json").write_text("{}\n", encoding="utf-8")
+            (p_generic_files / "judge.json").write_text("{}\n", encoding="utf-8")
+            (p_generic_files / "model.sysml").write_text("package GenericDrone {}\n", encoding="utf-8")
+            with self.assertRaises(ProjectIdentityError):
+                read_project_manifest(p_generic_files, allow_legacy_fallback=True)
 
             # Empty directory with no project.json and no legacy markers -> rejected cleanly
             p_empty = root / "空目录"
@@ -289,6 +333,68 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(len(dummy.dispatched), 1)
             self.assertEqual(dummy.dispatched[0][0], "status")
+
+            # Custom command declared ONLY by the second domain pack routes dynamically via registry
+            buf_custom = StringIO()
+            with redirect_stdout(buf_custom):
+                rc_custom = v15.main(["uav-sizing", str(uav_dir)], registry=reg)
+            self.assertEqual(rc_custom, 0)
+            self.assertEqual(dummy.dispatched[-1][0], "uav-sizing")
+            self.assertEqual(json.loads(buf_custom.getvalue())["routed_domain"], "uav_quadrotor")
+
+            buf_help = StringIO()
+            with redirect_stdout(buf_help):
+                rc_help = v15.main(["uav-sizing", "--help"], registry=reg)
+            self.assertEqual(rc_help, 0)
+            self.assertEqual(dummy.dispatched[-1][0], "uav-sizing")
+
+            # UAV model.sysml without project.json -> rejected cleanly (rc=2, NO misroute to stair_climber)
+            uav_no_id = root / "无身份证无人机"
+            uav_no_id.mkdir()
+            (uav_no_id / "model.sysml").write_text(
+                (WEEK16_DIR / "m0_probe" / "sample_uav_full.sysml").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            err_uav = StringIO()
+            with redirect_stderr(err_uav):
+                rc_uav_no_id = v15.main(["status", str(uav_no_id)], registry=reg)
+            self.assertEqual(rc_uav_no_id, 2)
+
+            # Non-existent project directory -> returns non-zero (NO silent fallback to stair_climber)
+            missing_dir = root / "不存在项目目录"
+            err_miss = StringIO()
+            with redirect_stderr(err_miss):
+                rc_miss = v15.main(["status", str(missing_dir)], registry=reg)
+            self.assertNotEqual(rc_miss, 0)
+            self.assertIn("未找到项目目录", err_miss.getvalue())
+
+            # v15 export-eids-db returns non-zero when eIDS has ERRORs, unless --allow-errors is passed
+            reg_err = create_default_registry()
+            dummy_err = _DummySecondPack(eids_error_count=2)
+            reg_err.register(dummy_err)
+            db_blocked = root / "blocked.sqlite"
+            out_blocked = StringIO()
+            with redirect_stdout(out_blocked):
+                rc_blocked = v15.main(
+                    ["export-eids-db", str(uav_dir), "--out", str(db_blocked), "--json"],
+                    registry=reg_err,
+                )
+            self.assertNotEqual(rc_blocked, 0)
+            self.assertEqual(json.loads(out_blocked.getvalue())["status"], "FAIL")
+            self.assertEqual(json.loads(out_blocked.getvalue())["error_count"], 2)
+            self.assertFalse(db_blocked.exists())
+
+            out_allow = StringIO()
+            with redirect_stdout(out_allow):
+                rc_allow = v15.main(
+                    ["export-eids-db", str(uav_dir), "--out", str(db_blocked), "--allow-errors", "--json"],
+                    registry=reg_err,
+                )
+            self.assertEqual(rc_allow, 0, out_allow.getvalue())
+            allow_data = json.loads(out_allow.getvalue())
+            self.assertEqual(allow_data["status"], "WARN_WITH_ERRORS")
+            self.assertTrue(allow_data["allow_errors"])
+            self.assertTrue(db_blocked.is_file())
 
             # Unknown domain in project.json -> clean non-zero error (NO silent fallback!)
             bad_dir = root / "未知领域项目"
@@ -430,10 +536,10 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             self.assertEqual(handed[-1], ("uav_quadrotor", "无人机联调01"))
             self.assertTrue((proj_root / "无人机联调01" / "project.json").is_file())
 
-            # Legacy V14 folder without project.json -> hands off to stair_climber
+            # Legacy V14 folder without project.json (explicit Chassis marker) -> hands off to stair_climber
             legacy_dir = proj_root / "老爬楼车目录"
             legacy_dir.mkdir()
-            (legacy_dir / "model.sysml").write_text("package Legacy {}\n", encoding="utf-8")
+            (legacy_dir / "model.sysml").write_text("package Legacy { part def Chassis {} }\n", encoding="utf-8")
             menu_txt = shell.render_menu()
             self.assertIn("无人机联调01", menu_txt)
             self.assertIn("老爬楼车目录", menu_txt)
@@ -554,6 +660,19 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
 
         self.assertEqual(w15_imports, [], f"检测到违规导入 week14/week15：{w15_imports}")
         self.assertEqual(core_v14_imports, [], f"mbse_core/ 或 packs/protocol.py 禁止导入 v14_*：{core_v14_imports}")
+
+        # Verify packs/stair_climber/pack.py has zero reverse circular import of v15
+        pack_ast = ast.parse((WEEK16_DIR / "packs" / "stair_climber" / "pack.py").read_text(encoding="utf-8-sig"))
+        pack_v15_imports: list[str] = []
+        for node in ast.walk(pack_ast):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "v15" or alias.name.startswith("v15."):
+                        pack_v15_imports.append(alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.module == "v15" or node.module.startswith("v15."):
+                    pack_v15_imports.append(node.module)
+        self.assertEqual(pack_v15_imports, [], f"packs/stair_climber/pack.py 禁止反向导入 v15：{pack_v15_imports}")
 
 
 if __name__ == "__main__":

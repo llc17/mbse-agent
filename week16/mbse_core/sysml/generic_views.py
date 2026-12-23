@@ -384,7 +384,7 @@ def _build_ibd_interconnection_view(
             sysml_id=esysml,
             source=src_ep,
             target=tgt_ep,
-            kind=iface.category or "mech_load",
+            kind=iface.category or "generic",
             label=label,
             dashed=(iface.category in ("control_signal", "data_link")),
             start_line=is_line,

@@ -117,10 +117,11 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
             )
 
     # Duplicate checks (preventing downstream IR/SQLite primary key collisions)
-    seen_unit_names: set[str] = set()
-    seen_unit_shorts: set[str] = set()
-    for u in ir.units:
-        if u.usage_name in seen_unit_names:
+    seen_unit_names: set[tuple[str, str]] = set()
+    seen_unit_shorts: set[tuple[str, str]] = set()
+    for u in ir.iter_all_units():
+        scope = u.parent_unit or ""
+        if (scope, u.usage_name) in seen_unit_names:
             errors.append(
                 ValidationIssue(
                     code="SYSML-01",
@@ -130,9 +131,9 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
                     line=_line_of(u.span),
                 )
             )
-        seen_unit_names.add(u.usage_name)
+        seen_unit_names.add((scope, u.usage_name))
         if u.short_name:
-            if u.short_name in seen_unit_shorts:
+            if (scope, u.short_name) in seen_unit_shorts:
                 errors.append(
                     ValidationIssue(
                         code="SYSML-01",
@@ -142,7 +143,107 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
                         line=_line_of(u.span),
                     )
                 )
-            seen_unit_shorts.add(u.short_name)
+            seen_unit_shorts.add((scope, u.short_name))
+
+    seen_req_ids: set[str] = set()
+    seen_req_defs: set[str] = set()
+    for r in ir.requirements:
+        rid = r.short_name or r.def_name
+        if rid in seen_req_ids:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-01",
+                    severity="ERROR",
+                    message=f"存在重复的需求编号 req_id：{rid!r}",
+                    target=rid,
+                    line=_line_of(r.span),
+                )
+            )
+        seen_req_ids.add(rid)
+        if r.def_name in seen_req_defs:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-01",
+                    severity="ERROR",
+                    message=f"存在重复的需求定义名：{r.def_name!r}",
+                    target=r.def_name,
+                    line=_line_of(r.span),
+                )
+            )
+        seen_req_defs.add(r.def_name)
+
+    seen_ver_ids: set[str] = set()
+    for v in ir.verifications:
+        if v.def_name in seen_ver_ids:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-01",
+                    severity="ERROR",
+                    message=f"存在重复的验证用例编号 case_id：{v.def_name!r}",
+                    target=v.def_name,
+                    line=_line_of(v.span),
+                )
+            )
+        seen_ver_ids.add(v.def_name)
+
+    # Undefined type checks for PartDef / PortDef / InterfaceDef references
+    reported_undef_ports: set[tuple[str, str, str]] = set()
+    for pd in ir.part_defs.values():
+        for p in pd.ports:
+            if p.port_def_name and p.port_def_name not in ir.port_defs:
+                key = (pd.name, p.name, p.port_def_name)
+                if key not in reported_undef_ports:
+                    reported_undef_ports.add(key)
+                    errors.append(
+                        ValidationIssue(
+                            code="SYSML-02",
+                            severity="ERROR",
+                            message=f"部件定义 {pd.name} 的端口 {p.name!r} 引用了未定义的端口类型 {p.port_def_name!r}",
+                            target=f"{pd.name}.{p.name}",
+                            line=_line_of(p.span),
+                        )
+                    )
+
+    for idef in ir.interface_defs.values():
+        for end in idef.ends:
+            if end.port_def_name and end.port_def_name not in ir.port_defs:
+                errors.append(
+                    ValidationIssue(
+                        code="SYSML-02",
+                        severity="ERROR",
+                        message=f"接口定义 {idef.name} 的端点 {end.name!r} 引用了未定义的端口类型 {end.port_def_name!r}",
+                        target=f"{idef.name}.{end.name}",
+                        line=_line_of(end.span),
+                    )
+                )
+
+    for u in ir.iter_all_units():
+        if u.def_name and u.def_name not in ir.part_defs:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-02",
+                    severity="ERROR",
+                    message=f"单机 {u.usage_name!r} 引用了未定义的部件类型 {u.def_name!r}",
+                    target=u.usage_name,
+                    line=_line_of(u.span),
+                )
+            )
+        for p in u.ports:
+            if p.port_def_name and p.port_def_name not in ir.port_defs:
+                # Avoid repeating identical error already reported on the unit's PartDef
+                if (u.def_name, p.name, p.port_def_name) not in reported_undef_ports:
+                    key = (u.usage_name, p.name, p.port_def_name)
+                    if key not in reported_undef_ports:
+                        reported_undef_ports.add(key)
+                        errors.append(
+                            ValidationIssue(
+                                code="SYSML-02",
+                                severity="ERROR",
+                                message=f"单机 {u.usage_name} 的端口 {p.name!r} 引用了未定义的端口类型 {p.port_def_name!r}",
+                                target=f"{u.usage_name}.{p.name}",
+                                line=_line_of(p.span),
+                            )
+                        )
 
     for owner, pname, psp in ir.raw_duplicate_ports:
         errors.append(
@@ -204,6 +305,31 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
     for iface in ir.interfaces:
         edge_label = iface.short_name or iface.usage_name or f"{iface.source_unit}.{iface.source_port}->{iface.target_unit}.{iface.target_port}"
         line = _line_of(iface.span)
+        if iface.source_unit and iface.source_unit == iface.target_unit:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-02",
+                    severity="ERROR",
+                    message=(
+                        f"接口 {edge_label} 存在单机自环连接："
+                        f"{iface.source_unit}.{iface.source_port} -> {iface.target_unit}.{iface.target_port}"
+                    ),
+                    target=edge_label,
+                    line=line,
+                )
+            )
+
+        if iface.interface_def_name and iface.interface_def_name not in ir.interface_defs:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-02",
+                    severity="ERROR",
+                    message=f"接口 {edge_label} 引用了未定义的接口/连接类型 {iface.interface_def_name!r}",
+                    target=edge_label,
+                    line=line,
+                )
+            )
+
         src_u = unit_map.get(iface.source_unit)
         tgt_u = unit_map.get(iface.target_unit)
         if src_u is None:
@@ -332,6 +458,20 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
     for fl in ir.flows:
         fl_label = fl.short_name or fl.usage_name or f"flow({fl.item_name})"
         line = _line_of(fl.span)
+        if fl.source_unit and fl.source_unit == fl.target_unit:
+            errors.append(
+                ValidationIssue(
+                    code="SYSML-02",
+                    severity="ERROR",
+                    message=(
+                        f"流 {fl_label} 存在单机自环："
+                        f"{fl.source_unit}.{fl.source_port} -> {fl.target_unit}.{fl.target_port}"
+                    ),
+                    target=fl_label,
+                    line=line,
+                )
+            )
+
         src_u = unit_map.get(fl.source_unit)
         tgt_u = unit_map.get(fl.target_unit)
         if src_u is None:
@@ -382,8 +522,8 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
         if src_p is None or tgt_p is None:
             continue
 
-        # Flow item existence check
-        if fl.item_name and ir.item_defs and fl.item_name not in ir.item_defs:
+        # Flow item existence check (unconditional: never skip when item_defs is empty)
+        if fl.item_name and fl.item_name not in ir.item_defs:
             errors.append(
                 ValidationIssue(
                     code="SYSML-04",
@@ -443,34 +583,99 @@ def validate_generic_ir(ir: GenericSystemIR) -> ValidationReport:
                 )
             )
 
-        # Flow item type consistency with source & target port feature item_type
+        # Flow item type consistency (both 3-segment feature AND 2-segment port fallback)
         if fl.item_name:
-            if src_feat is not None and src_feat.item_type and src_feat.item_type != fl.item_name:
-                errors.append(
-                    ValidationIssue(
-                        code="SYSML-04",
-                        severity="ERROR",
-                        message=(
-                            f"流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
-                            f"但源端 {src_u.usage_name}.{src_p.name}.{src_feat.name} 声明为 {src_feat.item_type}"
-                        ),
-                        target=fl_label,
-                        line=line,
+            if src_feat is not None:
+                if src_feat.item_type and src_feat.item_type != fl.item_name:
+                    errors.append(
+                        ValidationIssue(
+                            code="SYSML-04",
+                            severity="ERROR",
+                            message=(
+                                f"流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
+                                f"但源端 {src_u.usage_name}.{src_p.name}.{src_feat.name} 声明为 {src_feat.item_type}"
+                            ),
+                            target=fl_label,
+                            line=line,
+                        )
                     )
-                )
-            if tgt_feat is not None and tgt_feat.item_type and tgt_feat.item_type != fl.item_name:
-                errors.append(
-                    ValidationIssue(
-                        code="SYSML-04",
-                        severity="ERROR",
-                        message=(
-                            f"流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
-                            f"但目标端 {tgt_u.usage_name}.{tgt_p.name}.{tgt_feat.name} 声明为 {tgt_feat.item_type}"
-                        ),
-                        target=fl_label,
-                        line=line,
+            elif not fl.source_feature:
+                src_items = {f.item_type for f in src_p.effective_features if f.item_type}
+                if src_items and fl.item_name not in src_items:
+                    errors.append(
+                        ValidationIssue(
+                            code="SYSML-04",
+                            severity="ERROR",
+                            message=(
+                                f"2 段流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
+                                f"但源端端口 {src_u.usage_name}.{src_p.name} 仅承载 {sorted(src_items)}"
+                            ),
+                            target=fl_label,
+                            line=line,
+                        )
                     )
-                )
+
+            if tgt_feat is not None:
+                if tgt_feat.item_type and tgt_feat.item_type != fl.item_name:
+                    errors.append(
+                        ValidationIssue(
+                            code="SYSML-04",
+                            severity="ERROR",
+                            message=(
+                                f"流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
+                                f"但目标端 {tgt_u.usage_name}.{tgt_p.name}.{tgt_feat.name} 声明为 {tgt_feat.item_type}"
+                            ),
+                            target=fl_label,
+                            line=line,
+                        )
+                    )
+            elif not fl.target_feature:
+                tgt_items = {f.item_type for f in tgt_p.effective_features if f.item_type}
+                if tgt_items and fl.item_name not in tgt_items:
+                    errors.append(
+                        ValidationIssue(
+                            code="SYSML-04",
+                            severity="ERROR",
+                            message=(
+                                f"2 段流 {fl_label} 项类型失配：流声明为 {fl.item_name}，"
+                                f"但目标端端口 {tgt_u.usage_name}.{tgt_p.name} 仅承载 {sorted(tgt_items)}"
+                            ),
+                            target=fl_label,
+                            line=line,
+                        )
+                    )
+
+    # --- Orphan / unconnected port WARN ---
+    connected_ports: set[tuple[str, str]] = set()
+    for iface in ir.interfaces:
+        if iface.source_unit and iface.source_port:
+            connected_ports.add((iface.source_unit, iface.source_port))
+        if iface.target_unit and iface.target_port:
+            connected_ports.add((iface.target_unit, iface.target_port))
+    for fl in ir.flows:
+        if fl.source_unit and fl.source_port:
+            connected_ports.add((fl.source_unit, fl.source_port))
+        if fl.target_unit and fl.target_port:
+            connected_ports.add((fl.target_unit, fl.target_port))
+
+    def _check_orphan_ports(nodes: list[Any], prefix: str) -> None:
+        for u in nodes:
+            full = f"{prefix}.{u.usage_name}" if prefix else u.usage_name
+            for p in u.ports:
+                if (full, p.name) not in connected_ports and (u.usage_name, p.name) not in connected_ports:
+                    warnings.append(
+                        ValidationIssue(
+                            code="SYSML-02",
+                            severity="WARN",
+                            message=f"端口 {full}.{p.name} 未连接任何接口或流（孤立端口）。",
+                            target=f"{full}.{p.name}",
+                            line=_line_of(p.span),
+                        )
+                    )
+            if u.children:
+                _check_orphan_ports(u.children, full)
+
+    _check_orphan_ports(ir.units, "")
 
     # --- SYSML-05: Requirement satisfy / verify reference integrity ---
     known_req_refs: set[str] = set()

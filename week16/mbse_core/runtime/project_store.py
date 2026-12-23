@@ -19,6 +19,7 @@ import json
 import ntpath
 import os
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 from typing import Any
 
@@ -29,22 +30,20 @@ PROJECT_SCHEMA_VERSION = "v15.project.v1"
 LEGACY_STAIR_CLIMBER_DOMAIN = "stair_climber"
 READONLY_LEGACY_DIRS = frozenset({"week14", "week15"})
 
+# Strong stair-climber-specific legacy markers only (generic model.sysml / manifest.json / judge.json excluded
+# so multi-domain projects missing project.json are never silently misrouted to stair_climber).
 _LEGACY_STAIR_CLIMBER_FILE_MARKERS = (
-    "model.sysml",
     "spec_audit.json",
     "规格填写.xlsx",
     "确认设计.json",
-    "manifest.json",
     "confirm_receipt.json",
-    "judge.json",
 )
 _LEGACY_STAIR_CLIMBER_DIR_MARKERS = (
     "读表记录",
     "设计审阅",
     "执行授权",
-    "omc_runs",
-    "versions",
 )
+_LEGACY_STAIR_CLIMBER_SYSML_RE = re.compile(r"\b(?:V13Planar|V13MultiBody|Chassis)\b")
 
 
 class ProjectPathError(ValueError):
@@ -312,6 +311,14 @@ def _looks_like_legacy_stair_climber(project_dir: Path) -> bool:
             return True
     for dname in _LEGACY_STAIR_CLIMBER_DIR_MARKERS:
         if (project_dir / dname).is_dir():
+            return True
+    sysml_path = project_dir / "model.sysml"
+    if sysml_path.is_file() and not _is_symlink_or_junction(sysml_path):
+        try:
+            text = sysml_path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            return False
+        if _LEGACY_STAIR_CLIMBER_SYSML_RE.search(text):
             return True
     return False
 

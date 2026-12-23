@@ -132,3 +132,32 @@
 - **CLI/HTML 一致性收口**：`StairClimberPack.dispatch_cli()` 补接 `eids-check`/`export-eids-db` 与 `STAIR_CLIMBER_COMMANDS` 对齐；`html_preview.py` 补齐 `renderGridView()` JS 消除 `FourViewsBundle` 空白页签风险；`v15.py` 在 `eids-check`/`export-eids-db` 接入 `ensure_parser_warmed(announce=not args.as_json)`。
 - **全量复测**：`tests/test_m1b_core_and_uav_sysml.py` 同步补齐全部 6 项防回归断言，全量 `python -X utf8 -B -m unittest discover -s tests -v` 实测 **`127 / 127 PASS`（0 跳过，245.94 s）**。
 
+
+---
+
+## 2026-12-23 · 修复阶段 R1（M2 启动前 10 项止血修复与实测回归，0 API）
+
+### 1. M0 物理探针 t=0 红线锁存、非负 NNLS 与双求解器补齐（P0-1）
+- **`m0_probe/MultirotorMissionProbe.mo`**：移除离散红线与截止时间上的 `fixed=true` 冲突，改用 `initial equation` 在 `t=0` 精确锁存 6 项红线及 `t_soc_cutoff`/`t_v_cutoff`，并用 `when voltage_collapsed and time > 0.0` 处理 `t=0` 崩溃终止；OpenModelica v1.25.7 编译 `getErrorString()` 为空（0 警告、0 错误）。
+- **`m0_probe/run_m0a_physics_probe.py`**：
+  - `fit_propulsion_curve()` 改为 3 变量主动集物理非负约束最小二乘（$c_0\ge 0, c_1\ge 0, c_2>0$）：单件 1 得 $P(T)=7.969 + 0.000T + 5.316T^{1.5}$（内 13 点 LOOCV 最大 `3.14%`，全 15 点 `3.57%`）；单件 2 得 $P(T)=0.000 + 2.198T + 2.745T^{1.5}$（内 3 点 LOOCV 最大 `2.60%`，彻底消除低推力负功率外推）。
+  - `stage_prepare()` 批前清理旧 `*.csv`、`run_rc.txt` 与旧 `MultirotorMissionProbe.exe`，`.mos` 校核 `buildModel` 成功并逐工况记录 `rc`；`stage_analyze()` 强制核验 26 工况全部 `rc==0`。
+  - `summarize_omc_run()` 增设基于 `min(v_bus)` / `max(i_pack)` / `max(i_esc)` / `max(t_motor - t_max_avail)` / `min(delta)` 的独立时序极值兜底核判并校验与 OMC 离散事件 100% 一致。
+  - 新增 `mode=1` 五段任务（`case_b_upper_r100`）Python RK4 vs OMC 双求解器交叉核对：落地 SOC 差 `0.0135%`、最低端压差 `0.0153%`、峰值电流差 `0.2560%`、`flags_match=True`。
+  - 未改动 `m0_probe/bench_data.json` 任何已冻结 L0 参数（`frozen_l0_sha256` 保持 `fe0c6b6d7d5e980f52d67b9d335e4836b047ad4f8c7fb143a30381d89ab71007`）；重跑 OMC 26 工况并刷新 `m0_probe/out/m0a_report.json` 与 `week16/M0验收报告.md`：`collapse_probe` 实测 `voltage_collapsed=True`、`undervoltage=True`、`voltage_extrapolation_warn=True`（`t=1.12 s`）；整机悬停口径 A `19.72 min`（误差 `9.57%`，≤15% PASS）、口径 B `21.38 min`（误差 `18.77%`，15–25% 归因档），26 工况最大积分自检残差 `7.89e-14`。
+
+### 2. 无人机 SysML 样板质量双计修正（P0-2）
+- **`m0_probe/sample_uav_full.sysml`**：`Airframe.dryMassKg` 拆分为纯空机架结构重 `0.390 kg`（由 L1 ARF `0.782 kg` 扣除 `4*(0.021+0.064+0.013)=0.392 kg` 推导，`@Origin(level="derived")`），BOM 按 `equivalent_count` 求和精确等于 `1.395 kg`；补齐 `battery` 的 `:>> vCutoffCellV = 3.50 { @Origin { level = "L0"; refId = "frozen_m0"; } }` 及各单机关键 `@Origin` 注解。
+- **`m0_probe/sample_uav_full_3x_stress.sysml`**：统一载荷计量口径至 `<U7> gimbal.massKg = 1.200`，将 `Mission.payloadMassKg` 设为 `0.0`（仅计 BOM 外附加任务载荷），消除 `+1.20 kg` 双计（整机总重 `5.565 kg <= 6.50 kg`）。
+- 重跑 `m0_probe/run_m0b_sysml_probe.py` 刷新 `m0b_report.json`：三份样板均 `SLL (3/3)`，`value_span` 分别 `113/113`、`225/225`、`98/98` 全命中且改数回环 PASS。
+
+### 3. 通用 SysML 引擎、并发预热、路由与防污染加固（P0-3 / P0-4 / P0-5 / 3 项 P1）
+- **通用 IR 与提取器（`generic_ir.py` / `generic_extractor.py`）**：保留全部 composite `PartDef` 到 `ir.part_defs`（标记 `is_composite`）；按 `@BackendHint > Requirements subject > 顶层无父引用` 确定性选取根系统；支持 3+ 层嵌套 `package` 与嵌套 `part` 子树（`UnitNode.parent_unit`/`children` 向后兼容）；补齐 `_extract_body_metadata` 的 `nested_stop`（加入 `PortUsageContext`/`PortDefinitionContext`/`ItemDefinitionContext`/`InterfaceDefinitionContext`/`RequirementUsageContext` 等）；修复 `ConnectionUsageContext` 端口类别回退与 `unitScale` 容错；端口/接口分类优先读取 `@PortDomain`，改用 CamelCase 分词 + 词边界正则（`can/uart/i2c/spi/data` 先于 `bus`，`\b5v\b` 替代 `"5v"`，未知接口回退 `generic` 并同步 `svg_render.py`/`generic_views.py`）。
+- **双轨解析并发竞态与预热超时（`parser.py` / `v15_chat.py`）**：`ensure_parser_warmed(wait_timeout=...)` 超时改为抛 `TimeoutError` 不再落入二次预热；新增 `wait_for_warmup_if_running()` 并在 `V15ChatShell.handoff_project()` 转交任何领域包前等待预热屏障，零改动 `week16/v14_sysml/`。
+- **路由、项目存储与 eIDS CLI（`project_store.py` / `v15.py` / `mbse_core/eids/cli.py` / `packs/stair_climber/pack.py`）**：`project_store.py` 从历史爬楼车标记移除通用 `model.sysml`/`manifest.json`/`judge.json`（仅当 `model.sysml` 显式含 `V13Planar`/`V13MultiBody`/`Chassis` 或存在强爬楼车特征时才回退）；`v15.py` 动态汇总已注册领域包命令、消除不存在项目目录静默回落爬楼车；抽离 `mbse_core/eids/cli.py` 消除 `packs/stair_climber/pack.py` 反向 `import v15`；`v15 export-eids-db` 在 eIDS 存在 ERROR 时返回退出码 `1`（仅显式 `--allow-errors` 放行导出）。
+- **原地改数与语义校验（`generic_patcher.py` / `generic_validator.py`）**：数值改用 `:.12g` 科学计数兼容格式修复 `1e-7` 归零；修改非 `user` `@Origin` 或解锁 `@Locked` 时原地降级为 `@Origin { level = "user"; refId = "patched"; }` 并返回 `provenance_changes`；复解析强制核验 `SLL` 并默认校核 `validate_generic_ir(new_ir)`；`generic_validator.py` 补齐 2 段流 `SYSML-04` 端口特征集回退校核、未定义 `PartDef`/`PortDef`/`InterfaceDef`/`ItemDef` 强校验、自环连接/流报错、重复 `req_id`/`case_id` 查重及孤立端口 WARN。
+
+### 4. 全量离线单测与边界核验（标准沙箱，0 API）
+- 补齐 `tests/test_m0_probe.py`、`tests/test_m1a_routing.py`、`tests/test_m1b_core_and_uav_sysml.py` 全部防回归单测（预览输出改落临时目录不再污染 `results/m1b-preview/`）。
+- 全量离线单测 `python -X utf8 -B -m unittest discover -s tests -v`：**`130 / 130 PASS`（0 跳过，249.13 s）** = V14 `101/101` + M0 `11/11` + M1a `10/10` + M1b `8/8`。
+- 只读基线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/` 与 `m0_probe/bench_data.json` 零改动；未执行 `git commit` / `git push`，待用户验收确认。

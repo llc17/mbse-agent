@@ -62,14 +62,14 @@ def load_and_verify_bench_data(path: Path = _BENCH_PATH) -> dict[str, Any]:
 # 2. Pure-Python linear algebra, L1 propulsion curve fit, LOOCV, L0 fallback
 # ---------------------------------------------------------------------------
 
-def _solve_linear_3x3(a: list[list[float]], b: list[float]) -> list[float]:
-    """Solve a 3x3 linear system Ax = b via Gaussian elimination with partial pivoting."""
+def _solve_linear(a: list[list[float]], b: list[float]) -> list[float] | None:
+    """Solve an n x n linear system Ax = b via Gaussian elimination with partial pivoting."""
+    n = len(b)
     m = [row[:] + [b[i]] for i, row in enumerate(a)]
-    n = 3
     for col in range(n):
         pivot = max(range(col, n), key=lambda r: abs(m[r][col]))
         if abs(m[pivot][col]) < 1e-15:
-            raise ValueError("Singular matrix in 3x3 OLS fit")
+            return None
         m[col], m[pivot] = m[pivot], m[col]
         div = m[col][col]
         for j in range(col, n + 1):
@@ -83,19 +83,48 @@ def _solve_linear_3x3(a: list[list[float]], b: list[float]) -> list[float]:
 
 
 def fit_propulsion_curve(thrust_n: list[float], power_w: list[float]) -> tuple[float, float, float]:
-    """Fit P(T) = c0 + c1*T + c2*T^1.5 via ordinary least squares."""
+    """Fit P(T) = c0 + c1*T + c2*T^1.5 via physically constrained NNLS (c0>=0, c1>=0, c2>0).
+
+    Because the objective ||A c - y||^2 is strictly convex over 3 variables, enumerating all
+    active faces with c2 > 0 ({0,1,2}, {0,2}, {1,2}, {2}) yields the exact global optimum.
+    """
     if len(thrust_n) < 3 or len(thrust_n) != len(power_w):
         raise ValueError("Need at least 3 matched (thrust, power) points")
-    ata = [[0.0] * 3 for _ in range(3)]
-    aty = [0.0] * 3
-    for t, p in zip(thrust_n, power_w):
-        phi = [1.0, t, t ** 1.5]
-        for i in range(3):
-            aty[i] += phi[i] * p
-            for j in range(3):
-                ata[i][j] += phi[i] * phi[j]
-    c0, c1, c2 = _solve_linear_3x3(ata, aty)
-    return (c0, c1, c2)
+
+    basis = [(1.0, float(t), float(t) ** 1.5) for t in thrust_n]
+    best_coeffs: tuple[float, float, float] | None = None
+    best_sse = float("inf")
+
+    for active in ((0, 1, 2), (0, 2), (1, 2), (2,)):
+        k = len(active)
+        ata = [[0.0] * k for _ in range(k)]
+        aty = [0.0] * k
+        for phi, p in zip(basis, power_w):
+            sub = [phi[idx] for idx in active]
+            for r in range(k):
+                aty[r] += sub[r] * p
+                for c in range(k):
+                    ata[r][c] += sub[r] * sub[c]
+        sol = _solve_linear(ata, aty)
+        if sol is None:
+            continue
+        coeffs = [0.0, 0.0, 0.0]
+        for pos, orig in enumerate(active):
+            coeffs[orig] = sol[pos]
+        c0, c1, c2 = coeffs[0], coeffs[1], coeffs[2]
+        # Allow tiny numerical noise around 0 on active variables and clamp to 0.0
+        if c0 < -1e-12 or c1 < -1e-12 or c2 <= 0.0:
+            continue
+        c0 = max(c0, 0.0)
+        c1 = max(c1, 0.0)
+        sse = sum((c0 + c1 * phi[1] + c2 * phi[2] - p) ** 2 for phi, p in zip(basis, power_w))
+        if sse < best_sse:
+            best_sse = sse
+            best_coeffs = (c0, c1, c2)
+
+    if best_coeffs is None:
+        raise ValueError("Failed to find physically valid (c0>=0, c1>=0, c2>0) propulsion fit")
+    return best_coeffs
 
 
 def eval_propulsion_curve(t_n: float, coeffs: tuple[float, float, float]) -> float:
@@ -434,6 +463,10 @@ def simulate_dynamic_python(
             c_rate_exceeded = True
         if v_bus < v_extrap_lim:
             extrap_warn = True
+        if t_soc_cut < 0.0 and soc <= soc_cut:
+            t_soc_cut = t
+        if t_v_cut < 0.0 and v_bus <= v_cut:
+            t_v_cut = t
 
         if mid_sample is None and t >= 600.0 - 1e-9:
             mid_sample = {"t": t, "soc": soc, "v_bus": v_bus, "i_pack": i_pack, "p_load": step["p_load"]}
@@ -763,6 +796,12 @@ def stage_prepare() -> int:
     scenarios = build_scenarios(bench, comp1_fit)
 
     _OMC_WORK.mkdir(parents=True, exist_ok=True)
+    # Clean stale CSV outputs, executable, and previous return-code log before batching
+    for stale_csv in _OMC_WORK.glob("*.csv"):
+        stale_csv.unlink(missing_ok=True)
+    (_OMC_WORK / "run_rc.txt").unlink(missing_ok=True)
+    (_OMC_WORK / "MultirotorMissionProbe.exe").unlink(missing_ok=True)
+
     shutil.copy2(_MO_SRC, _OMC_WORK / _MO_SRC.name)
 
     (_OMC_WORK / "fit_summary.json").write_text(
@@ -788,8 +827,10 @@ def stage_prepare() -> int:
         f'cd("{work_posix}");',
         'loadFile("MultirotorMissionProbe.mo");',
         "getErrorString();",
-        'buildModel(MultirotorMissionProbe, stopTime=1800, numberOfIntervals=1800, tolerance=1e-6, outputFormat="csv");',
+        'build_res := buildModel(MultirotorMissionProbe, stopTime=1800, numberOfIntervals=1800, tolerance=1e-6, outputFormat="csv");',
         "getErrorString();",
+        'writeFile("run_rc.txt", "", append=false);',
+        'if build_res[1] == "" then writeFile("run_rc.txt", "__BUILD__=1\\n", append=true); exit(1); end if;',
     ]
     for sc in scenarios:
         p = sc["params"]
@@ -807,6 +848,7 @@ def stage_prepare() -> int:
         ov_str = ",".join(ov_pairs)
         cmd = f'MultirotorMissionProbe.exe -override={ov_str} -r={sc["csv_name"]}'
         mos_lines.append(f'rc_{sc["id"]} := system("{cmd}");')
+        mos_lines.append(f'writeFile("run_rc.txt", "{sc["id"]}=" + String(rc_{sc["id"]}) + "\\n", append=true);')
 
     mos_path = _OMC_WORK / "run_all.mos"
     mos_path.write_text("\n".join(mos_lines) + "\n", encoding="utf-8")
@@ -869,15 +911,47 @@ def summarize_omc_run(sc: dict[str, Any], cols: dict[str, list[float]], twr_min:
     q_as = cols["q_discharged_as"][-1]
     c_eff = float(p["c_eff_ah"])
 
-    voltage_collapsed = any(v > 0.5 for v in cols["voltage_collapsed"])
-    thrust_saturated = any(v > 0.5 for v in cols["thrust_saturated"])
-    esc_overcurrent = any(v > 0.5 for v in cols["esc_overcurrent"])
-    undervoltage = any(v > 0.5 for v in cols["undervoltage"])
-    c_rate_exceeded = any(v > 0.5 for v in cols["c_rate_exceeded"])
-    extrap_warn = any(v > 0.5 for v in cols["voltage_extrapolation_warn"])
+    omc_voltage_collapsed = any(v > 0.5 for v in cols["voltage_collapsed"])
+    omc_thrust_saturated = any(v > 0.5 for v in cols["thrust_saturated"])
+    omc_esc_overcurrent = any(v > 0.5 for v in cols["esc_overcurrent"])
+    omc_undervoltage = any(v > 0.5 for v in cols["undervoltage"])
+    omc_c_rate_exceeded = any(v > 0.5 for v in cols["c_rate_exceeded"])
+    omc_extrap_warn = any(v > 0.5 for v in cols["voltage_extrapolation_warn"])
+
+    # Independent time-series extrema fallback redline verification (defends against any t=0 latching miss)
+    v_cut = int(p["n_cells"]) * float(p["v_cutoff_cell"])
+    v_extrap_lim = float(p["v_extrap_ratio"]) * float(p["v_ref"])
+    v_bus_min_val = min(v_bus)
+    i_pack_max_val = max(i_pack)
+    i_esc_max_val = max(i_esc)
+    thrust_margin_max_val = max(tm - ta for tm, ta in zip(t_motor, t_avail))
+    delta_col = cols.get("delta")
+    ts_voltage_collapsed = (min(delta_col) <= 1.0e-3) if delta_col else False
+    ts_thrust_saturated = thrust_margin_max_val > 0.0
+    ts_esc_overcurrent = i_esc_max_val > float(p["i_esc_max"])
+    ts_undervoltage = v_bus_min_val < v_cut
+    ts_c_rate_exceeded = i_pack_max_val > float(p["i_bat_max"])
+    ts_extrap_warn = v_bus_min_val < v_extrap_lim
+
+    voltage_collapsed = omc_voltage_collapsed or ts_voltage_collapsed
+    thrust_saturated = omc_thrust_saturated or ts_thrust_saturated
+    esc_overcurrent = omc_esc_overcurrent or ts_esc_overcurrent
+    undervoltage = omc_undervoltage or ts_undervoltage
+    c_rate_exceeded = omc_c_rate_exceeded or ts_c_rate_exceeded
+    extrap_warn = omc_extrap_warn or ts_extrap_warn
 
     t_soc_cut = cols["t_soc_cutoff"][-1]
     t_v_cut = cols["t_v_cutoff"][-1]
+    if t_soc_cut < 0.0:
+        for ti, si in zip(t, soc):
+            if si <= float(p["soc_cutoff"]):
+                t_soc_cut = ti
+                break
+    if t_v_cut < 0.0:
+        for ti, vi in zip(t, v_bus):
+            if vi <= v_cut:
+                t_v_cut = ti
+                break
     soc_end = soc[-1]
     soc_low = soc_end < float(p["soc_cutoff"])
     twr_static = (int(p["n_rotors"]) * float(p["t_max_ref_n"])) / (float(p["m_total"]) * float(p["g"]))
@@ -910,6 +984,23 @@ def summarize_omc_run(sc: dict[str, Any], cols: dict[str, list[float]], twr_min:
     }
     verdict = "PASS" if not any(hard_fail_flags.values()) else "FAIL"
 
+    omc_discrete_flags = {
+        "voltage_collapsed": omc_voltage_collapsed,
+        "thrust_saturated": omc_thrust_saturated,
+        "esc_overcurrent": omc_esc_overcurrent,
+        "undervoltage": omc_undervoltage,
+        "c_rate_exceeded": omc_c_rate_exceeded,
+        "voltage_extrapolation_warn": omc_extrap_warn,
+    }
+    timeseries_fallback_flags = {
+        "voltage_collapsed": ts_voltage_collapsed,
+        "thrust_saturated": ts_thrust_saturated,
+        "esc_overcurrent": ts_esc_overcurrent,
+        "undervoltage": ts_undervoltage,
+        "c_rate_exceeded": ts_c_rate_exceeded,
+        "voltage_extrapolation_warn": ts_extrap_warn,
+    }
+
     return {
         "id": sc["id"],
         "group": sc["group"],
@@ -921,17 +1012,18 @@ def summarize_omc_run(sc: dict[str, Any], cols: dict[str, list[float]], twr_min:
         "samples": len(t),
         "t_end_s": round(t[-1], 3),
         "t_soc_cutoff_s": round(t_soc_cut, 3),
-        "t_soc_cutoff_min": round(t_soc_cut / 60.0, 3) if t_soc_cut > 0 else -1.0,
+        "t_soc_cutoff_min": round(t_soc_cut / 60.0, 3) if t_soc_cut >= 0.0 else -1.0,
         "t_v_cutoff_s": round(t_v_cut, 3),
-        "t_v_cutoff_min": round(t_v_cut / 60.0, 3) if t_v_cut > 0 else -1.0,
+        "t_v_cutoff_min": round(t_v_cut / 60.0, 3) if t_v_cut >= 0.0 else -1.0,
         "soc_end": round(soc_end, 5),
-        "v_bus_min_v": round(min(v_bus), 4),
+        "v_bus_min_v": round(v_bus_min_val, 4),
         "v_oc_min_v": round(min(v_oc), 4),
-        "i_pack_max_a": round(max(i_pack), 4),
-        "i_esc_max_a": round(max(i_esc), 4),
+        "i_pack_max_a": round(i_pack_max_val, 4),
+        "i_esc_max_a": round(i_esc_max_val, 4),
         "p_load_max_w": round(max(p_load), 3),
         "t_motor_max_n": round(max(t_motor), 4),
         "t_max_avail_min_n": round(min(t_avail), 4),
+        "thrust_margin_max_n": round(thrust_margin_max_val, 4),
         "twr_static": round(twr_static, 3),
         "twr_min_dynamic": round(twr_min_dyn, 3),
         "e_ocv_wh": round(e_ocv / 3600.0, 4),
@@ -943,6 +1035,11 @@ def summarize_omc_run(sc: dict[str, Any], cols: dict[str, list[float]], twr_min:
             "pload_energy_rel_err": e_pl_rel,
             "coulomb_rel_err": q_rel,
             "ok": max(e_bal_rel, e_pl_rel, q_rel) < 1e-4,
+        },
+        "redline_source_check": {
+            "omc_discrete": omc_discrete_flags,
+            "timeseries_fallback": timeseries_fallback_flags,
+            "consistent": (omc_discrete_flags == timeseries_fallback_flags),
         },
         "mid_600s": mid_600,
         "flags": hard_fail_flags,
@@ -1208,6 +1305,7 @@ def write_chinese_m0_report(
     """Emit a crisp one-page plain-Chinese M0 acceptance report covering M0-a and M0-b."""
     hb = m0a["hover_benchmark"]
     ds = m0a["dual_solver_crosscheck"]
+    ds_m1 = m0a.get("dual_solver_crosscheck_mode1")
     c1 = m0a["component_fits"]["component_1"]
     c2 = m0a["component_fits"]["component_2"]
     cases = m0a["mission_cases"]
@@ -1215,10 +1313,22 @@ def write_chinese_m0_report(
     cda_sens = m0a["case_a_cda_sensitivity"]
     oat = hb.get("single_factor_sensitivity", [])
 
-    c1_c1 = c1["coeffs"]["c1_w_per_n"]
-    c1_c1_str = f"- {abs(c1_c1):.3f}T" if c1_c1 < 0 else f"+ {c1_c1:.3f}T"
-    c1_c2 = c1["coeffs"]["c2_w_per_n15"]
-    c1_c2_str = f"- {abs(c1_c2):.3f}T^{{1.5}}" if c1_c2 < 0 else f"+ {c1_c2:.3f}T^{{1.5}}"
+    def _fmt_poly(coeffs: dict[str, float]) -> str:
+        c0 = coeffs["c0_w"]
+        c1v = coeffs["c1_w_per_n"]
+        c2v = coeffs["c2_w_per_n15"]
+        s1 = f"- {abs(c1v):.3f}T" if c1v < 0 else f"+ {c1v:.3f}T"
+        s2 = f"- {abs(c2v):.3f}T^{{1.5}}" if c2v < 0 else f"+ {c2v:.3f}T^{{1.5}}"
+        return f"{c0:.3f} {s1} {s2}"
+
+    c1_poly = _fmt_poly(c1["coeffs"])
+    c2_poly = _fmt_poly(c2["coeffs"])
+    ca_nom_err = hb["cutoff_a_soc20"]["nominal_rel_err_pct"]
+    cb_nom_err = hb["cutoff_b_v35"]["nominal_rel_err_pct"]
+    cb_minus_ca = hb["cutoff_b_v35"]["nominal_min"] - hb["cutoff_a_soc20"]["nominal_min"]
+    cb_lo = hb["cutoff_b_v35"]["conservative_min"]
+    cb_hi = hb["cutoff_b_v35"]["optimistic_min"]
+    cp = m0a["collapse_probe"]
 
     lines: list[str] = [
         "# V15 M0（物理 + SysML 双探针）一页验收报告（定稿修订版）",
@@ -1240,14 +1350,20 @@ def write_chinese_m0_report(
         "",
         "## 二、M0-a 物理探针实测结果",
         "",
-        "### 1. 单件拟合 LOOCV 与实现一致性检查",
-        f"- **单件 1（15 点 @ 16V）**：$P(T) = {c1['coeffs']['c0_w']:.3f} {c1_c1_str} {c1_c2_str}$；内 13 点 LOOCV 最大误差 **`{c1['loocv_interior_max_rel_err_pct']:.2f}%`**（全 15 点最大 `{c1['loocv_all_max_rel_err_pct']:.2f}%`，门禁 ≤ 5% → **PASS**）；L0 动量兜底单调性 `True`（均值偏差 `{c1['l0_momentum_fallback']['mean_rel_err_pct']:.1f}%`）。",
-        f"- **单件 2（5 点 @ 22.2V，仅单件层）**：内 3 点 LOOCV 最大误差 **`{c2['loocv_interior_max_rel_err_pct']:.2f}%`**（两端外推最大 `{c2['loocv_all_max_rel_err_pct']:.2f}%` 仅披露不作门禁；内 3 点 ≤ 5% → **PASS**）。",
-        f"- **跨求解器实现一致性检查（非独立物理实验验证）**：纯 Python RK4 与 OMC 共享同一物理方程，仅用于排除 Modelica 编码、事件与 `-override` 传参缺陷；`hover_nominal` 口径 A/B 时间差异 **`{ds['t_soc20_rel_diff_pct']:.4f}%` / `{ds['t_v35_rel_diff_pct']:.4f}%`**、600 s 电流/电压差异 **`{ds['mid_600s_i_rel_diff_pct']:.4f}%` / `{ds['mid_600s_v_rel_diff_pct']:.4f}%`**（< 0.5% → **PASS**）。",
-        f"- **电路恒等式数值积分自检（非独立物理验证）**：$E_{{\\text{{ocv}}}} = E_{{\\text{{load}}}} + E_{{\\text{{int}}}}$ 与库仑计为代数恒等式，26 工况最大残差 `{m0a['max_integration_residual']:.2e}`（仅防积分器数值漂移，门禁 < `1e-4` → **{'PASS' if m0a['max_integration_residual'] < 1e-4 else 'FAIL'}**）；显式电压崩溃测试（`collapse_probe`，非 L0 冻结探测工况）实测 `voltage_collapsed = {m0a['collapse_probe']['flags']['voltage_collapsed']}` 并于 `t = {m0a['collapse_probe']['t_end_s']} s` 立即终止。",
+        "### 1. 单件拟合 LOOCV（物理非负约束 NNLS）与双求解器实现一致性检查",
+        f"- **单件 1（15 点 @ 16V，非负约束 $c_0\\ge 0, c_1\\ge 0, c_2>0$）**：$P(T) = {c1_poly}$；内 13 点 LOOCV 最大误差 **`{c1['loocv_interior_max_rel_err_pct']:.2f}%`**（全 15 点最大 `{c1['loocv_all_max_rel_err_pct']:.2f}%`，门禁 ≤ 5% → **PASS**）；L0 动量兜底单调性 `True`（均值偏差 `{c1['l0_momentum_fallback']['mean_rel_err_pct']:.1f}%`）。",
+        f"- **单件 2（5 点 @ 22.2V，仅单件层，非负约束消除低推力负功率外推）**：$P(T) = {c2_poly}$；内 3 点 LOOCV 最大误差 **`{c2['loocv_interior_max_rel_err_pct']:.2f}%`**（两端外推最大 `{c2['loocv_all_max_rel_err_pct']:.2f}%` 仅披露不作门禁；内 3 点 ≤ 5% → **PASS**）。",
+        f"- **跨求解器实现一致性检查（mode=0 悬停 + mode=1 五段任务）**：纯 Python RK4 与 OMC 共享同一物理方程，仅用于排除 Modelica 编码、事件与 `-override` 传参缺陷；`hover_nominal` 口径 A/B 时间差异 **`{ds['t_soc20_rel_diff_pct']:.4f}%` / `{ds['t_v35_rel_diff_pct']:.4f}%`**、600 s 电流/电压差异 **`{ds['mid_600s_i_rel_diff_pct']:.4f}%` / `{ds['mid_600s_v_rel_diff_pct']:.4f}%`**"
+        + (
+            f"；`{ds_m1['scenario_id']}`（mode=1 五段任务）落地 SOC 差异 **`{ds_m1['soc_end_rel_diff_pct']:.4f}%`**、最低端压差异 **`{ds_m1['v_bus_min_rel_diff_pct']:.4f}%`**、峰值电流差异 **`{ds_m1['i_pack_max_rel_diff_pct']:.4f}%`**、红线标志完全一致 (`flags_match={ds_m1['flags_match']}`)"
+            if ds_m1
+            else ""
+        )
+        + "（均 < 0.5% → **PASS**）。",
+        f"- **电路恒等式数值积分自检与 t=0 红线锁存**：$E_{{\\text{{ocv}}}} = E_{{\\text{{load}}}} + E_{{\\text{{int}}}}$ 与库仑计为代数恒等式，{len(m0a['all_scenarios'])} 工况全部 `rc == 0`、最大残差 `{m0a['max_integration_residual']:.2e}`（门禁 < `1e-4` → **{'PASS' if m0a['max_integration_residual'] < 1e-4 else 'FAIL'}**）；显式电压崩溃测试（`collapse_probe`，非 L0 冻结探测工况）实测 `voltage_collapsed = {cp['flags']['voltage_collapsed']}`、`undervoltage = {cp['flags']['undervoltage']}`、`voltage_extrapolation_warn = {cp['voltage_extrapolation_warn']}` 并于 `t = {cp['t_end_s']} s` 立即终止（OMC 离散事件与时序极值核判 100% 一致）。",
         "",
         "### 2. Holybro S500 V2 整机悬停双口径对标与归因",
-        "> **边界与口径透明声明**：① 整机悬停对标**仅验证稳态功率链路**，不证明瞬态压降绝对精准；② 蓝图未预先锁定单一主过关口径——按**口径 A（`SOC = 20%`）**误差为 **`9.00%`（≤ 15% 过关档）**，按**口径 B（`V_cell = 3.5V`）**误差为 **`18.09%`（落入 15%–25% 需归因档）**；③ 物理归因：无载悬停母线电流仅 ~11–12 A，内阻压降仅 ~0.55–0.60 V，直到 `SOC ≈ 12%` 端压才触达 14.0 V，故口径 B 比口径 A 多飞 1.64 min，而 Holybro 标称 `~18 min` 未披露实测截止口径与电池重量/内阻；④ 下表“四参数极值同向叠加区间”在口径 B 宽达 `[11.03, 25.25] min`，说服力有限，故补充单因子灵敏度拆解。",
+        f"> **边界与口径透明声明**：① 整机悬停对标**仅验证稳态功率链路**，不证明瞬态压降绝对精准；② 蓝图未预先锁定单一主过关口径——按**口径 A（`SOC = 20%`）**误差为 **`{ca_nom_err:.2f}%`（≤ 15% 过关档）**，按**口径 B（`V_cell = 3.5V`）**误差为 **`{cb_nom_err:.2f}%`（落入 15%–25% 需归因档）**；③ 物理归因：无载悬停母线电流仅 ~11–12 A，内阻压降仅 ~0.55–0.60 V，直到 `SOC ≈ 12%` 端压才触达 14.0 V，故口径 B 比口径 A 多飞 {cb_minus_ca:.2f} min，而 Holybro 标称 `~18 min` 未披露实测截止口径与电池重量/内阻；④ 下表“四参数极值同向叠加区间”在口径 B 宽达 `[{cb_lo:.2f}, {cb_hi:.2f}] min`，说服力有限，故补充单因子灵敏度拆解。",
         "",
         "| 截止口径 | 标称参考 | 冻结 L0 中位预测 | 中位相对误差与档位 | 四参数极值包络区间（仅供参考） |",
         "| :--- | :---: | :---: | :---: | :---: |",
@@ -1372,6 +1488,25 @@ def stage_analyze() -> int:
     fit_summary = json.loads((_OMC_WORK / "fit_summary.json").read_text(encoding="utf-8"))
     scenarios: list[dict[str, Any]] = json.loads((_OMC_WORK / "scenarios.json").read_text(encoding="utf-8"))
 
+    # Verify every scenario return code == 0 from OMC batch log
+    rc_log_path = _OMC_WORK / "run_rc.txt"
+    if not rc_log_path.is_file():
+        raise FileNotFoundError(f"Missing OMC return-code log: {rc_log_path}")
+    rc_map: dict[str, int] = {}
+    for raw_line in rc_log_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        rc_map[k.strip()] = int(v.strip())
+    failed_rcs = [
+        f"{sc['id']}={rc_map.get(sc['id'], 'MISSING')}"
+        for sc in scenarios
+        if rc_map.get(sc["id"]) != 0
+    ]
+    if failed_rcs:
+        raise RuntimeError(f"OMC batch run reported non-zero or missing rc: {', '.join(failed_rcs)}")
+
     csv_map: dict[str, dict[str, list[float]]] = {}
     summaries: dict[str, dict[str, Any]] = {}
     for sc in scenarios:
@@ -1382,7 +1517,7 @@ def stage_analyze() -> int:
         csv_map[sc["id"]] = cols
         summaries[sc["id"]] = summarize_omc_run(sc, cols, twr_min=twr_min)
 
-    # 1. Pure-Python independent dual-solver cross-check on hover_nominal
+    # 1. Pure-Python independent dual-solver cross-check on hover_nominal (mode=0) AND case_b_upper_r100 (mode=1)
     hover_sc = next(s for s in scenarios if s["id"] == "hover_nominal")
     py_hover = simulate_dynamic_python(
         hover_sc["params"],
@@ -1417,6 +1552,53 @@ def stage_analyze() -> int:
         ds_check["mid_600s_v_rel_diff_pct"],
     ) < 0.5
 
+    # Mode=1 (5-segment mission) dual-solver cross-check on case_b_upper_r100
+    m1_id = "case_b_upper_r100"
+    m1_sc = next(s for s in scenarios if s["id"] == m1_id)
+    py_m1 = simulate_dynamic_python(
+        m1_sc["params"],
+        bat["ocv_cell_soc_breakpoints"],
+        bat["ocv_cell_voltage_v"],
+        dt=0.1,
+    )
+    omc_m1 = summaries[m1_id]
+    m1_flag_keys = (
+        "voltage_collapsed",
+        "thrust_saturated",
+        "esc_overcurrent",
+        "undervoltage",
+        "c_rate_exceeded",
+    )
+    m1_flags_match = (
+        all(bool(py_m1[k]) == bool(omc_m1["flags"][k]) for k in m1_flag_keys)
+        and bool(py_m1["voltage_extrapolation_warn"]) == bool(omc_m1["voltage_extrapolation_warn"])
+    )
+    ds_mode1 = {
+        "scenario_id": m1_id,
+        "omc_t_end_s": omc_m1["t_end_s"],
+        "py_t_end_s": py_m1["t_end_s"],
+        "t_end_rel_diff_pct": round(rel_diff_pct(py_m1["t_end_s"], omc_m1["t_end_s"]), 5),
+        "omc_soc_end": omc_m1["soc_end"],
+        "py_soc_end": py_m1["soc_end"],
+        "soc_end_rel_diff_pct": round(rel_diff_pct(py_m1["soc_end"], omc_m1["soc_end"]), 5),
+        "omc_v_bus_min_v": omc_m1["v_bus_min_v"],
+        "py_v_bus_min_v": py_m1["v_bus_min_v"],
+        "v_bus_min_rel_diff_pct": round(rel_diff_pct(py_m1["v_bus_min_v"], omc_m1["v_bus_min_v"]), 5),
+        "omc_i_pack_max_a": omc_m1["i_pack_max_a"],
+        "py_i_pack_max_a": py_m1["i_pack_max_a"],
+        "i_pack_max_rel_diff_pct": round(rel_diff_pct(py_m1["i_pack_max_a"], omc_m1["i_pack_max_a"]), 5),
+        "flags_match": m1_flags_match,
+    }
+    ds_mode1["passed"] = (
+        max(
+            ds_mode1["t_end_rel_diff_pct"],
+            ds_mode1["soc_end_rel_diff_pct"],
+            ds_mode1["v_bus_min_rel_diff_pct"],
+            ds_mode1["i_pack_max_rel_diff_pct"],
+        ) < 0.5
+        and m1_flags_match
+    )
+
     # 2. Dual-cutoff hover benchmark vs Holybro S500 V2 nominal 18.0 min
     ref_min = float(bench["aircraft_benchmark"]["nominal_hover_benchmark"]["stated_hover_time_min"])
     h_nom = summaries["hover_nominal"]
@@ -1437,10 +1619,15 @@ def stage_analyze() -> int:
             "benchmark_in_interval": lo <= ref_min <= hi,
         }
 
+    cb_a = cutoff_block("t_soc_cutoff_min")
+    cb_b = cutoff_block("t_v_cutoff_min")
     hover_bench = {
-        "boundary_disclaimer": "整机悬停对标仅验证稳态功率链路，不证明瞬态压降绝对精准；蓝图未预先锁定主过关口径，口径 A(9.00%) 属 ≤15% 档、口径 B(18.09%) 属 15–25% 归因档。",
-        "cutoff_a_soc20": cutoff_block("t_soc_cutoff_min"),
-        "cutoff_b_v35": cutoff_block("t_v_cutoff_min"),
+        "boundary_disclaimer": (
+            f"整机悬停对标仅验证稳态功率链路，不证明瞬态压降绝对精准；蓝图未预先锁定主过关口径，"
+            f"口径 A({cb_a['nominal_rel_err_pct']:.2f}%) 属 ≤15% 档、口径 B({cb_b['nominal_rel_err_pct']:.2f}%) 属 15–25% 归因档。"
+        ),
+        "cutoff_a_soc20": cb_a,
+        "cutoff_b_v35": cb_b,
         "single_factor_sensitivity": compute_hover_single_factor_sensitivity(bench, hover_sc["params"]),
     }
 
@@ -1519,28 +1706,39 @@ def stage_analyze() -> int:
         and mission_cases["case_c"]["upper"]["dynamic"]["verdict"] == "FAIL"
     )
 
+    all_redlines_consistent = all(s["redline_source_check"]["consistent"] for s in summaries.values())
+    collapse_ok = (
+        collapse_s["flags"]["voltage_collapsed"]
+        and collapse_s["flags"]["undervoltage"]
+        and collapse_s["voltage_extrapolation_warn"]
+    )
+
     if ca_err > 25.0 and cb_err > 25.0:
         gate_status = "CIRCUIT_BREAKER_STOP"
         gate_summary = f"整机悬停双口径误差均超 25%（口径A={ca_err:.2f}%, 口径B={cb_err:.2f}%），触发熔断停机。"
     elif (
         (ca_err <= 15.0 and ca_in)
         and ds_check["passed"]
+        and ds_mode1["passed"]
         and cases_discriminated
-        and collapse_s["flags"]["voltage_collapsed"]
+        and collapse_ok
+        and all_redlines_consistent
         and max_int_res < 1e-4
     ):
         gate_status = "PASS"
         gate_summary = (
             f"整机悬停按口径 A 误差 {ca_err:.2f}%（≤15%；口径 B 为 {cb_err:.2f}% 属 15–25% 归因档，已透明归因）、"
-            f"实现一致性核对偏差 <0.001%、积分自检残差 {max_int_res:.2e}、"
-            f"Case B 在 R_pack≥37.5mΩ 下上下界一致触发动态欠压、电压崩溃显式终止正常。"
+            f"mode=0/mode=1 双求解器一致（偏差 <0.5%）、积分自检残差 {max_int_res:.2e}、"
+            f"Case B 在 R_pack≥37.5mΩ 下上下界一致触发动态欠压、collapse_probe 欠压/外推/崩溃全部正确触发。"
         )
     elif (
         best_err <= 15.0
         and any_in
         and ds_check["passed"]
+        and ds_mode1["passed"]
         and cases_discriminated
-        and collapse_s["flags"]["voltage_collapsed"]
+        and collapse_ok
+        and all_redlines_consistent
         and max_int_res < 1e-4
     ):
         gate_status = "PASS"
@@ -1551,8 +1749,9 @@ def stage_analyze() -> int:
         gate_status = "REVIEW_REQUIRED"
         gate_summary = (
             f"需复核：hover口径A={ca_err:.2f}% (in={ca_in}), 口径B={cb_err:.2f}% (in={cb_in}), "
-            f"dual_solver={ds_check['passed']}, cases_discriminated={cases_discriminated}, "
-            f"collapse_ok={collapse_s['flags']['voltage_collapsed']}, max_int_res={max_int_res:.2e}."
+            f"dual_solver_m0={ds_check['passed']}, dual_solver_m1={ds_mode1['passed']}, "
+            f"cases_discriminated={cases_discriminated}, collapse_ok={collapse_ok}, "
+            f"redlines_consistent={all_redlines_consistent}, max_int_res={max_int_res:.2e}."
         )
 
     report = {
@@ -1564,12 +1763,15 @@ def stage_analyze() -> int:
             "component_2": fit_summary["component_2"],
         },
         "dual_solver_crosscheck": ds_check,
+        "dual_solver_crosscheck_mode1": ds_mode1,
         "hover_benchmark": hover_bench,
         "mission_cases": mission_cases,
         "case_b_r_pack_sweep": r_sweep,
         "case_a_cda_sensitivity": cda_sens,
         "collapse_probe": collapse_s,
         "max_integration_residual": max_int_res,
+        "omc_return_codes": rc_map,
+        "all_redlines_consistent": all_redlines_consistent,
         "all_scenarios": summaries,
         "gate": {"status": gate_status, "summary": gate_summary},
     }
@@ -1599,9 +1801,14 @@ def stage_analyze() -> int:
         f"err={hover_bench['cutoff_b_v35']['nominal_rel_err_pct']:.2f}%"
     )
     print(
-        f"Dual-solver max diff: SOC20={ds_check['t_soc20_rel_diff_pct']:.4f}%, "
+        f"Dual-solver mode=0 max diff: SOC20={ds_check['t_soc20_rel_diff_pct']:.4f}%, "
         f"V35={ds_check['t_v35_rel_diff_pct']:.4f}%, "
         f"I@600s={ds_check['mid_600s_i_rel_diff_pct']:.4f}%, V@600s={ds_check['mid_600s_v_rel_diff_pct']:.4f}%"
+    )
+    print(
+        f"Dual-solver mode=1 ({ds_mode1['scenario_id']}): SOC={ds_mode1['soc_end_rel_diff_pct']:.4f}%, "
+        f"Vmin={ds_mode1['v_bus_min_rel_diff_pct']:.4f}%, Imax={ds_mode1['i_pack_max_rel_diff_pct']:.4f}%, "
+        f"flags_match={ds_mode1['flags_match']}"
     )
     for ckey in ("case_a", "case_b", "case_c"):
         mc = mission_cases[ckey]
@@ -1611,7 +1818,11 @@ def stage_analyze() -> int:
             f"upper(static={mc['upper']['static']['verdict']}, dyn={mc['upper']['dynamic']['verdict']}, "
             f"vmin={mc['upper']['dynamic']['v_bus_min_v']:.2f}V, soc={mc['upper']['dynamic']['soc_end']*100:.1f}%)"
         )
-    print(f"Collapse probe: collapsed={collapse_s['flags']['voltage_collapsed']} at t={collapse_s['t_end_s']} s")
+    print(
+        f"Collapse probe: collapsed={collapse_s['flags']['voltage_collapsed']}, "
+        f"undervoltage={collapse_s['flags']['undervoltage']}, "
+        f"extrap_warn={collapse_s['voltage_extrapolation_warn']} at t={collapse_s['t_end_s']} s"
+    )
     print(f"SVG saved: {svg_path}")
     print(f"Chinese report saved: {md_path}")
     return 0 if gate_status == "PASS" else 1

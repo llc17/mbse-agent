@@ -17,6 +17,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 import xml.etree.ElementTree as ET
@@ -62,13 +64,17 @@ from mbse_core.sysml import (  # noqa: E402
     build_generic_bdd_ibd_views,
     ensure_parser_warmed,
     extract_generic_ir,
+    infer_interface_category,
+    infer_port_category,
     is_parser_warmed,
     parse_sysml,
     patch_generic_scalars,
     start_async_warmup,
     validate_generic_ir,
+    wait_for_warmup_if_running,
     warmup_parser,
 )
+from mbse_core.sysml import parser as sysml_parser_mod  # noqa: E402
 from packs.bootstrap import create_default_registry  # noqa: E402
 from packs.stair_climber.pack import StairClimberPack  # noqa: E402
 from tests.pack_compliance import PackComplianceScenario, run_pack_compliance_suite  # noqa: E402
@@ -80,7 +86,6 @@ GOLDEN_ASYM2 = WEEK16_DIR / "tests" / "fixtures" / "golden_designs" / "asym2_pla
 GOLDEN_ASYM2_SYSML = WEEK16_DIR / "outputs" / "m1-golden" / "asym2_planar" / "model.sysml"
 TEMPLATE_XLSX = WEEK16_DIR / "outputs" / "正式规格表" / "爬楼小车规格表-V2.xlsx"
 REAL_ASYM2_PROJECT = WEEK16_DIR / "projects" / "Asym2_S2A0中文回归"
-PREVIEW_OUT_DIR = WEEK16_DIR / "results" / "m1b-preview"
 
 CONJUGATED_OK_SYSML = """package ConjugatedPortOk {
     doc /* 标准 ~ 共轭端口正向样板 */
@@ -285,7 +290,7 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
             self.assertIn("spec_audit:", step_cnt[0].origin_ref)
 
     def test_02_uav_samples_lossless_extraction_and_patcher(self) -> None:
-        # 1) sample_uav_full.sysml: 8 part usages (7 units + 1 system usage), 14 ports, 7 interfaces, 6 flows, 94 value_spans
+        # 1) sample_uav_full.sysml: 8 part usages (7 units + 1 system usage), 14 ports, 7 interfaces, 6 flows, 113 value_spans
         src_full = SAMPLE_UAV_FULL.read_text(encoding="utf-8")
         pr_full = parse_sysml(src_full)
         ir_full = extract_generic_ir(pr_full)
@@ -299,19 +304,39 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         self.assertEqual(len(ir_full.flows), 6)
         self.assertEqual(len(ir_full.requirements), 5)
         self.assertEqual(len(ir_full.verifications), 1)
-        self.assertEqual(ir_full.feature_value_total, 94)
-        self.assertEqual(ir_full.feature_value_extracted, 94)
+        self.assertEqual(ir_full.feature_value_total, 113)
+        self.assertEqual(ir_full.feature_value_extracted, 113)
 
         vr_full = validate_generic_ir(ir_full)
         self.assertTrue(vr_full.ok, vr_full.errors)
+        self.assertEqual(vr_full.warnings, [], vr_full.warnings)
+
+        # Verify BOM dry+battery mass summed by equivalent_count equals M0-a no-payload mass 1.395 kg (zero double-counting)
+        bom_mass_kg = sum(
+            float((u.attrs["dryMassKg"] if "dryMassKg" in u.attrs else u.attrs["massKg"]).value) * u.equivalent_count
+            for u in ir_full.units
+        )
+        self.assertAlmostEqual(bom_mass_kg, 1.395, places=6)
 
         # Verify all 5 metadata annotation kinds extracted cleanly (@BackendHint, @Origin, @Locked, @Equivalent, @JudgeBinding)
         self.assertEqual(ir_full.backend_hint, "V15MultirotorOMC")
         af_dry = ir_full.find_scalar("airframe.dryMassKg")
         self.assertIsNotNone(af_dry)
         assert af_dry is not None
-        self.assertEqual(af_dry.origin_level, "L1")
-        self.assertEqual(af_dry.origin_ref, "holybro_s500_v2")
+        self.assertAlmostEqual(af_dry.value, 0.390, places=6)
+        self.assertEqual(af_dry.origin_level, "derived")
+        self.assertEqual(af_dry.origin_ref, "holybro_s500_v2_arf_minus_propulsion")
+        bat_mass = ir_full.find_scalar("battery.massKg")
+        self.assertIsNotNone(bat_mass)
+        assert bat_mass is not None
+        self.assertEqual(bat_mass.origin_level, "L1")
+        self.assertEqual(bat_mass.origin_ref, "gens_ace_4s_5000")
+        bat_vcut = ir_full.find_scalar("battery.vCutoffCellV")
+        self.assertIsNotNone(bat_vcut)
+        assert bat_vcut is not None
+        self.assertFalse(bat_vcut.is_default)
+        self.assertAlmostEqual(bat_vcut.value, 3.50, places=6)
+        self.assertEqual(bat_vcut.origin_level, "L0")
         bat_cap = ir_full.find_scalar("battery.capacityAh")
         self.assertIsNotNone(bat_cap)
         assert bat_cap is not None
@@ -338,16 +363,62 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         self.assertEqual(ir_3x.feature_value_total, 225)
         self.assertEqual(ir_3x.feature_value_extracted, 225)
 
+        # Verify 3x stress model eliminates Mission.payloadMassKg + gimbal.massKg +1.20 kg double counting
+        stress_bom_mass = sum(
+            float((u.attrs["dryMassKg"] if "dryMassKg" in u.attrs else u.attrs["massKg"]).value) * u.equivalent_count
+            for u in ir_3x.units
+        )
+        stress_mission_payload = float(ir_3x.find_scalar("Mission.payloadMassKg").value)  # type: ignore[union-attr]
+        self.assertAlmostEqual(stress_mission_payload, 0.0, places=6)
+        self.assertAlmostEqual(float(ir_3x.find_scalar("gimbal.massKg").value), 1.200, places=6)  # type: ignore[union-attr]
+        self.assertAlmostEqual(stress_bom_mass + stress_mission_payload, 5.565, places=6)
+        self.assertLessEqual(stress_bom_mass + stress_mission_payload, 6.50)
+
         vr_3x = validate_generic_ir(ir_3x)
         self.assertTrue(vr_3x.ok, vr_3x.errors)
 
-        # 3) Surgical patcher: unlocked scalar succeeds, preserves metadata & reparses SLL
-        res_ok = patch_generic_scalars(src_full, [GenericPatchEdit("airframe.dryMassKg", 0.815)])
+        # 3) Surgical patcher: editing @Origin(L1) downgrades provenance to user/patched (anti-pollution), reparses SLL & validates
+        res_ok = patch_generic_scalars(src_full, [GenericPatchEdit("battery.massKg", 0.515)])
         self.assertEqual(res_ok.status, "ok", res_ok.errors)
         self.assertEqual(res_ok.parse_mode, "SLL")
-        assert res_ok.patched_source is not None and res_ok.ir is not None
-        self.assertIn('@Origin { level = "L1"; refId = "holybro_s500_v2"; }', res_ok.patched_source)
-        self.assertAlmostEqual(res_ok.ir.find_scalar("airframe.dryMassKg").value, 0.815, places=6)  # type: ignore[union-attr]
+        assert res_ok.patched_source is not None and res_ok.ir is not None and res_ok.validation is not None
+        self.assertTrue(res_ok.validation.ok)
+        self.assertNotIn("gens_ace_4s_5000", res_ok.patched_source)
+        self.assertIn('@Origin { level = "L1"; refId = "air2216ii_920kv"; }', res_ok.patched_source)
+        patched_bm = res_ok.ir.find_scalar("battery.massKg")
+        assert patched_bm is not None
+        self.assertAlmostEqual(patched_bm.value, 0.515, places=6)
+        self.assertEqual(patched_bm.origin_level, "user")
+        self.assertEqual(patched_bm.origin_ref, "patched")
+        self.assertEqual(len(res_ok.provenance_changes), 1)
+        self.assertEqual(res_ok.provenance_changes[0]["previous_origin_level"], "L1")
+        self.assertEqual(res_ok.provenance_changes[0]["new_origin_level"], "user")
+
+        # 3b) Batch patch + tiny float (1e-7 must NOT truncate to 0.0) + unlocked @Locked provenance downgrade
+        res_batch = patch_generic_scalars(
+            src_full,
+            [
+                GenericPatchEdit("airframe.cdAreaM2", 1e-7),
+                GenericPatchEdit("airframe.dryMassKg", 0.405),
+                GenericPatchEdit("airframe.wheelbaseM", 0.500),
+            ],
+            unlock_confirmed=True,
+        )
+        self.assertEqual(res_batch.status, "ok", res_batch.errors)
+        self.assertEqual(res_batch.parse_mode, "SLL")
+        assert res_batch.ir is not None and res_batch.patched_source is not None and res_batch.validation is not None
+        self.assertTrue(res_batch.validation.ok)
+        cd_patched = res_batch.ir.find_scalar("airframe.cdAreaM2")
+        wb_patched = res_batch.ir.find_scalar("airframe.wheelbaseM")
+        assert cd_patched is not None and wb_patched is not None
+        self.assertAlmostEqual(float(cd_patched.value), 1e-7, delta=1e-12)
+        self.assertNotEqual(cd_patched.raw_expr, "0.0")
+        self.assertEqual(cd_patched.origin_level, "user")
+        self.assertEqual(cd_patched.origin_ref, "patched")
+        self.assertAlmostEqual(float(wb_patched.value), 0.500, places=6)
+        self.assertEqual(wb_patched.origin_level, "user")
+        self.assertEqual(wb_patched.origin_ref, "patched")
+        self.assertEqual(len(res_batch.provenance_changes), 3)
 
         # 4) Surgical patcher: @Locked scalar blocked without unlock_confirmed, succeeds with unlock_confirmed=True
         res_locked = patch_generic_scalars(src_full, {"battery.capacityAh": 6.0}, unlock_confirmed=False)
@@ -360,7 +431,11 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         self.assertEqual(res_unlocked.status, "ok", res_unlocked.errors)
         self.assertEqual(res_unlocked.parse_mode, "SLL")
         assert res_unlocked.ir is not None
-        self.assertAlmostEqual(res_unlocked.ir.find_scalar("battery.capacityAh").value, 6.0, places=6)  # type: ignore[union-attr]
+        cap_after = res_unlocked.ir.find_scalar("battery.capacityAh")
+        assert cap_after is not None
+        self.assertAlmostEqual(cap_after.value, 6.0, places=6)
+        self.assertEqual(cap_after.origin_level, "user")
+        self.assertEqual(cap_after.origin_ref, "patched")
         self.assertTrue(res_unlocked.applied[0]["unlocked"])
 
         # 5) Anti-injection guard: reject statement injection & non-finite / invalid scalar literals
@@ -437,6 +512,104 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         # v15_chat with auto_warmup=False does not spawn a warmup thread
         shell = v15_chat.V15ChatShell(auto_warmup=False)
         self.assertIsNone(shell.warmup_thread)
+
+        # Isolated-state test: wait_timeout raises TimeoutError WITHOUT triggering a duplicate warmup,
+        # and V15ChatShell handoff barrier blocks until background warmup thread completes.
+        release_evt = threading.Event()
+        started_evt = threading.Event()
+        call_count = 0
+
+        def _fake_slow_warmup() -> float:
+            nonlocal call_count
+            call_count += 1
+            started_evt.set()
+            release_evt.wait(timeout=5.0)
+            with sysml_parser_mod._WARMUP_STATE_LOCK:
+                sysml_parser_mod._WARMUP_DONE = True
+                sysml_parser_mod._WARMUP_ELAPSED_S = 0.25
+                sysml_parser_mod._WARMUP_ERROR = None
+            return 0.25
+
+        orig_done = sysml_parser_mod._WARMUP_DONE
+        orig_elapsed = sysml_parser_mod._WARMUP_ELAPSED_S
+        orig_thread = sysml_parser_mod._WARMUP_THREAD
+        orig_error = sysml_parser_mod._WARMUP_ERROR
+        try:
+            with sysml_parser_mod._WARMUP_STATE_LOCK:
+                sysml_parser_mod._WARMUP_DONE = False
+                sysml_parser_mod._WARMUP_ELAPSED_S = None
+                sysml_parser_mod._WARMUP_THREAD = None
+                sysml_parser_mod._WARMUP_ERROR = None
+            with mock.patch.object(sysml_parser_mod, "warmup_parser", side_effect=_fake_slow_warmup):
+                t_bg = start_async_warmup()
+                self.assertIsNotNone(t_bg)
+                assert t_bg is not None
+                self.assertTrue(started_evt.wait(timeout=2.0))
+                # Timeout must raise TimeoutError and NOT invoke warmup_parser() a second time
+                with self.assertRaises(TimeoutError):
+                    ensure_parser_warmed(announce=False, wait_timeout=0.05)
+                self.assertEqual(call_count, 1)
+                with self.assertRaises(TimeoutError):
+                    wait_for_warmup_if_running(announce=False, wait_timeout=0.05)
+                self.assertEqual(call_count, 1)
+
+                # V15ChatShell handoff barrier must wait for background warmup thread to finish
+                handoff_saw_alive: list[bool] = []
+
+                def _release_soon() -> None:
+                    time.sleep(0.12)
+                    release_evt.set()
+
+                rel_t = threading.Thread(target=_release_soon, daemon=True)
+                rel_t.start()
+                with tempfile.TemporaryDirectory(prefix="v15_barrier_") as td:
+                    pdir = Path(td) / "legacy_car"
+                    pdir.mkdir()
+                    (pdir / "model.sysml").write_text("package Demo { part def Chassis {} }\n", encoding="utf-8")
+                    chat_shell = v15_chat.V15ChatShell(
+                        projects_root=Path(td),
+                        auto_warmup=True,
+                        handoff_fn=lambda _pack, _p: (handoff_saw_alive.append(t_bg.is_alive()), 0)[1],
+                    )
+                    rc, _banner = chat_shell.handoff_project(pdir)
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(handoff_saw_alive, [False])
+                    self.assertEqual(call_count, 1)
+                rel_t.join(timeout=2.0)
+                t_bg.join(timeout=2.0)
+        finally:
+            release_evt.set()
+            with sysml_parser_mod._WARMUP_STATE_LOCK:
+                sysml_parser_mod._WARMUP_DONE = orig_done
+                sysml_parser_mod._WARMUP_ELAPSED_S = orig_elapsed
+                sysml_parser_mod._WARMUP_THREAD = orig_thread
+                sysml_parser_mod._WARMUP_ERROR = orig_error
+
+        # Real fresh subprocess verification of async warmup + wait_timeout=0.02 (0 duplicate warmup)
+        sub_code = (
+            "import sys, time\n"
+            f"sys.path.insert(0, {str(WEEK16_DIR)!r})\n"
+            "from mbse_core.sysml import parser as p\n"
+            "t = p.start_async_warmup()\n"
+            "assert t is not None\n"
+            "timed_out = False\n"
+            "try:\n"
+            "    p.ensure_parser_warmed(announce=False, wait_timeout=0.02)\n"
+            "except TimeoutError:\n"
+            "    timed_out = True\n"
+            "assert timed_out, 'expected TimeoutError in fresh cold subprocess'\n"
+            "assert t.is_alive(), 'background thread should still be running'\n"
+            "print('SUBPROC_TIMEOUT_OK')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", "-B", "-c", sub_code],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("SUBPROC_TIMEOUT_OK", proc.stdout)
 
     def test_05_uav_bdd_ibd_elk_five_hard_checks_and_preview_exports(self) -> None:
         # Verify find_node_executable prefers PATH before hardcoded fallback
@@ -578,22 +751,25 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         rep_3x = build_layout_report(ir_3x.package_name, pos_3x)
         self.assertTrue(rep_3x["all_views_passed"], json.dumps(rep_3x, ensure_ascii=False, indent=2))
 
-        # Write inspectable offline previews into gitignored results/m1b-preview/
-        PREVIEW_OUT_DIR.mkdir(parents=True, exist_ok=True)
-        (PREVIEW_OUT_DIR / "uav_full_bdd.svg").write_text(svg_bdd, encoding="utf-8")
-        (PREVIEW_OUT_DIR / "uav_full_ibd.svg").write_text(svg_ibd, encoding="utf-8")
-        (PREVIEW_OUT_DIR / "uav_full.drawio").write_text(drawio_xml, encoding="utf-8")
-        (PREVIEW_OUT_DIR / "uav_full_preview.html").write_text(preview_html, encoding="utf-8")
-        (PREVIEW_OUT_DIR / "uav_full_layout_report.json").write_text(
-            json.dumps(rep_full, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        (PREVIEW_OUT_DIR / "uav_3x_layout_report.json").write_text(
-            json.dumps(rep_3x, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        (PREVIEW_OUT_DIR / "uav_3x_preview.html").write_text(
-            render_html_preview(bundle_3x, pos_3x, src_3x, layout_report=rep_3x),
-            encoding="utf-8",
-        )
+        # Write offline preview exports into an isolated temporary directory (never pollute workspace results/)
+        with tempfile.TemporaryDirectory(prefix="v15_m1b_preview_") as td:
+            preview_dir = Path(td)
+            (preview_dir / "uav_full_bdd.svg").write_text(svg_bdd, encoding="utf-8")
+            (preview_dir / "uav_full_ibd.svg").write_text(svg_ibd, encoding="utf-8")
+            (preview_dir / "uav_full.drawio").write_text(drawio_xml, encoding="utf-8")
+            (preview_dir / "uav_full_preview.html").write_text(preview_html, encoding="utf-8")
+            (preview_dir / "uav_full_layout_report.json").write_text(
+                json.dumps(rep_full, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            (preview_dir / "uav_3x_layout_report.json").write_text(
+                json.dumps(rep_3x, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            (preview_dir / "uav_3x_preview.html").write_text(
+                render_html_preview(bundle_3x, pos_3x, src_3x, layout_report=rep_3x),
+                encoding="utf-8",
+            )
+            self.assertTrue((preview_dir / "uav_full_preview.html").is_file())
+            self.assertTrue((preview_dir / "uav_3x_preview.html").is_file())
 
     def test_06_negative_error_injection_validator_and_eids(self) -> None:
         base_src = SAMPLE_UAV_FULL.read_text(encoding="utf-8")
@@ -616,7 +792,7 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         self.assertFalse(vr_dir.ok)
         self.assertTrue(any(e.code == "SYSML-03" for e in vr_dir.errors), vr_dir.errors)
 
-        # 4) Flow item type mismatch -> SYSML-04
+        # 4) Flow item type mismatch (3-segment AND 2-segment fallback) -> SYSML-04
         bad_flow_src = base_src.replace(
             "flow <FL1> of DCBusPower from battery.pwrOut.pwr to pdb.batIn.pwr;",
             "flow <FL1> of PwmSignal from battery.pwrOut.pwr to pdb.batIn.pwr;",
@@ -625,13 +801,89 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
         self.assertFalse(vr_fl.ok)
         self.assertTrue(any(e.code == "SYSML-04" for e in vr_fl.errors), vr_fl.errors)
 
+        bad_2seg_flow_src = base_src.replace(
+            "flow <FL1> of DCBusPower from battery.pwrOut.pwr to pdb.batIn.pwr;",
+            "flow <FL1> of PwmSignal from battery.pwrOut to pdb.batIn;",
+        )
+        vr_fl2 = validate_generic_ir(extract_generic_ir(bad_2seg_flow_src))
+        self.assertFalse(vr_fl2.ok)
+        self.assertTrue(any(e.code == "SYSML-04" and "2 段流" in e.message for e in vr_fl2.errors), vr_fl2.errors)
+
+        # 4b) Undefined types (unit.def_name, port.port_def_name, interface.interface_def_name, flow item with empty item_defs)
+        undef_part_src = base_src.replace("part <U1> airframe : Airframe", "part <U1> airframe : UnknownAirframeDef")
+        vr_up = validate_generic_ir(extract_generic_ir(undef_part_src))
+        self.assertFalse(vr_up.ok)
+        self.assertTrue(any(e.code == "SYSML-02" and "UnknownAirframeDef" in e.message for e in vr_up.errors), vr_up.errors)
+
+        undef_port_src = base_src.replace("port armMount : MechMountPort;", "port armMount : GhostPortDef;")
+        vr_upt = validate_generic_ir(extract_generic_ir(undef_port_src))
+        self.assertFalse(vr_upt.ok)
+        self.assertTrue(any(e.code == "SYSML-02" and "GhostPortDef" in e.message for e in vr_upt.errors), vr_upt.errors)
+
+        undef_iface_src = base_src.replace(
+            "interface <IF1> batToPdb : PowerBusInterface connect battery.pwrOut to pdb.batIn;",
+            "interface <IF1> batToPdb : MissingIfaceDef connect battery.pwrOut to pdb.batIn;",
+        )
+        vr_ui = validate_generic_ir(extract_generic_ir(undef_iface_src))
+        self.assertFalse(vr_ui.ok)
+        self.assertTrue(any(e.code == "SYSML-02" and "MissingIfaceDef" in e.message for e in vr_ui.errors), vr_ui.errors)
+
+        empty_item_flow_src = """package EmptyItemDefsModel {
+            package Library {
+                port def POut;
+                port def PIn;
+                part def A { port o : POut; }
+                part def B { port i : PIn; }
+            }
+            package Vehicle {
+                private import Library::*;
+                part def Sys {
+                    part <U1> a : A;
+                    part <U2> b : B;
+                    flow <FL1> of GhostItem from a.o to b.i;
+                }
+            }
+        }"""
+        vr_eif = validate_generic_ir(extract_generic_ir(empty_item_flow_src))
+        self.assertFalse(vr_eif.ok)
+        self.assertTrue(any(e.code == "SYSML-04" and "GhostItem" in e.message for e in vr_eif.errors), vr_eif.errors)
+
+        # 4c) Self-loop interface & flow ERROR, duplicate req_id / verification case_id ERROR, orphan port WARN
+        self_loop_src = base_src.replace(
+            "interface <IF1> batToPdb : PowerBusInterface connect battery.pwrOut to pdb.batIn;",
+            "interface <IF1> batToPdb : PowerBusInterface connect pdb.escOut to pdb.batIn;",
+        )
+        vr_sl = validate_generic_ir(extract_generic_ir(self_loop_src))
+        self.assertFalse(vr_sl.ok)
+        self.assertTrue(any(e.code == "SYSML-02" and "自环" in e.message for e in vr_sl.errors), vr_sl.errors)
+
+        dup_req_ver_src = base_src.replace(
+            "requirement def <R2> LandingSocReq {",
+            "requirement def <R1> LandingSocReq {",
+        ).replace(
+            "verification def SimulationJudge {",
+            "verification def SimulationJudge { subject uav : QuadrotorS500; }\n        verification def SimulationJudge {",
+        )
+        vr_drv = validate_generic_ir(extract_generic_ir(dup_req_ver_src))
+        self.assertFalse(vr_drv.ok)
+        self.assertTrue(any(e.code == "SYSML-01" and "req_id" in e.message for e in vr_drv.errors), vr_drv.errors)
+        self.assertTrue(any(e.code == "SYSML-01" and "case_id" in e.message for e in vr_drv.errors), vr_drv.errors)
+
+        orphan_port_src = base_src.replace(
+            "port pwrOut : PowerOutPort;",
+            "port pwrOut : PowerOutPort;\n            port sparePort : PowerOutPort;",
+        )
+        vr_op = validate_generic_ir(extract_generic_ir(orphan_port_src))
+        self.assertTrue(vr_op.ok, vr_op.errors)
+        self.assertTrue(any(w.code == "SYSML-02" and "sparePort" in w.message for w in vr_op.warnings), vr_op.warnings)
+
         # 5) Reserved word (quoted 'frame' unit name & quoted 'ref' unit attribute) -> SYSML-01
         bad_res_src = CONJUGATED_OK_SYSML.replace("part <U1> bat : BatteryPack", "part <U1> 'frame' : BatteryPack")
         vr_res = validate_generic_ir(extract_generic_ir(bad_res_src))
         self.assertFalse(vr_res.ok)
         self.assertTrue(any(e.code == "SYSML-01" and "frame" in e.message for e in vr_res.errors), vr_res.errors)
 
-        bad_attr_res_src = base_src.replace(":>> dryMassKg = 0.782", ":>> 'ref' = 0.782")
+        bad_attr_res_src = base_src.replace(":>> dryMassKg = 0.390", ":>> 'ref' = 0.390")
         vr_attr_res = validate_generic_ir(extract_generic_ir(bad_attr_res_src))
         self.assertFalse(vr_attr_res.ok)
         self.assertTrue(any(e.code == "SYSML-01" and "ref" in e.message for e in vr_attr_res.errors), vr_attr_res.errors)
@@ -781,6 +1033,198 @@ class TestM1bCoreAndUavSysml(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(proc.stdout.strip(), "", f"week16/v14_sysml 被意外修改：\n{proc.stdout}")
+
+    def test_08_multi_composite_3level_nesting_metadata_isolation_and_port_domains(self) -> None:
+        # 1) Port/interface heuristic classification + @PortDomain override + unknown interface -> generic
+        self.assertEqual(infer_port_category("CanBusPort"), "data_link")
+        self.assertEqual(infer_port_category("I2cBusPort"), "data_link")
+        self.assertEqual(infer_port_category("SpiBusPort"), "data_link")
+        self.assertEqual(infer_port_category("UartBusPort"), "data_link")
+        self.assertEqual(infer_port_category("PowerBus25VPort"), "power_bus")
+        self.assertEqual(infer_port_category("Regulated5VPort"), "logic_power")
+        self.assertEqual(infer_port_category("LogicPowerOutPort"), "logic_power")
+        self.assertEqual(infer_port_category("CanBusPort", explicit_domain="control_signal"), "control_signal")
+        self.assertEqual(infer_interface_category("CanBusInterface"), "data_link")
+        self.assertEqual(infer_interface_category("PowerBus25VInterface"), "power_bus")
+        self.assertEqual(infer_interface_category("OpaqueCustomInterface"), "generic")
+
+        # 2) Multi-composite part defs (sub-assembly declared BEFORE main system) + 3-level nested package & parts
+        #    + metadata isolation (@PortDomain on port must NOT leak to parent part) + malformed unitScale tolerance
+        nested_src = """package RootSystem {
+            private import ScalarValues::*;
+
+            package SubSystems {
+                package DeepLibrary {
+                    metadata def BackendHint { attribute backend : String; }
+                    metadata def PortDomain { attribute domain : String; }
+                    metadata def JudgeBinding {
+                        attribute metricKey : String;
+                        attribute unitScale : String;
+                        attribute autoVerifiable : Boolean;
+                    }
+                    metadata def Equivalent { attribute members : String; attribute count : Integer; attribute note : String; }
+                    metadata def Origin { attribute level : String; attribute refId : String; }
+
+                    item def CanFrame { attribute id : Integer; }
+                    item def HvPower { attribute voltageV : Real; }
+                    item def CustomBlob { attribute size : Integer; }
+
+                    port def CanBusPort { out item msg : CanFrame; }
+                    port def CanBusInPort { in item msg : CanFrame; }
+                    port def PowerBus25VPort { out item pwr : HvPower; }
+                    port def PowerBus25VInPort { in item pwr : HvPower; }
+                    port def OpaquePort {
+                        @PortDomain { domain = "control_signal"; }
+                        out item blob : CustomBlob;
+                    }
+                    port def OpaqueInPort {
+                        in item blob : CustomBlob;
+                    }
+                    port def PlainPort;
+
+                    interface def CanBusInterface { end tx : CanBusPort; end rx : CanBusInPort; }
+                    interface def PowerBus25VInterface { end src : PowerBus25VPort; end dst : PowerBus25VInPort; }
+                    interface def CustomLinkInterface { end a : PlainPort; end b : PlainPort; }
+                    connection def CustomConn { end port a : CanBusPort; end port b : CanBusInPort; }
+
+                    part def MotorCore {
+                        attribute kv : Real = 920.0;
+                        port hvIn : PowerBus25VInPort;
+                    }
+                    part def EscCore {
+                        attribute gain : Real = 0.01;
+                        port canIn : CanBusInPort;
+                    }
+                    part def PropulsionSub {
+                        part <M1> motor : MotorCore { :>> kv = 920.0; }
+                        part <E1> esc : EscCore { :>> gain = 0.02; }
+                    }
+                    part def AvionicsBox {
+                        port canOut : CanBusPort {
+                            @Origin { level = "L1"; refId = "port_only_should_not_leak"; }
+                        }
+                        port hvOut : PowerBus25VPort;
+                        port sigOut : OpaquePort;
+                        port plainOut : PlainPort;
+                    }
+                    part def SensorNode {
+                        port canIn : CanBusInPort;
+                        port sigIn : OpaqueInPort;
+                        port plainIn : PlainPort;
+                    }
+                }
+            }
+
+            package Vehicle {
+                private import SubSystems::DeepLibrary::*;
+
+                // Declared BEFORE root system without @BackendHint to test deterministic root selection
+                part def HelperAssembly {
+                    part <H1> hEsc : EscCore;
+                }
+
+                part def MainDrone {
+                    @BackendHint { backend = "V15NestedOMC"; }
+
+                    part <U1> avionics : AvionicsBox {
+                        port localPort : PlainPort {
+                            @Equivalent { members = "LEAK1..9"; count = 9; note = "must_not_leak_to_part"; }
+                        }
+                        part <U1A> subSensor : SensorNode {
+                            part <U1A1> leafCore : EscCore {
+                                :>> gain = 0.05;
+                            }
+                        }
+                    }
+                    part <U2> propSub : PropulsionSub;
+                    part <U3> sensor : SensorNode;
+
+                    interface <IF1> canIf : CanBusInterface connect avionics.canOut to sensor.canIn;
+                    interface <IF2> hvIf : PowerBus25VInterface connect avionics.hvOut to propSub.motor.hvIn;
+                    interface <IF3> customIf : CustomLinkInterface connect avionics.plainOut to sensor.plainIn;
+                    connection <CN1> canConn : CustomConn connect avionics.canOut to propSub.esc.canIn;
+                }
+            }
+
+            package Requirements {
+                private import SubSystems::DeepLibrary::*;
+                private import Vehicle::*;
+
+                requirement def <R1> NestedReq {
+                    @JudgeBinding { metricKey = "nested.ok"; unitScale = "not_a_number"; autoVerifiable = true; }
+                    subject uav : MainDrone;
+                    attribute v : Real;
+                    require constraint { v >= 1.0 }
+                }
+            }
+        }
+        """
+        pr = parse_sysml(nested_src)
+        self.assertEqual(pr.mode, "SLL")
+        ir = extract_generic_ir(pr)
+
+        # ALL composite PartDefs retained in ir.part_defs (PropulsionSub, HelperAssembly, MainDrone)
+        self.assertIn("PropulsionSub", ir.part_defs)
+        self.assertIn("HelperAssembly", ir.part_defs)
+        self.assertIn("MainDrone", ir.part_defs)
+        self.assertTrue(ir.part_defs["PropulsionSub"].is_composite)
+        self.assertTrue(ir.part_defs["MainDrone"].is_composite)
+
+        # Deterministic root selection chose MainDrone (NOT PropulsionSub / HelperAssembly declared earlier!)
+        self.assertEqual(ir.system_def_name, "MainDrone")
+        self.assertEqual(ir.backend_hint, "V15NestedOMC")
+
+        # 3-level nested package span captured
+        self.assertIn("DeepLibrary", ir.package_spans)
+
+        # 3-level nested part tree populated (avionics -> subSensor -> leafCore) and composite def children (propSub -> motor, esc)
+        u_map = ir.unit_map()
+        avionics = u_map["avionics"]
+        self.assertIsNone(avionics.parent_unit)
+        # Port-level @Equivalent metadata must NOT leak into enclosing host unit
+        self.assertEqual(avionics.equivalent_count, 1)
+        self.assertEqual(avionics.equivalent_members, [])
+        self.assertEqual(len(avionics.children), 1)
+        self.assertEqual(avionics.children[0].usage_name, "subSensor")
+        self.assertEqual(avionics.children[0].parent_unit, "avionics")
+        self.assertEqual(len(avionics.children[0].children), 1)
+        self.assertEqual(avionics.children[0].children[0].usage_name, "leafCore")
+        self.assertEqual(avionics.children[0].children[0].parent_unit, "subSensor")
+        leaf_gain = ir.find_scalar("avionics.subSensor.leafCore.gain")
+        self.assertIsNotNone(leaf_gain)
+        assert leaf_gain is not None
+        self.assertAlmostEqual(leaf_gain.value, 0.05, places=6)
+
+        prop_sub = u_map["propSub"]
+        self.assertEqual({c.usage_name for c in prop_sub.children}, {"motor", "esc"})
+        self.assertTrue(all(c.parent_unit == "propSub" for c in prop_sub.children))
+
+        # Port & interface categories fixed: CanBusPort->data_link, PowerBus25VPort->power_bus, @PortDomain->control_signal, unknown->generic
+        self.assertEqual(avionics.port_by_name("canOut").category, "data_link")  # type: ignore[union-attr]
+        self.assertEqual(avionics.port_by_name("hvOut").category, "power_bus")  # type: ignore[union-attr]
+        self.assertEqual(avionics.port_by_name("sigOut").category, "control_signal")  # type: ignore[union-attr]
+        if_by_id = {e.short_name: e for e in ir.interfaces}
+        self.assertEqual(if_by_id["IF1"].category, "data_link")
+        self.assertEqual(if_by_id["IF2"].category, "power_bus")
+        self.assertEqual(if_by_id["IF3"].category, "generic")
+        # ConnectionUsageContext inherits port categories (data_link) instead of defaulting to mech_load
+        self.assertEqual(if_by_id["CN1"].category, "data_link")
+
+        # Malformed unitScale="not_a_number" safely defaulted to 1.0 without crashing
+        self.assertEqual(ir.requirements[0].judge_unit_scale, 1.0)
+
+        # Deterministic root selection WITHOUT @BackendHint (top-level unreferenced composite wins over sub-assembly!)
+        no_hint_src = """package TopLevelRootDemo {
+            package Lib {
+                part def Leaf { attribute x : Real = 1.0; }
+                part def SubAssy { part <L1> l : Leaf; }
+                part def TopAssy { part <S1> s : SubAssy; }
+            }
+        }"""
+        ir_top = extract_generic_ir(no_hint_src)
+        self.assertEqual(ir_top.system_def_name, "TopAssy")
+        self.assertIn("SubAssy", ir_top.part_defs)
+        self.assertIn("TopAssy", ir_top.part_defs)
 
 
 if __name__ == "__main__":

@@ -13,10 +13,10 @@ model MultirotorMissionProbe
   parameter Real cd_a = 0.060 "Equivalent flat-plate drag area [m2]" annotation(Evaluate=false);
   parameter Real p_avionics = 8.0 "Steady avionics electrical power [W]" annotation(Evaluate=false);
 
-  // --- Single-rotor L1 static propulsion curve: P(T) = c0 + c1*T + c2*T^1.5 (T in N) ---
-  parameter Real c0_w = 1.0 "Curve constant term [W]" annotation(Evaluate=false);
-  parameter Real c1_w_per_n = 5.0 "Curve linear term [W/N]" annotation(Evaluate=false);
-  parameter Real c2_w_per_n15 = 3.0 "Curve T^1.5 term [W/N^1.5]" annotation(Evaluate=false);
+  // --- Single-rotor L1 static propulsion curve: P(T) = c0 + c1*T + c2*T^1.5 (T in N, c0>=0, c1>=0, c2>0) ---
+  parameter Real c0_w = 7.968869 "Curve constant term [W]" annotation(Evaluate=false);
+  parameter Real c1_w_per_n = 0.0 "Curve linear term [W/N]" annotation(Evaluate=false);
+  parameter Real c2_w_per_n15 = 5.315903 "Curve T^1.5 term [W/N^1.5]" annotation(Evaluate=false);
   parameter Real t_max_ref_n = 13.0624578 "Single-rotor max thrust at v_ref [N]" annotation(Evaluate=false);
   parameter Real v_ref = 16.0 "Bench test reference voltage [V]" annotation(Evaluate=false);
   parameter Real eta_prop_em = 0.65 "Upper-bound incremental prop-EM efficiency [-]" annotation(Evaluate=false);
@@ -294,17 +294,27 @@ model MultirotorMissionProbe
   Real i_pack;
   Real v_bus;
 
-  // --- Step 3 variables: post-hoc explicit redlines & latched flags ---
+  // --- Step 3 variables: post-hoc explicit redlines & latched flags (initialized via initial equation) ---
   Real t_max_avail;
   Real i_esc;
-  discrete Boolean voltage_collapsed(start = false, fixed = true);
-  discrete Boolean thrust_saturated(start = false, fixed = true);
-  discrete Boolean esc_overcurrent(start = false, fixed = true);
-  discrete Boolean undervoltage(start = false, fixed = true);
-  discrete Boolean c_rate_exceeded(start = false, fixed = true);
-  discrete Boolean voltage_extrapolation_warn(start = false, fixed = true);
-  discrete Real t_soc_cutoff(start = -1.0, fixed = true);
-  discrete Real t_v_cutoff(start = -1.0, fixed = true);
+  discrete Boolean voltage_collapsed(start = false);
+  discrete Boolean thrust_saturated(start = false);
+  discrete Boolean esc_overcurrent(start = false);
+  discrete Boolean undervoltage(start = false);
+  discrete Boolean c_rate_exceeded(start = false);
+  discrete Boolean voltage_extrapolation_warn(start = false);
+  discrete Real t_soc_cutoff(start = -1.0);
+  discrete Real t_v_cutoff(start = -1.0);
+
+initial equation
+  voltage_collapsed = (delta <= 1.0e-3);
+  thrust_saturated = (t_motor > t_max_avail);
+  esc_overcurrent = (i_esc > i_esc_max);
+  undervoltage = (v_bus < n_cells * v_cutoff_cell);
+  c_rate_exceeded = (i_pack > i_bat_max);
+  voltage_extrapolation_warn = (v_bus < v_extrap_ratio * v_ref);
+  t_soc_cutoff = if soc <= soc_cutoff then time else -1.0;
+  t_v_cutoff = if v_bus <= n_cells * v_cutoff_cell then time else -1.0;
 
 equation
   // === Step 1: Explicit inverse dynamics (no v_bus feedback) ===
@@ -337,9 +347,12 @@ equation
 
   // Explicit voltage collapse termination at bifurcation boundary (delta <= 1e-3 avoids
   // DASSL 1/(2*sqrt(delta)) Jacobian singularity while NEVER masking collapse or continuing)
-  when {delta <= 1.0e-3, initial() and delta <= 1.0e-3} then
+  when delta <= 1.0e-3 then
     voltage_collapsed = true;
     terminate("Battery voltage collapse (delta <= 1e-3 bifurcation boundary)");
+  end when;
+  when voltage_collapsed and time > 0.0 then
+    terminate("Battery voltage collapse active at t=0 (delta <= 1e-3 bifurcation boundary)");
   end when;
 
   i_pack = if delta > 1.0e-6 then (v_oc - sqrt(delta)) / (2.0 * r_pack) else v_oc / (2.0 * r_pack);
@@ -373,19 +386,19 @@ equation
   t_max_avail = t_max_ref_n * (v_bus / v_ref) ^ 2;
   i_esc = p_elec_motor / max(v_bus, 0.1);
 
-  when {t_motor > t_max_avail, initial() and t_motor > t_max_avail} then
+  when t_motor > t_max_avail then
     thrust_saturated = true;
   end when;
-  when {i_esc > i_esc_max, initial() and i_esc > i_esc_max} then
+  when i_esc > i_esc_max then
     esc_overcurrent = true;
   end when;
-  when {v_bus < n_cells * v_cutoff_cell, initial() and v_bus < n_cells * v_cutoff_cell} then
+  when v_bus < n_cells * v_cutoff_cell then
     undervoltage = true;
   end when;
-  when {i_pack > i_bat_max, initial() and i_pack > i_bat_max} then
+  when i_pack > i_bat_max then
     c_rate_exceeded = true;
   end when;
-  when {v_bus < v_extrap_ratio * v_ref, initial() and v_bus < v_extrap_ratio * v_ref} then
+  when v_bus < v_extrap_ratio * v_ref then
     voltage_extrapolation_warn = true;
   end when;
 

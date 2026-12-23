@@ -288,12 +288,16 @@ MIXED_WARMUP_SNIPPET = """package V15MixedWarmup {
 def warmup_parser() -> float:
     """Warm up ANTLR DFA/ATN caches with the mixed stair-climber + UAV snippet."""
     global _WARMUP_DONE, _WARMUP_ELAPSED_S, _WARMUP_ERROR
-    res = parse_sysml(MIXED_WARMUP_SNIPPET)
-    with _WARMUP_STATE_LOCK:
-        _WARMUP_DONE = True
-        _WARMUP_ELAPSED_S = res.elapsed_s
-        _WARMUP_ERROR = None
-    return res.elapsed_s
+    with _PARSE_LOCK:
+        with _WARMUP_STATE_LOCK:
+            if _WARMUP_DONE and _WARMUP_ELAPSED_S is not None:
+                return _WARMUP_ELAPSED_S
+        res = parse_sysml(MIXED_WARMUP_SNIPPET)
+        with _WARMUP_STATE_LOCK:
+            _WARMUP_DONE = True
+            _WARMUP_ELAPSED_S = res.elapsed_s
+            _WARMUP_ERROR = None
+        return res.elapsed_s
 
 
 def is_parser_warmed() -> bool:
@@ -329,8 +333,51 @@ def start_async_warmup() -> threading.Thread | None:
         return t
 
 
+def wait_for_warmup_if_running(
+    *,
+    announce: bool = False,
+    wait_timeout: float | None = None,
+) -> float | None:
+    """Block until any active background warmup thread finishes without starting a new warmup.
+
+    Raises ``TimeoutError`` if *wait_timeout* expires while the background warmup is still running,
+    or ``RuntimeError`` if the background warmup failed with an exception.
+    """
+    with _WARMUP_STATE_LOCK:
+        if _WARMUP_DONE and _WARMUP_ELAPSED_S is not None:
+            return _WARMUP_ELAPSED_S
+        running = _WARMUP_THREAD if (_WARMUP_THREAD is not None and _WARMUP_THREAD.is_alive()) else None
+        if running is None:
+            if _WARMUP_ERROR is not None:
+                raise RuntimeError(f"SysML 后台预热失败：{_WARMUP_ERROR}") from _WARMUP_ERROR
+            return None
+
+    if announce:
+        print(
+            "[SysML] 正在等待后台 SysML v2 解析器预热同步完成（消除多线程解析竞态）...",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    running.join(timeout=wait_timeout)
+    with _WARMUP_STATE_LOCK:
+        if _WARMUP_ERROR is not None:
+            raise RuntimeError(f"SysML 后台预热失败：{_WARMUP_ERROR}") from _WARMUP_ERROR
+        if _WARMUP_DONE and _WARMUP_ELAPSED_S is not None:
+            return _WARMUP_ELAPSED_S
+    if running.is_alive():
+        raise TimeoutError(
+            f"SysML 后台预热在 {wait_timeout} 秒内尚未完成，已停止等待且未触发二次预热。"
+        )
+    return get_warmup_elapsed_s()
+
+
 def ensure_parser_warmed(*, announce: bool = True, wait_timeout: float | None = None) -> float:
-    """Ensure the mixed SysML v2 parser DFA is warmed, printing a friendly Chinese notice on cold start."""
+    """Ensure the mixed SysML v2 parser DFA is warmed, printing a friendly Chinese notice on cold start.
+
+    If an async background warmup is already in progress and does not finish within *wait_timeout*,
+    raises ``TimeoutError`` instead of falling through to a duplicate ``warmup_parser()`` call.
+    """
     with _WARMUP_STATE_LOCK:
         if _WARMUP_DONE and _WARMUP_ELAPSED_S is not None:
             return _WARMUP_ELAPSED_S
@@ -350,6 +397,10 @@ def ensure_parser_warmed(*, announce: bool = True, wait_timeout: float | None = 
                 raise RuntimeError(f"SysML 后台预热失败：{_WARMUP_ERROR}") from _WARMUP_ERROR
             if _WARMUP_DONE and _WARMUP_ELAPSED_S is not None:
                 return _WARMUP_ELAPSED_S
+        if running.is_alive():
+            raise TimeoutError(
+                f"SysML 解析器后台预热在 {wait_timeout} 秒内尚未完成（已避免触发二次预热）。"
+            )
 
     return warmup_parser()
 
@@ -366,5 +417,6 @@ __all__ = [
     "parse_sysml",
     "span_from_node",
     "start_async_warmup",
+    "wait_for_warmup_if_running",
     "warmup_parser",
 ]

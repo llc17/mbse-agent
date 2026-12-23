@@ -20,7 +20,7 @@ if str(WEEK16_DIR) not in sys.path:
     sys.path.insert(0, str(WEEK16_DIR))
 
 from mbse_core.registry import DomainRegistry, UnknownDomainError  # noqa: E402
-from mbse_core.sysml.parser import start_async_warmup  # noqa: E402
+from mbse_core.sysml.parser import start_async_warmup, wait_for_warmup_if_running  # noqa: E402
 from mbse_core.runtime.project_store import (  # noqa: E402
     PROJECTS_ROOT,
     ProjectIdentityError,
@@ -64,8 +64,24 @@ class V15ChatShell:
         pack, manifest = self.registry.resolve_for_project(pdir, allow_legacy_fallback=True)
         return pack, pdir, manifest
 
+    def _await_warmup_barrier(self) -> None:
+        """Synchronize with any active background SysML warmup before handing off to a domain pack.
+
+        Prevents concurrent mutations to ANTLR's class-level ``SysMLv2Parser._decisionToDFA``
+        when a domain pack (such as ``stair_climber`` using lock-free ``v14_sysml/parser.py``)
+        runs SysML parsing after handoff.
+        """
+        announce = self._handoff_fn is None
+        try:
+            wait_for_warmup_if_running(announce=announce)
+        except RuntimeError as exc:
+            print(f"[警告] SysML 后台预热异常（将继续转交领域包）：{exc}", file=sys.stderr, flush=True)
+        if self.warmup_thread is not None and self.warmup_thread.is_alive():
+            self.warmup_thread.join()
+
     def handoff_project(self, project_arg: str | Path) -> tuple[int, str]:
         pack, pdir, manifest = self.resolve_handoff(project_arg)
+        self._await_warmup_barrier()
         tag = f"{manifest.domain}（历史 V14 只读推断）" if manifest.inferred else f"{manifest.domain} v{manifest.pack_version}"
         banner = f"已路由到领域 [{tag}] · {pack.descriptor.display_name} -> 转交项目：{pdir.name}"
         if self._handoff_fn is not None:

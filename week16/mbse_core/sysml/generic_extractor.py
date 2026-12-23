@@ -14,6 +14,7 @@ Zero dependency on ``v14_*``.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .generic_ir import (
@@ -231,13 +232,39 @@ def _parse_literal_value(expr_text: str) -> Any:
         return t
 
 
-def _extract_body_metadata(body_node: Any, source: str) -> dict[str, dict[str, Any]]:
-    """Extract direct ``@Metadata { k = v; }`` annotations inside *body_node*.
+def _safe_float(val: Any, default: float = 1.0) -> float:
+    if isinstance(val, bool):
+        return default
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_bool(val: Any, default: bool = True) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low == "true":
+            return True
+        if low == "false":
+            return False
+    return default
+
+
+def _extract_body_metadata_with_spans(
+    body_node: Any,
+    source: str,
+) -> dict[str, tuple[dict[str, Any], SourceSpan | None]]:
+    """Extract direct ``@Metadata { k = v; }`` annotations and their spans inside *body_node*.
 
     Handles both ``MetadataFeatureContext`` (primary ``@Meta { ... }`` form in ``sysmlpy 0.34.1``)
-    and ``MetadataUsageContext``.
+    and ``MetadataUsageContext``. Stops at all nested definitions/usages (including ports, items,
+    interfaces, and requirements) so child annotations never leak to enclosing owners.
     """
-    result: dict[str, dict[str, Any]] = {}
+    result: dict[str, tuple[dict[str, Any], SourceSpan | None]] = {}
     if body_node is None:
         return result
     nested_stop = frozenset({
@@ -245,10 +272,17 @@ def _extract_body_metadata(body_node: Any, source: str) -> dict[str, dict[str, A
         "PartDefinitionContext",
         "AttributeUsageContext",
         "DefaultReferenceUsageContext",
+        "PortUsageContext",
+        "PortDefinitionContext",
+        "ItemDefinitionContext",
+        "ItemUsageContext",
+        "ConnectionDefinitionContext",
         "ConnectionUsageContext",
+        "InterfaceDefinitionContext",
         "InterfaceUsageContext",
         "FlowUsageContext",
         "RequirementDefinitionContext",
+        "RequirementUsageContext",
         "VerificationCaseDefinitionContext",
         "PackageContext",
     })
@@ -275,7 +309,7 @@ def _extract_body_metadata(body_node: Any, source: str) -> dict[str, dict[str, A
                 vsp = extract_value_span(fv) if fv is not None else None
                 if vsp is not None:
                     attrs[fname] = _parse_literal_value(vsp.slice_text(source))
-        result[mtype] = attrs
+        result[mtype] = (attrs, span_from_node(mf))
 
     # 2. Fallback: explicit `metadata Meta { ... }` -> MetadataUsageContext
     for mu in _find_all(body_node, "MetadataUsageContext", stop_at=nested_stop):
@@ -304,8 +338,22 @@ def _extract_body_metadata(body_node: Any, source: str) -> dict[str, dict[str, A
                     vsp = extract_value_span(fv)
                     if vsp is not None:
                         attrs[key] = _parse_literal_value(vsp.slice_text(source))
-        result[mtype] = attrs
+        result[mtype] = (attrs, span_from_node(mu))
     return result
+
+
+def _extract_body_metadata(body_node: Any, source: str) -> dict[str, dict[str, Any]]:
+    """Extract direct ``@Metadata { k = v; }`` annotations inside *body_node*."""
+    return {k: v[0] for k, v in _extract_body_metadata_with_spans(body_node, source).items()}
+
+
+def _extract_explicit_port_domain(body_node: Any, source: str) -> str:
+    metas = _extract_body_metadata(body_node, source)
+    pd = metas.get("PortDomain")
+    if not pd:
+        return ""
+    raw = pd.get("domain") or pd.get("category") or ""
+    return str(raw).strip() if raw is not None else ""
 
 
 def _extract_direct_doc(body_node: Any, source: str) -> str:
@@ -346,9 +394,13 @@ def _extract_scalar_attr(
     val = _parse_literal_value(raw_expr) if raw_expr else None
 
     body = _find_first(node, "UsageBodyContext") or _find_first(node, "DefinitionBodyContext")
-    metas = _extract_body_metadata(body, source)
-    locked_meta = metas.get("Locked")
-    origin_meta = metas.get("Origin")
+    metas_sp = _extract_body_metadata_with_spans(body, source)
+    locked_entry = metas_sp.get("Locked")
+    origin_entry = metas_sp.get("Origin")
+    locked_meta = locked_entry[0] if locked_entry is not None else None
+    locked_span = locked_entry[1] if locked_entry is not None else None
+    origin_meta = origin_entry[0] if origin_entry is not None else None
+    origin_span = origin_entry[1] if origin_entry is not None else None
 
     return GenericScalarAttr(
         name=name,
@@ -365,15 +417,22 @@ def _extract_scalar_attr(
         origin_ref=str(origin_meta.get("refId")) if (origin_meta and "refId" in origin_meta) else None,
         attr_span=span_from_node(node),
         value_span=vsp,
+        origin_meta_span=origin_span,
+        origin_has_ref_id=bool(origin_meta is not None and "refId" in origin_meta),
+        locked_meta_span=locked_span,
+        body_span=span_from_node(body) if body is not None else None,
     )
 
 
-def _extract_port_usage(node: Any, port_defs: dict[str, PortDefIR]) -> PortUsageIR | None:
+def _extract_port_usage(node: Any, port_defs: dict[str, PortDefIR], source: str = "") -> PortUsageIR | None:
     _, pname = _extract_identification(node)
     ptype, conjugated = _extract_typing_and_conjugation(node)
     if not pname or not ptype:
         return None
+    pbody = _find_first(node, "UsageBodyContext")
+    usage_domain = _extract_explicit_port_domain(pbody, source) if (pbody is not None and source) else ""
     pdef = port_defs.get(ptype)
+    eff_domain = usage_domain or (pdef.explicit_domain if pdef is not None else "")
     eff_dir = pdef.primary_direction(conjugated=conjugated) if pdef is not None else ""
     eff_feats = (
         [f.conjugated_copy() if conjugated else f for f in pdef.features]
@@ -387,7 +446,8 @@ def _extract_port_usage(node: Any, port_defs: dict[str, PortDefIR]) -> PortUsage
         conjugated=conjugated,
         effective_direction=eff_dir,
         effective_features=eff_feats,
-        category=infer_port_category(ptype, item_types),
+        category=infer_port_category(ptype, item_types, explicit_domain=eff_domain),
+        explicit_domain=usage_domain,
         span=span_from_node(node),
     )
 
@@ -402,9 +462,11 @@ def _resolve_port_usage(port: PortUsageIR, port_defs: dict[str, PortDefIR]) -> P
             conjugated=port.conjugated,
             effective_direction=port.effective_direction,
             effective_features=list(port.effective_features),
-            category=infer_port_category(port.port_def_name),
+            category=infer_port_category(port.port_def_name, explicit_domain=port.explicit_domain),
+            explicit_domain=port.explicit_domain,
             span=port.span,
         )
+    eff_domain = port.explicit_domain or pdef.explicit_domain
     eff_dir = pdef.primary_direction(conjugated=port.conjugated)
     eff_feats = [f.conjugated_copy() if port.conjugated else f for f in pdef.features]
     item_types = [f.item_type for f in eff_feats if f.item_type]
@@ -414,7 +476,8 @@ def _resolve_port_usage(port: PortUsageIR, port_defs: dict[str, PortDefIR]) -> P
         conjugated=port.conjugated,
         effective_direction=eff_dir,
         effective_features=eff_feats,
-        category=infer_port_category(port.port_def_name, item_types),
+        category=infer_port_category(port.port_def_name, item_types, explicit_domain=eff_domain),
+        explicit_domain=port.explicit_domain,
         span=port.span,
     )
 
@@ -478,25 +541,35 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
             ir.package_spans[root_name] = sp
         ir.raw_identifiers.append(("package", root_name, sp))
 
-    # Collect sub-packages directly inside root_body
-    sub_pkgs = _find_all(root_body, "PackageContext", stop_at=frozenset({"PackageBodyContext"}))
+    # Recursively collect all nested packages (supports 2, 3, 4+ package levels without losing root contents)
     containers_to_scan: list[tuple[str, Any]] = []
-    if sub_pkgs:
-        for spkg in sub_pkgs:
-            _, sname = _extract_identification(spkg)
-            sname = sname or "SubPackage"
-            sp_span = span_from_node(spkg)
-            if sp_span is not None:
-                ir.package_spans[sname] = sp_span
-            ir.raw_identifiers.append(("package", sname, sp_span))
-            sbody = _find_first(spkg, "PackageBodyContext")
-            if sbody is not None:
-                containers_to_scan.append((sname, sbody))
-    else:
-        containers_to_scan.append((root_name, root_body))
+    seen_pkg_names: set[str] = set()
 
-    # Pass A: Extract all ItemDef, PortDef, InterfaceDef, ConnectionDef, and PartDef across packages
-    composite_part_defs: list[tuple[str, Any, Any]] = []  # (pkg_name, def_node, body_node)
+    def _collect_pkg_containers(owner_name: str, body_node: Any, prefix: str) -> None:
+        if body_node is None:
+            return
+        containers_to_scan.append((owner_name, body_node))
+        child_pkgs = _find_all(body_node, "PackageContext", stop_at=frozenset({"PackageBodyContext"}))
+        for cpkg in child_pkgs:
+            _, cname = _extract_identification(cpkg)
+            cname = cname or "SubPackage"
+            qualified = f"{prefix}::{cname}" if prefix else cname
+            cp_span = span_from_node(cpkg)
+            if cp_span is not None:
+                if cname not in ir.package_spans:
+                    ir.package_spans[cname] = cp_span
+                ir.package_spans[qualified] = cp_span
+            ir.raw_identifiers.append(("package", cname, cp_span))
+            cbody = _find_first(cpkg, "PackageBodyContext")
+            label = cname if cname not in seen_pkg_names else qualified
+            seen_pkg_names.add(cname)
+            _collect_pkg_containers(label, cbody, qualified)
+
+    _collect_pkg_containers(root_name, root_body, "")
+
+    # Pass A: Extract all ItemDef, PortDef, InterfaceDef, ConnectionDef, and ALL PartDef (leaf + composite)
+    composite_part_defs: list[tuple[str, str, Any, Any, list[Any]]] = []  # (pkg_name, pdname, def_node, body_node, inner_parts)
+    composite_defs_by_name: dict[str, tuple[str, Any, Any, list[Any]]] = {}
     for pkg_name, pbody in containers_to_scan:
         # Item definitions
         for item_ctx in _find_all(pbody, "ItemDefinitionContext", stop_at=frozenset({"PackageContext"})):
@@ -552,6 +625,7 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 name=pname,
                 features=features,
                 doc=_extract_direct_doc(def_body, source),
+                explicit_domain=_extract_explicit_port_domain(def_body, source),
                 span=sp,
             )
             ir.raw_identifiers.append(("port_def", pname, sp))
@@ -589,32 +663,36 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 name=idname,
                 ends=ends,
                 doc=_extract_direct_doc(ibody, source),
+                explicit_domain=_extract_explicit_port_domain(ibody, source),
                 span=sp,
             )
             ir.raw_identifiers.append(("interface_def", idname, sp))
 
-        # Part definitions (distinguish leaf library part_defs vs composite system part_def)
+        # Part definitions: retain ALL PartDefs (leaf AND composite) in ir.part_defs
         for pdef_ctx in _find_all(pbody, "PartDefinitionContext", stop_at=frozenset({"PackageContext"})):
             _, pdname = _extract_identification(pdef_ctx)
             if not pdname:
                 continue
             pdbody = _find_first(pdef_ctx, "DefinitionBodyContext")
             inner_parts = _find_all(pdbody, "PartUsageContext", stop_at=frozenset({"UsageBodyContext"})) if pdbody else []
-            if inner_parts:
-                composite_part_defs.append((pkg_name, pdef_ctx, pdbody))
-                continue
 
             default_attrs: dict[str, GenericScalarAttr] = {}
             ports: list[PortUsageIR] = []
             if pdbody is not None:
-                for au in _find_all(pdbody, "AttributeUsageContext", stop_at=frozenset({"UsageBodyContext", "MetadataUsageContext", "MetadataFeatureContext"})):
+                pd_attr_stop = frozenset({
+                    "UsageBodyContext",
+                    "PartUsageContext",
+                    "MetadataUsageContext",
+                    "MetadataFeatureContext",
+                })
+                for au in _find_all(pdbody, "AttributeUsageContext", stop_at=pd_attr_stop):
                     sa = _extract_scalar_attr(au, source, owner_id=pdname, is_redef=False, is_default=True)
                     if sa is not None:
                         default_attrs[sa.name] = sa
                         ir.raw_identifiers.append(("part_def_attr", sa.name, sa.attr_span))
                 seen_pd_ports: set[str] = set()
-                for pu in _find_all(pdbody, "PortUsageContext", stop_at=frozenset({"UsageBodyContext"})):
-                    p_ir = _extract_port_usage(pu, ir.port_defs)
+                for pu in _find_all(pdbody, "PortUsageContext", stop_at=frozenset({"UsageBodyContext", "PartUsageContext"})):
+                    p_ir = _extract_port_usage(pu, ir.port_defs, source)
                     if p_ir is not None:
                         if p_ir.name in seen_pd_ports:
                             ir.raw_duplicate_ports.append((pdname, p_ir.name, p_ir.span))
@@ -628,9 +706,13 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 doc=_extract_direct_doc(pdbody, source),
                 default_attrs=default_attrs,
                 ports=ports,
+                is_composite=bool(inner_parts),
                 span=sp,
             )
             ir.raw_identifiers.append(("part_def", pdname, sp))
+            if inner_parts:
+                composite_part_defs.append((pkg_name, pdname, pdef_ctx, pdbody, inner_parts))
+                composite_defs_by_name[pdname] = (pkg_name, pdef_ctx, pdbody, inner_parts)
 
     # Re-resolve PartDef ports now that all PortDefs are known
     for pd in ir.part_defs.values():
@@ -643,6 +725,7 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
             "ItemDefinitionContext",
             "PortDefinitionContext",
             "InterfaceDefinitionContext",
+            "ConnectionDefinitionContext",
             "RequirementDefinitionContext",
             "VerificationCaseDefinitionContext",
             "MetadataDefinitionContext",
@@ -654,24 +737,66 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 ir.mission_attrs[sa.path] = sa
                 ir.raw_identifiers.append(("attribute", sa.name, sa.attr_span))
 
-    # Pass C: Extract composite system part def (units, interfaces, connections, flows)
+    # Pre-scan requirement/verification subject types for deterministic root composite system selection
+    req_subject_types: set[str] = set()
+    for _pkg_name, pbody in containers_to_scan:
+        for rdef in _find_all(pbody, "RequirementDefinitionContext", stop_at=frozenset({"PackageContext"})):
+            rbody = _find_first(rdef, "RequirementBodyContext") or _find_first(rdef, "DefinitionBodyContext")
+            subj_ctx = _find_first(rbody, "SubjectUsageContext") if rbody is not None else None
+            if subj_ctx is not None:
+                st, _ = _extract_typing_and_conjugation(subj_ctx)
+                if st:
+                    req_subject_types.add(st)
+        for vdef in _find_all(pbody, "VerificationCaseDefinitionContext", stop_at=frozenset({"PackageContext"})):
+            vbody = _find_first(vdef, "CaseBodyContext") or _find_first(vdef, "DefinitionBodyContext")
+            subj_ctx = _find_first(vbody, "SubjectUsageContext") if vbody is not None else None
+            if subj_ctx is not None:
+                st, _ = _extract_typing_and_conjugation(subj_ctx)
+                if st:
+                    req_subject_types.add(st)
+
+    # Pass C: Deterministically select root composite system & recursively extract nested part subtree
     if composite_part_defs:
-        _pkg_name, sys_ctx, sys_body = composite_part_defs[0]
-        _, sys_name = _extract_identification(sys_ctx)
+        child_referenced_part_types: set[str] = set()
+        for _pkg, _pdname, _pctx, _pbody, inners in composite_part_defs:
+            for ipu in inners:
+                dt, _ = _extract_typing_and_conjugation(ipu)
+                if dt:
+                    child_referenced_part_types.add(dt)
+
+        def _root_score(item: tuple[int, tuple[str, str, Any, Any, list[Any]]]) -> tuple[int, int, int, int]:
+            order_idx, (_pkg, pdname, _pctx, pdbody, _inners) = item
+            metas = _extract_body_metadata(pdbody, source)
+            has_backend = 1 if ("BackendHint" in metas and "backend" in metas["BackendHint"]) else 0
+            is_req_subj = 1 if pdname in req_subject_types else 0
+            is_top_level = 1 if pdname not in child_referenced_part_types else 0
+            return (has_backend, is_req_subj, is_top_level, -order_idx)
+
+        _best_idx, (_pkg_name, sys_name, sys_ctx, sys_body, _sys_inners) = max(
+            enumerate(composite_part_defs), key=_root_score
+        )
         ir.system_def_name = sys_name or "System"
         ir.system_def_span = span_from_node(sys_ctx)
-        ir.raw_identifiers.append(("system_def", ir.system_def_name, ir.system_def_span))
+        # system_def_name was already recorded as part_def; avoid duplicate identifier entries
 
         sys_metas = _extract_body_metadata(sys_body, source)
         if "BackendHint" in sys_metas and "backend" in sys_metas["BackendHint"]:
             ir.backend_hint = str(sys_metas["BackendHint"]["backend"])
 
-        # Units inside system_def
-        for pu in _find_all(sys_body, "PartUsageContext", stop_at=frozenset({"UsageBodyContext"})):
+        seen_ast_nodes: set[int] = set()
+
+        def _extract_unit_node(
+            pu: Any,
+            *,
+            parent_unit: str | None,
+            parent_path: str,
+            visited_defs: frozenset[str],
+        ) -> UnitNode | None:
             short_name, usage_name = _extract_identification(pu)
             def_name, _ = _extract_typing_and_conjugation(pu)
             if not usage_name:
-                continue
+                return None
+            full_path = f"{parent_path}.{usage_name}" if parent_path else usage_name
             ubody = _find_first(pu, "UsageBodyContext")
             doc_txt = _extract_direct_doc(ubody, source)
             metas = _extract_body_metadata(ubody, source)
@@ -689,15 +814,18 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                     eq_members = [m.strip() for m in raw_mem.split(",") if m.strip()]
                 eq_note = str(eq_meta.get("note", ""))
 
+            node_key = id(pu)
+            first_visit = node_key not in seen_ast_nodes
+            seen_ast_nodes.add(node_key)
+
             attrs: dict[str, GenericScalarAttr] = {}
-            # First pull defaults from matching PartDef
             pdef = ir.part_defs.get(def_name or "")
             if pdef is not None:
                 for dk, dv in pdef.default_attrs.items():
                     attrs[dk] = GenericScalarAttr(
                         name=dv.name,
-                        path=f"{usage_name}.{dv.name}",
-                        owner_id=usage_name,
+                        path=f"{full_path}.{dv.name}",
+                        owner_id=full_path,
                         type_name=dv.type_name,
                         value=dv.value,
                         raw_expr=dv.raw_expr,
@@ -709,9 +837,12 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                         origin_ref=dv.origin_ref,
                         attr_span=dv.attr_span,
                         value_span=dv.value_span,
+                        origin_meta_span=dv.origin_meta_span,
+                        origin_has_ref_id=dv.origin_has_ref_id,
+                        locked_meta_span=dv.locked_meta_span,
+                        body_span=dv.body_span,
                     )
 
-            # Then apply explicit redefinitions (:>>) and direct attributes inside the unit body
             if ubody is not None:
                 inner_stop = frozenset({"MetadataUsageContext", "MetadataFeatureContext", "PartUsageContext"})
                 redef_nodes = (
@@ -720,16 +851,15 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 )
                 for rn in redef_nodes:
                     is_redef = type(rn).__name__ == "DefaultReferenceUsageContext"
-                    sa = _extract_scalar_attr(rn, source, owner_id=usage_name, is_redef=is_redef, is_default=False)
+                    sa = _extract_scalar_attr(rn, source, owner_id=full_path, is_redef=is_redef, is_default=False)
                     if sa is None:
                         continue
-                    # Preserve type_name from PartDef default when omitted on :>>
                     if not sa.type_name and sa.name in attrs:
                         sa.type_name = attrs[sa.name].type_name
                     attrs[sa.name] = sa
-                    ir.raw_identifiers.append(("unit_attr", sa.name, sa.attr_span))
+                    if first_visit:
+                        ir.raw_identifiers.append(("unit_attr", sa.name, sa.attr_span))
 
-            # Ports: inherited from PartDef + any directly declared on usage
             unit_ports: list[PortUsageIR] = []
             seen_ports: set[str] = set()
             if pdef is not None:
@@ -738,56 +868,117 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                     seen_ports.add(dp.name)
             if ubody is not None:
                 for pnode in _find_all(ubody, "PortUsageContext", stop_at=frozenset({"PartUsageContext"})):
-                    up = _extract_port_usage(pnode, ir.port_defs)
+                    up = _extract_port_usage(pnode, ir.port_defs, source)
                     if up is not None:
                         if up.name in seen_ports:
-                            ir.raw_duplicate_ports.append((usage_name, up.name, up.span))
+                            if first_visit:
+                                ir.raw_duplicate_ports.append((full_path, up.name, up.span))
                         else:
                             unit_ports.append(up)
                             seen_ports.add(up.name)
-                        ir.raw_identifiers.append(("port", up.name, up.span))
+                        if first_visit:
+                            ir.raw_identifiers.append(("port", up.name, up.span))
+
+            # Recursively extract inline nested parts AND composite PartDef sub-parts (with cycle guard)
+            child_units: list[UnitNode] = []
+            seen_child_names: set[str] = set()
+            if ubody is not None:
+                for child_pu in _find_all(ubody, "PartUsageContext", stop_at=frozenset({"UsageBodyContext"})):
+                    child_node = _extract_unit_node(
+                        child_pu,
+                        parent_unit=usage_name,
+                        parent_path=full_path,
+                        visited_defs=visited_defs,
+                    )
+                    if child_node is not None:
+                        child_units.append(child_node)
+                        seen_child_names.add(child_node.usage_name)
+            if def_name and def_name in composite_defs_by_name and def_name not in visited_defs:
+                _cpkg, _cpctx, _cpbody, def_inners = composite_defs_by_name[def_name]
+                for def_pu in def_inners:
+                    _, cname = _extract_identification(def_pu)
+                    if cname and cname in seen_child_names:
+                        continue
+                    child_node = _extract_unit_node(
+                        def_pu,
+                        parent_unit=usage_name,
+                        parent_path=full_path,
+                        visited_defs=visited_defs | {def_name},
+                    )
+                    if child_node is not None:
+                        child_units.append(child_node)
+                        seen_child_names.add(child_node.usage_name)
 
             usp = span_from_node(pu)
-            ir.units.append(
-                UnitNode(
-                    short_name=short_name or "",
-                    usage_name=usage_name,
-                    def_name=def_name or "",
-                    doc=doc_txt,
-                    attrs=attrs,
-                    ports=unit_ports,
-                    equivalent_count=eq_count,
-                    equivalent_members=eq_members,
-                    equivalent_note=eq_note,
-                    span=usp,
-                )
+            if first_visit:
+                ir.raw_identifiers.append(("unit", usage_name, usp))
+                if short_name:
+                    ir.raw_short_names.append(("unit", short_name, usp))
+
+            return UnitNode(
+                short_name=short_name or "",
+                usage_name=usage_name,
+                def_name=def_name or "",
+                doc=doc_txt,
+                attrs=attrs,
+                ports=unit_ports,
+                equivalent_count=eq_count,
+                equivalent_members=eq_members,
+                equivalent_note=eq_note,
+                parent_unit=parent_unit,
+                children=child_units,
+                span=usp,
             )
-            ir.raw_identifiers.append(("unit", usage_name, usp))
-            if short_name:
-                ir.raw_short_names.append(("unit", short_name, usp))
+
+        for pu in _find_all(sys_body, "PartUsageContext", stop_at=frozenset({"UsageBodyContext"})):
+            unode = _extract_unit_node(
+                pu,
+                parent_unit=None,
+                parent_path="",
+                visited_defs=frozenset({ir.system_def_name}),
+            )
+            if unode is not None:
+                ir.units.append(unode)
 
         unit_lookup = ir.unit_map()
+
+        def _split_port_endpoint(segs: list[str]) -> tuple[str, str]:
+            if len(segs) >= 3:
+                return (".".join(segs[:-1]), segs[-1])
+            return (segs[0] if len(segs) >= 1 else "", segs[1] if len(segs) >= 2 else "")
+
+        def _split_flow_endpoint(segs: list[str]) -> tuple[str, str, str]:
+            if len(segs) >= 4:
+                return (".".join(segs[:-2]), segs[-2], segs[-1])
+            if len(segs) == 3:
+                # If segs[0].segs[1] is a nested unit path with port segs[2], treat as 2-segment flow on nested unit
+                nested_u = f"{segs[0]}.{segs[1]}"
+                if nested_u in unit_lookup and unit_lookup[nested_u].port_by_name(segs[2]) is not None:
+                    return (nested_u, segs[2], "")
+                return (segs[0], segs[1], segs[2])
+            return (segs[0] if len(segs) >= 1 else "", segs[1] if len(segs) >= 2 else "", "")
+
+        def _port_cat(u_name: str, p_name: str) -> str:
+            u_obj = unit_lookup.get(u_name)
+            if u_obj is None:
+                return ""
+            p_obj = u_obj.port_by_name(p_name)
+            return p_obj.category if p_obj is not None else ""
 
         # Interfaces (and Connections)
         for iface_ctx in _find_all(sys_body, "InterfaceUsageContext", stop_at=frozenset({"UsageBodyContext"})):
             short_name, usage_name = _extract_identification(iface_ctx)
             idef_name, _ = _extract_typing_and_conjugation(iface_ctx)
+            ibody = _find_first(iface_ctx, "InterfaceBodyContext") or _find_first(iface_ctx, "UsageBodyContext")
+            usage_domain = _extract_explicit_port_domain(ibody, source)
+            idef_obj = ir.interface_defs.get(idef_name or "")
+            eff_domain = usage_domain or (idef_obj.explicit_domain if idef_obj is not None else "")
             end_members = _find_all(iface_ctx, "InterfaceEndContext")
             if len(end_members) >= 2:
-                src_segs = _extract_dotted_segments(end_members[0])
-                tgt_segs = _extract_dotted_segments(end_members[1])
-                src_u = src_segs[0] if len(src_segs) >= 1 else ""
-                src_p = src_segs[1] if len(src_segs) >= 2 else ""
-                tgt_u = tgt_segs[0] if len(tgt_segs) >= 1 else ""
-                tgt_p = tgt_segs[1] if len(tgt_segs) >= 2 else ""
-                sp_cat = ""
-                tp_cat = ""
-                if src_u in unit_lookup:
-                    sp_obj = unit_lookup[src_u].port_by_name(src_p)
-                    sp_cat = sp_obj.category if sp_obj else ""
-                if tgt_u in unit_lookup:
-                    tp_obj = unit_lookup[tgt_u].port_by_name(tgt_p)
-                    tp_cat = tp_obj.category if tp_obj else ""
+                src_u, src_p = _split_port_endpoint(_extract_dotted_segments(end_members[0]))
+                tgt_u, tgt_p = _split_port_endpoint(_extract_dotted_segments(end_members[1]))
+                sp_cat = _port_cat(src_u, src_p)
+                tp_cat = _port_cat(tgt_u, tgt_p)
                 isp = span_from_node(iface_ctx)
                 ir.interfaces.append(
                     InterfaceEdge(
@@ -799,7 +990,12 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                         target_unit=tgt_u,
                         target_port=tgt_p,
                         kind="interface",
-                        category=infer_interface_category(idef_name or "", sp_cat, tp_cat),
+                        category=infer_interface_category(
+                            idef_name or "",
+                            sp_cat,
+                            tp_cat,
+                            explicit_domain=eff_domain,
+                        ),
                         span=isp,
                     )
                 )
@@ -811,14 +1007,16 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
         for conn_ctx in _find_all(sys_body, "ConnectionUsageContext", stop_at=frozenset({"UsageBodyContext"})):
             short_name, usage_name = _extract_identification(conn_ctx)
             cdef_name, _ = _extract_typing_and_conjugation(conn_ctx)
+            cbody = _find_first(conn_ctx, "UsageBodyContext")
+            usage_domain = _extract_explicit_port_domain(cbody, source)
+            cdef_obj = ir.interface_defs.get(cdef_name or "")
+            eff_domain = usage_domain or (cdef_obj.explicit_domain if cdef_obj is not None else "")
             end_members = _find_all(conn_ctx, "ConnectorEndContext")
             if len(end_members) >= 2:
-                src_segs = _extract_dotted_segments(end_members[0])
-                tgt_segs = _extract_dotted_segments(end_members[1])
-                src_u = src_segs[0] if len(src_segs) >= 1 else ""
-                src_p = src_segs[1] if len(src_segs) >= 2 else ""
-                tgt_u = tgt_segs[0] if len(tgt_segs) >= 1 else ""
-                tgt_p = tgt_segs[1] if len(tgt_segs) >= 2 else ""
+                src_u, src_p = _split_port_endpoint(_extract_dotted_segments(end_members[0]))
+                tgt_u, tgt_p = _split_port_endpoint(_extract_dotted_segments(end_members[1]))
+                sp_cat = _port_cat(src_u, src_p)
+                tp_cat = _port_cat(tgt_u, tgt_p)
                 csp = span_from_node(conn_ctx)
                 ir.interfaces.append(
                     InterfaceEdge(
@@ -830,7 +1028,12 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                         target_unit=tgt_u,
                         target_port=tgt_p,
                         kind="connection",
-                        category=infer_interface_category(cdef_name or ""),
+                        category=infer_interface_category(
+                            cdef_name or "",
+                            sp_cat,
+                            tp_cat,
+                            explicit_domain=eff_domain,
+                        ),
                         span=csp,
                     )
                 )
@@ -851,14 +1054,8 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                     item_name = _unquote_name(qn.getText().split("::")[-1])
             fends = _find_all(fdecl, "FlowEndContext")
             if len(fends) >= 2:
-                s_segs = _extract_dotted_segments(fends[0])
-                t_segs = _extract_dotted_segments(fends[1])
-                s_u = s_segs[0] if len(s_segs) >= 1 else ""
-                s_p = s_segs[1] if len(s_segs) >= 2 else ""
-                s_f = s_segs[2] if len(s_segs) >= 3 else ""
-                t_u = t_segs[0] if len(t_segs) >= 1 else ""
-                t_p = t_segs[1] if len(t_segs) >= 2 else ""
-                t_f = t_segs[2] if len(t_segs) >= 3 else ""
+                s_u, s_p, s_f = _split_flow_endpoint(_extract_dotted_segments(fends[0]))
+                t_u, t_p, t_f = _split_flow_endpoint(_extract_dotted_segments(fends[1]))
                 fsp = span_from_node(flow_ctx)
                 ir.flows.append(
                     FlowEdge(
@@ -936,8 +1133,8 @@ def extract_generic_ir(parsed_or_source: ParseResult | str) -> GenericSystemIR:
                 metric_attr_type=metric_attr_type,
                 constraint_expr=constraint_expr,
                 judge_metric_key=str(jb.get("metricKey", "")),
-                judge_unit_scale=float(jb.get("unitScale", 1.0)) if "unitScale" in jb else 1.0,
-                auto_verifiable=bool(jb.get("autoVerifiable", True)) if "autoVerifiable" in jb else True,
+                judge_unit_scale=_safe_float(jb.get("unitScale", 1.0), default=1.0) if "unitScale" in jb else 1.0,
+                auto_verifiable=_safe_bool(jb.get("autoVerifiable", True), default=True) if "autoVerifiable" in jb else True,
                 span=rsp,
             )
             ir.requirements.append(rnode)

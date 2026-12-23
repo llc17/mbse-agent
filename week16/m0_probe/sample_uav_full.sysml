@@ -83,7 +83,7 @@ package MultirotorUAV_Full {
         }
 
         part def Airframe {
-            attribute dryMassKg : Real = 0.782;
+            attribute dryMassKg : Real = 0.390;
             attribute wheelbaseM : Real = 0.480;
             attribute cdAreaM2 : Real = 0.060;
             port armMount : MechMountPort;
@@ -148,8 +148,8 @@ package MultirotorUAV_Full {
             @BackendHint { backend = "V15MultirotorOMC"; }
 
             part <U1> airframe : Airframe {
-                doc /* S500 V2 机架与航电结构 */
-                :>> dryMassKg = 0.782 { @Origin { level = "L1"; refId = "holybro_s500_v2"; } }
+                doc /* S500 V2 纯空机架结构（由 L1 ARF 0.782 kg 扣除动力组 4*(0.021+0.064+0.013)=0.392 kg 推导） */
+                :>> dryMassKg = 0.390 { @Origin { level = "derived"; refId = "holybro_s500_v2_arf_minus_propulsion"; } }
                 :>> wheelbaseM = 0.480 { @Locked { source = "kit"; } }
                 :>> cdAreaM2 = 0.060 { @Origin { level = "L0"; refId = "frozen_m0"; } }
             }
@@ -159,36 +159,37 @@ package MultirotorUAV_Full {
                 :>> capacityAh = 5.0 { @Locked { source = "user"; } }
                 :>> massKg = 0.480 { @Origin { level = "L1"; refId = "gens_ace_4s_5000"; } }
                 :>> rPackOhm = 0.050 { @Origin { level = "L0"; refId = "frozen_m0"; } }
+                :>> vCutoffCellV = 3.50 { @Origin { level = "L0"; refId = "frozen_m0"; } }
             }
             part <U3> pdb : PowerDistributionBoard {
                 doc /* 机底分电板与 PM02 电源模块 */
-                :>> contCurrentMaxA = 60.0;
-                :>> massKg = 0.045;
+                :>> contCurrentMaxA = 60.0 { @Origin { level = "L1"; refId = "holybro_s500_v2"; } }
+                :>> massKg = 0.045 { @Origin { level = "L0"; refId = "holybro_s500_v2_bom_split"; } }
             }
             part <U4> fc : FlightController {
                 doc /* Pixhawk 6C + M10 GPS + SiK 数传 */
                 :>> avionicsPowerW = 8.0 { @Origin { level = "L0"; refId = "frozen_m0"; } }
-                :>> massKg = 0.088;
+                :>> massKg = 0.088 { @Origin { level = "L0"; refId = "holybro_s500_v2_bom_split"; } }
             }
             part <U5> escGroup : ElectronicSpeedController {
                 doc /* BLHeli S 20A 四路电调组 */
                 @Equivalent { members = "ESC1..4"; count = 4; note = "四旋翼对称等效"; }
                 :>> contCurrentMaxA = 20.0 { @Origin { level = "L1"; refId = "holybro_s500_v2"; } }
-                :>> massKg = 0.021;
+                :>> massKg = 0.021 { @Origin { level = "L1"; refId = "air20a_esc"; } }
             }
             part <U6> motorGroup : BrushlessMotor {
                 doc /* 2216 920KV 四路电机组 */
                 @Equivalent { members = "M1..4"; count = 4; note = "四旋翼对称等效"; }
                 :>> kv = 920.0 { @Origin { level = "L1"; refId = "air2216ii_920kv"; } }
-                :>> maxPowerW = 272.0;
-                :>> massKg = 0.064;
+                :>> maxPowerW = 272.0 { @Origin { level = "L1"; refId = "air2216ii_920kv"; } }
+                :>> massKg = 0.064 { @Origin { level = "L1"; refId = "air2216ii_920kv"; } }
             }
             part <U7> propGroup : Propeller {
                 doc /* 1045 四桨组 */
                 @Equivalent { members = "P1..4"; count = 4; note = "四旋翼对称等效"; }
                 :>> diameterM = 0.254 { @Origin { level = "L1"; refId = "t1045"; } }
-                :>> pitchM = 0.1143;
-                :>> massKg = 0.013;
+                :>> pitchM = 0.1143 { @Origin { level = "L1"; refId = "t1045"; } }
+                :>> massKg = 0.013 { @Origin { level = "L1"; refId = "t1045"; } }
             }
 
             interface <IF1> batToPdb : PowerBusInterface connect battery.pwrOut to pdb.batIn;
