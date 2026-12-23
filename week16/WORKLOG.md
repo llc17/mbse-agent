@@ -62,3 +62,35 @@
 - **数值检查定性收紧**：纯 Python 核对明确标注为“跨求解器实现一致性检查（共享同一方程，非独立物理验证）”，能量/库仑计残差标注为“电路恒等式数值积分自检”。
 - **M0-b 扩展倍率、冷启动风险与证据分层**：并列披露结构倍率（单机 `3.25x` / 接口 `5.57x` / 流 `5.33x`）与文本倍率（字符 `2.323x` / 行数 `1.978x` → 耗时 `1.706x`）；将新进程 **`21.13 s` ANTLR 冷启动预热**立项为 M1/M2 显式架构风险；M1 改造清单拆分为【M0-b 实测】与【M1 推断】两层。
 - **报告归档与复测**：受 Git 跟踪定稿报告同步落盘至 `week16/M0验收报告.md`；沙箱内复跑 `run_m0b_sysml_probe.py`、`run_m0a_physics_probe.py --stage analyze` 与 `tests/test_m0_probe.py` 全部退出码 `0`（**`9 / 9 PASS`**）。
+
+
+## 2026-12-23｜Phase M1a：无损迁移、项目身份证路由与 0 API 真实端到端回归
+
+### 1. M1a-0 纯复制基线（commit `4fed257`）
+- 从只读基线 `week15@f3bab07` 完整无损复制 156 个受 Git 跟踪的运行/模板/黄金样例/测试文件至 `week16/`（逐文件 SHA-256 校验一致），显式建好本地 `week16/projects/`，并在 `week16/.gitignore` 补齐 4 个只读 `outputs/` 白名单（覆盖仓库根 `.gitignore` 的 `outputs/` 屏蔽）及 `.studio.lock`、`api.txt` 屏蔽。
+- 全量静态安全扫描确认：AST 零 `import week15/week14`、零个人用户名绝对路径、零 `sk-` 密钥、零硬编码 `week15` 写路径；`week15/` 与 M0 产物零变更。经用户确认后执行首次本地提交（commit `4fed257`）。
+
+### 2. M1a 增量改造（`v14_sysml/` 零改动）
+- **OMC 隔离与只读保护**：
+  - `v14_core/v14_workflow.py` 将 `V14_OMC_WORK_ROOT` 隔离至 `results/omc-work/v15-runs/`（纯 ASCII，彻底隔离 M0 根产物），并在 `confirm`/`generate`/`omc-run`/`compile`/`simulate` 写入口增加 `assert_writable_project_dir` 硬校验；
+  - `v14_core/v14_project_base.py` 新增 `is_readonly_legacy_path` 与 `assert_writable_project_dir`，阻止向 `week14` 与 `week15` 写入；
+  - `v14_studio.py` 将只读保护由 `week14` 扩展至 `week14` + `week15`（缓存严格落盘在 `week16/results/studio-cache/`）。
+- **强类型契约、项目身份证与多领域注册表**：
+  - 新增 `packs/protocol.py`：定义 `PackDescriptor`、`DomainPack` 协议与 9 项强类型返回 Dataclass（`SpecReadResult`、`PreflightResult`、`DesignPromptResult`、`DerivationResult`、`SysmlBuildResult`、`EidsResult`、`ModelicaAssembleResult`、`JudgeResult`、`DiagnoseResult`）；
+  - 新增 `mbse_core/runtime/project_store.py`：原子读写 `project.json`（`schema_version`/`domain`/`pack_version`/`created_at`），拒绝路径穿越、盘符相对路径、符号链接与写入 `week14`/`week15`，对无 `project.json` 的历史 V14 爬楼车目录提供零写入只读回退 `domain="stair_climber"`；
+  - 新增 `mbse_core/registry.py`：`DomainRegistry` 管理领域注册、列举与按项目目录自动路由（`mbse_core/` 零 `import v14_`）。
+- **1 号卡带与 `v15` 统一转交外壳**：
+  - 新增 `packs/stair_climber/pack.py` 与 `packs/bootstrap.py`：薄适配实现 9 项强类型方法，老爬楼车全部生命周期命令原样委托 `week16` 内 `v14.py` / `v14_core` / `v14_sysml`，`new_project` 自动写入 `project.json`；
+  - 新增 `v15.py`、`v15.ps1`、`v15_chat.py`：提供 `domains`、`doctor`、`new <项目名> --domain <id>`、全部按 `project.json` 路由的生命周期转发与轻量选领域转交对话外壳；
+  - 新增 `tests/test_m1a_routing.py`（8 项离线单测，覆盖强类型契约、路径/符号链接/只读边界、多领域路由、未知领域报错、`StairClimberPack` 离线链、`v15.py`/`v15.ps1`/`v15_chat.py` 与导入隔离断言）。
+
+### 3. 0 API 真实 OpenModelica 端到端回归与全量门禁
+- **`Asym2_S2A0中文回归`（`V13Planar`，0 API，仅 `omc-run` 单步走沙箱外授权）**：基于仓内 `tests/fixtures/golden_designs/asym2_planar/` 经 `v15.py` 走通 `build-sysml`（四视图 ELK `0.12.2` 全检通过）→ `confirm` → `generate` → `check-sources` → `parse` → `omc-run`；实测 `OpenModelica v1.25.7 (64-bit)` 上楼 **`44.04 s`**、下楼 **`66.27 s`**、`analysis_status=PASS`、任务结论 `完成`、可信度 `通过`（能量残差 `4.92e-05`），工作目录严格位于 `results/omc-work/v15-runs/`。
+- **`四轮极简_S2A实机验收`（`V13MultiBody`，0 API，仅 `omc-run` 单步走沙箱外授权）**：基于仓内 `tests/fixtures/golden_designs/four_wheel/` 经 `v15.py` 走通 `v1`（`--free-generic-control`）→ `patch`（`stepCount=8, stopTime=90.0`）→ `sync`（派生 `v2`）→ `omc-run`，实测 `PASS` / `完成`，使原 V14 多体 `v2` 诊断/追问/复开用例零跳过执行。
+- **全量离线单测（标准沙箱内，0 API 费用）**：`python -X utf8 -B -m unittest discover -s tests -v` 实测 **`118 / 118 PASS`（0 跳过，耗时 227.45 s）**（V14 `101/101` 0 跳过 + M0 `9/9` + M1a `8/8`）；`v15.py domains`、`v15.py doctor`、`.\v15.ps1 domains` 冒烟全过。
+
+### 4. M1a 深层自查与终审加固（4 项 P1 + 2 项 P2，0 API）
+- **全链路只读写保护封口**：将 `readback` 归入 `v15.py` 写命令集并增加 `diagnose --save`、`judge --recompute` 条件写拦截；同步在 `v14_workflow.py`（`run_v14_readback`、`run_v14_judge` 写分支）、`v14_post_sim.py`（`run_v14_diagnose(save=True)`、`run_v14_readback_drill`）、`v14_improve_control.py` 及 `v14.py`（`build-sysml`/`sync`/`patch`）全量补齐 `assert_writable_project_dir`，同时保持 `v14_sysml/` 零改动。
+- **多体诊断契约归一化**：`StairClimberPack.diagnose()` 补齐 `V13MultiBody` 的 `root_cause_code` 归一化逻辑（`PASS_COMPLETE` / 硬件瓶颈码 / 可信度与时窗码），实测平面车与多体车均返回完整非空字段。
+- **边界与参数对齐加固**：`v15._FLAGS_WITH_VALUE` 补齐 `--simulate-timeout` 并加单测自动校验与 `v14.build_parser()` 零遗漏；`project_store.py` 补齐 Windows NTFS Junction（`Path.is_junction()`）与尾随点号项目名拦截；`v15_chat.py` 对 `new <项目名> --domain` 漏写参数显式报错。
+- **终审全量复测（标准沙箱内，0 API）**：`tests/test_m1a_routing.py` 扩至 10 项（新增实机 `pack.judge()`/`pack.diagnose()`、全量带值参数一致性、跨工作目录调用及 `week15` 写保护防回归）；全量 `python -X utf8 -B -m unittest discover -s tests -v` 实测 **`120 / 120 PASS`（0 跳过）**（V14 `101/101` + M0 `9/9` + M1a `10/10`）。

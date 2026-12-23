@@ -36,6 +36,7 @@ from v14_core.v14_post_sim import (  # noqa: E402
 )
 from v14_core.v14_project_base import (  # noqa: E402
     add_front_half_commands,
+    assert_writable_project_dir,
     resolve_project_dir,
     run_cli_safely,
 )
@@ -85,7 +86,7 @@ def cmd_diagram(args: argparse.Namespace) -> int:
 def cmd_build_sysml(args: argparse.Namespace) -> int:
     import v14_diagram
 
-    pdir = resolve_project_dir(args.project_dir)
+    pdir = assert_writable_project_dir(resolve_project_dir(args.project_dir))
     pdir.mkdir(parents=True, exist_ok=True)
     design_path = Path(args.design) if args.design else (pdir / "确认设计.json")
     if not design_path.is_file():
@@ -205,7 +206,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    pdir = resolve_project_dir(args.project_dir)
+    pdir = assert_writable_project_dir(resolve_project_dir(args.project_dir))
     res = sync_project(
         pdir,
         confirm_backend_switch=args.confirm_backend_switch,
@@ -256,7 +257,7 @@ def cmd_budget_status(args: argparse.Namespace) -> int:
 
 
 def cmd_patch(args: argparse.Namespace) -> int:
-    pdir = resolve_project_dir(args.project_dir)
+    pdir = assert_writable_project_dir(resolve_project_dir(args.project_dir))
     edits: list[PatchEdit] = []
     for item in args.set_attr or []:
         if "=" not in item:

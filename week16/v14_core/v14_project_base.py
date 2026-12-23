@@ -44,10 +44,36 @@ TEMPLATE = TEMPLATE_V2
 RULES = ROOT / "prompts" / "规格补全规则.txt"
 FORM = "规格填写.xlsx"
 TASK = "任务需求.txt"
+READONLY_LEGACY_DIRS = frozenset({"week14", "week15"})
+
+
+def is_readonly_legacy_path(path: Path | str) -> bool:
+    """判断路径（原始或解析后）是否位于只读历史基线目录 ``week14`` 或 ``week15``。"""
+    raw = Path(path)
+    if any(part.lower() in READONLY_LEGACY_DIRS for part in raw.parts):
+        return True
+    try:
+        resolved = raw.resolve()
+    except OSError:
+        return False
+    return any(part.lower() in READONLY_LEGACY_DIRS for part in resolved.parts)
+
+
+def assert_writable_project_dir(path: Path | str) -> Path:
+    """写前硬校验：严禁向只读历史目录（``week14`` / ``week15``）或符号链接路径写入。"""
+    raw = Path(path)
+    if is_readonly_legacy_path(raw):
+        raise PermissionError(f"禁止向只读历史基线目录（week14/week15）写入：{raw}")
+    if raw.is_symlink():
+        raise ValueError(f"拒绝写入符号链接项目路径：{raw}")
+    resolved = raw.resolve()
+    if is_readonly_legacy_path(resolved):
+        raise PermissionError(f"解析后的项目目录位于只读历史基线（week14/week15），禁止写入：{resolved}")
+    return resolved
 
 
 def project_path(name: str) -> Path:
-    """将纯项目名解析为 ``week15/projects/<name>``，拒绝路径穿越、符号链接与保留名。"""
+    """将纯项目名解析为 ``week16/projects/<name>``，拒绝路径穿越、符号链接与保留名。"""
     if (
         not name
         or name != name.strip()
@@ -60,7 +86,7 @@ def project_path(name: str) -> Path:
         raise ValueError("项目名称请用普通文件夹名，例如 Asym2_S2A0中文回归。")
     path = PROJECTS / name
     if path.resolve().parent != PROJECTS.resolve() or path.is_symlink():
-        raise ValueError("项目必须位于本版本（week15）的 projects 目录。")
+        raise ValueError("项目必须位于本版本（week16）的 projects 目录。")
     return path
 
 
@@ -85,6 +111,7 @@ def resolve_project_dir(name_or_path: str | Path) -> Path:
 
 
 def new_project(project: Path, source: Path, need: str) -> None:
+    assert_writable_project_dir(project)
     if project.exists():
         raise ValueError(f"项目已存在：{project.name}。可以直接填写或重新读表。")
     if source.suffix.lower() != ".xlsx" or not source.is_file():
@@ -107,6 +134,7 @@ def new_project(project: Path, source: Path, need: str) -> None:
 
 
 def prepare_input(project: Path, *, show_next: bool = True, show_notices: bool = True) -> Path:
+    assert_writable_project_dir(project)
     if not project.is_dir():
         raise ValueError(f"没有找到项目：{project.name}")
     for filename in (FORM, TASK):
@@ -321,7 +349,7 @@ def run_read_cli(args: argparse.Namespace) -> int:
 
 def run_preview_cli(args: argparse.Namespace) -> int:
     def _do() -> int:
-        project = resolve_project_dir(args.name)
+        project = assert_writable_project_dir(resolve_project_dir(args.name))
         record = (
             saved_record(project, args.record)
             if args.record
@@ -341,7 +369,7 @@ def run_design_cli(args: argparse.Namespace) -> int:
     def _do() -> int:
         from .v14_review_sync import auto_build_sysml_from_draft, format_diagram_ready_notice
 
-        project = resolve_project_dir(args.name)
+        project = assert_writable_project_dir(resolve_project_dir(args.name))
         record = resolve_record_dir(project, args.record)
         _, req_sha = resolve_preview_id(record, args.request)
         preview_dir, payload, entries = bound_request(record, req_sha, TEMPLATE, FORM)
@@ -403,7 +431,7 @@ def run_correct_design_cli(args: argparse.Namespace) -> int:
     def _do() -> int:
         from .design_followup import repair_design
 
-        project = resolve_project_dir(args.name)
+        project = assert_writable_project_dir(resolve_project_dir(args.name))
         record = resolve_record_dir(project, args.record)
         _, req_sha = resolve_preview_id(record, args.request)
         rc = repair_design(
@@ -439,7 +467,7 @@ def run_review_v14_cli(args: argparse.Namespace) -> int:
     def _do() -> int:
         from .v14_review_sync import format_review_guardrails_text, run_v14_review_guardrails
 
-        project = resolve_project_dir(args.name)
+        project = assert_writable_project_dir(resolve_project_dir(args.name))
         # 1. 若尚未 V14 确认且存在读表记录中的可读回方案，保留 V13 设计审阅/方案-<hash>/ 与 版本状态.sqlite3 留痕
         if (project / "读表记录").is_dir() and not (project / "confirm_receipt.json").is_file():
             try:
@@ -514,7 +542,7 @@ def run_status_cli(args: argparse.Namespace) -> int:
 
 
 def run_authorize_cli(args: argparse.Namespace) -> int:
-    return run_cli_safely(lambda: run_authorize(args, resolve_project_dir(args.name)))
+    return run_cli_safely(lambda: run_authorize(args, assert_writable_project_dir(resolve_project_dir(args.name))))
 
 
 def add_front_half_commands(
@@ -682,12 +710,15 @@ def main(argv: list[str] | None = None) -> int:
 __all__ = [
     "FORM",
     "PROJECTS",
+    "READONLY_LEGACY_DIRS",
     "ROOT",
     "RULES",
     "TASK",
     "TEMPLATE",
     "TEMPLATE_V2",
     "add_front_half_commands",
+    "assert_writable_project_dir",
+    "is_readonly_legacy_path",
     "main",
     "new_project",
     "prepare_input",

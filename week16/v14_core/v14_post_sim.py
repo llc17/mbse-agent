@@ -28,6 +28,7 @@ from . import mechanics_diagnostics as mdiag
 from . import multibody_trajectory as mb_traj
 from . import planar_diagnostics as pdiag
 from .v13_project_cli import cli_cmd
+from .v14_project_base import assert_writable_project_dir
 
 _VERSION_ID_RE = re.compile(r"^v[1-9][0-9]*$")
 
@@ -411,6 +412,8 @@ def run_v14_diagnose(
 
     Strictly read-only when ``save=False`` (verifies zero filesystem mutations).
     """
+    if save:
+        assert_writable_project_dir(project_dir)
     ctx = resolve_v14_version_context(project_dir, version=version, best=best)
     before_snap = _snapshot_project_tree(ctx.project_dir)
     compat_binding = _build_compat_binding(ctx)
@@ -611,6 +614,7 @@ def run_v14_readback_drill(
     4. Verifies original CSV & model files are untouched and records evidence under
        ``执行记录/读回故障演练/``.
     """
+    assert_writable_project_dir(project_dir)
     ctx = resolve_v14_version_context(project_dir, version=version)
     if ctx.csv_path is None or not ctx.csv_path.is_file() or not ctx.csv_sha256:
         raise ValueError(

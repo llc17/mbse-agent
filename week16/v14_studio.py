@@ -91,9 +91,20 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+READONLY_LEGACY_WEEKS = frozenset({"week14", "week15"})
+
+
 def _is_inside_week14(path: Path) -> bool:
     parts = [p.lower() for p in path.resolve().parts]
     return "week14" in parts
+
+
+def _is_inside_readonly_legacy_week(path: Path) -> bool:
+    raw_parts = [p.lower() for p in path.parts]
+    if any(part in READONLY_LEGACY_WEEKS for part in raw_parts):
+        return True
+    parts = [p.lower() for p in path.resolve().parts]
+    return any(part in READONLY_LEGACY_WEEKS for part in parts)
 
 
 class SingleWriterLockError(RuntimeError):
@@ -187,15 +198,16 @@ class StudioSession:
         if not self.project_dir.exists():
             raise FileNotFoundError(f"未找到项目目录：{self.project_dir}")
 
+        self._legacy_week_readonly = _is_inside_readonly_legacy_week(self.project_dir)
         self._v13_readonly_fallback = _is_inside_week14(self.project_dir) or (
             not (self.project_dir / "model.sysml").is_file()
             and self._has_v13_design_artifacts(self.project_dir)
         )
-        self.readonly = bool(readonly or self._v13_readonly_fallback)
+        self.readonly = bool(readonly or self._legacy_week_readonly or self._v13_readonly_fallback)
         self.poll_interval_s = poll_interval_s
         self.llm_caller = llm_caller
 
-        # Cache path for layout.json (never writes into week14!)
+        # Cache path for layout.json (never writes into week14 or week15!)
         if self.readonly:
             slug = sha256(str(self.project_dir).encode("utf-8")).hexdigest()[:16]
             self.cache_dir = STUDIO_CACHE_ROOT / slug
@@ -472,7 +484,11 @@ class StudioSession:
                     "project_dir": str(self.project_dir),
                     "project_name": self.project_dir.name,
                     "readonly": self.readonly,
-                    "readonly_reason": "历史 V13 项目（只读查看，缓存写于 week15）" if self._v13_readonly_fallback else ("只读模式" if self.readonly else ""),
+                    "readonly_reason": (
+                        "历史只读基线项目（只读查看，缓存写于 week16）"
+                        if (self._legacy_week_readonly or self._v13_readonly_fallback)
+                        else ("只读模式" if self.readonly else "")
+                    ),
                     "version_token": version_token,
                     "active_version": version_meta.get("version_id", "v1"),
                     "version_meta": version_meta,

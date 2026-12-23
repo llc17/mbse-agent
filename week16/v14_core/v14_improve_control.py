@@ -55,6 +55,7 @@ from .v14_control_rewrite import (
     rewrite_control_sections,
 )
 from .v14_post_sim import detect_manifest_backend, list_v14_versions, run_v14_diagnose
+from .v14_project_base import assert_writable_project_dir
 from .v14_workflow import check_v14_sources, run_v14_omc_pipeline
 
 IMPROVE_RECORDS_REL_DIR = Path("执行记录") / "控制调参"
@@ -642,7 +643,7 @@ def run_v14_improve_control(
     from v14_sysml import SpecAudit, extract_ir, parse_sysml
     from v14_sysml.sync_engine import ir_to_derived_design
 
-    pdir = Path(project_dir).resolve()
+    pdir = assert_writable_project_dir(Path(project_dir))
     if not pdir.is_dir():
         return {"status": "FAIL", "issues": [f"未找到项目目录：{pdir}"]}
 

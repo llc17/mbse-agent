@@ -36,8 +36,9 @@ from . import design_trajectory as traj
 from .component_assembly import check_wrapper
 from .multibody_assembly import check_multibody_modelica
 from .source_gate import check_three_way_evaluated_consistency, check_v14_sysml
+from .v14_project_base import assert_writable_project_dir
 
-V14_OMC_WORK_ROOT = V14_ROOT / "results" / "omc-work"
+V14_OMC_WORK_ROOT = V14_ROOT / "results" / "omc-work" / "v15-runs"
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -248,7 +249,7 @@ def confirm_v14_project(
 
     Does NOT generate or touch ``model.mo``.
     """
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     sysml_path = pdir / "model.sysml"
     audit_path = pdir / "spec_audit.json"
     if not sysml_path.is_file():
@@ -440,7 +441,7 @@ def generate_v14_modelica(
     from v14_sysml.parser import SysMLSyntaxError, parse_sysml
     from v14_sysml.sync_engine import sync_project
 
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     receipt_path = pdir / "confirm_receipt.json"
     sysml_path = pdir / "model.sysml"
     audit_path = pdir / "spec_audit.json"
@@ -696,10 +697,10 @@ def run_v14_omc_pipeline(
 ) -> dict[str, Any]:
     """Compile, simulate, readback, and judge a V14 project using local OpenModelica.
 
-    Loads frozen Modelica libraries strictly from ``week15/modules/`` and preserves
+    Loads frozen Modelica libraries strictly from ``week16/modules/`` and preserves
     complete logs & receipts without blind infinite retries.
     """
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     mo_path = pdir / "model.mo"
     manifest_path = pdir / "manifest.json"
     sysml_path = pdir / "model.sysml"
@@ -960,7 +961,7 @@ def run_v14_compile(
     timeout_compile_s: int = 300,
 ) -> dict[str, Any]:
     """Single-step V14 ``compile`` in pure-ASCII work dir with G11 archive receipt."""
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     manifest, contents, err = _stage_v14_omc_inputs(pdir)
     if err is not None or manifest is None or contents is None:
         return err or {"status": "FAIL", "stage": "precheck", "issues": ["前置检查失败。"]}
@@ -1024,7 +1025,7 @@ def run_v14_simulate(
     timeout_sim_s: int = 300,
 ) -> dict[str, Any]:
     """Single-step V14 ``simulate`` using the latest compiled executable in pure-ASCII work dir."""
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     comp_path = pdir / "omc_compile_receipt.json"
     if not comp_path.is_file():
         return {"status": "FAIL", "stage": "simulate", "issues": ["未找到 omc_compile_receipt.json，请先执行 v14 compile 或 v14 omc-run。"]}
@@ -1104,7 +1105,7 @@ def _locate_local_sim_evidence(pdir: Path) -> tuple[dict[str, Any] | None, Path 
 
 def run_v14_readback(project_dir: Path | str) -> dict[str, Any]:
     """Single-step V14 ``readback`` on the project-local verified CSV copy."""
-    pdir = Path(project_dir)
+    pdir = assert_writable_project_dir(Path(project_dir))
     manifest_path = pdir / "manifest.json"
     if not manifest_path.is_file():
         return {"status": "FAIL", "stage": "readback", "issues": ["缺少 manifest.json。"]}
@@ -1178,6 +1179,7 @@ def run_v14_judge(project_dir: Path | str, *, recompute: bool = False) -> dict[s
 
     if not manifest_path.is_file():
         return {"status": "FAIL", "analysis_status": "FAIL", "issues": ["缺少 manifest.json，无法判读轨迹。"]}
+    assert_writable_project_dir(pdir)
     rec, csv_path, csv_sha, _ = _locate_local_sim_evidence(pdir)
     if rec is None or csv_path is None or csv_sha is None:
         return {"status": "FAIL", "analysis_status": "FAIL", "issues": ["未找到项目内已核验的轨迹 CSV，请先运行 v14 omc-run 或 v14 simulate。"]}
