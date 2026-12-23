@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
 from typing import Any
 
 from mbse_core.runtime.project_store import (
+    ProjectPathError,
+    ReadonlyLegacyPathError,
     assert_writable_project_dir,
     write_project_manifest,
 )
@@ -202,6 +205,31 @@ class StairClimberPack:
             return int(run_export_eids_db_cli(argv, pack=self))
         if command == "diagram":
             import v14_diagram
+
+            # Guard ALL --out <val> / --out=<val> occurrences against readonly week14/week15
+            i = 0
+            while i < len(argv):
+                tok = argv[i]
+                if tok == "--":
+                    break
+                candidate_out: str | None = None
+                if tok in ("--out", "--ou", "-o"):
+                    if i + 1 < len(argv):
+                        candidate_out = argv[i + 1]
+                        i += 2
+                    else:
+                        i += 1
+                elif tok.startswith("--out=") or tok.startswith("--ou=") or tok.startswith("-o="):
+                    candidate_out = tok.split("=", 1)[1]
+                    i += 1
+                else:
+                    i += 1
+                if candidate_out is not None and candidate_out.strip():
+                    try:
+                        assert_writable_project_dir(Path(candidate_out))
+                    except (ProjectPathError, ReadonlyLegacyPathError) as exc:
+                        print(f"错误：{exc}", file=sys.stderr)
+                        return 1
 
             wait_for_warmup_if_running(announce=False)
             return int(v14_diagram.main(list(argv)))

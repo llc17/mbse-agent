@@ -137,11 +137,13 @@ class BudgetPolicy:
     start_utc: str
     stop_utc: str
     approval_note: str
+    # Calibrated conservative fallback pricing (USD / 1M tokens, DeepSeek-V4.1-Flash-1214 peak cache-miss
+    # rates verified in v14_core/model_settings.py on 2026-12-16) to avoid silent underestimation.
     max_requests: int = 40
     max_repairs_per_action: int = 3
     max_cost_usd: Decimal = Decimal("2.00")
-    input_usd_per_m: Decimal = Decimal("0.28")
-    output_usd_per_m: Decimal = Decimal("0.42")
+    input_usd_per_m: Decimal = Decimal("0.30")
+    output_usd_per_m: Decimal = Decimal("1.20")
     max_input_tokens_per_req: int = 64000
     max_output_tokens_per_req: int = 8192
     timeout_s: float = 180.0
@@ -175,8 +177,8 @@ class BudgetPolicy:
             max_requests=int(data.get("max_requests", 40)),
             max_repairs_per_action=int(data.get("max_repairs_per_action", 3)),
             max_cost_usd=_parse_decimal(data.get("max_cost_usd", "2.00"), "max_cost_usd"),
-            input_usd_per_m=_parse_decimal(data.get("input_usd_per_m", "0.28"), "input_usd_per_m"),
-            output_usd_per_m=_parse_decimal(data.get("output_usd_per_m", "0.42"), "output_usd_per_m"),
+            input_usd_per_m=_parse_decimal(data.get("input_usd_per_m", "0.30"), "input_usd_per_m"),
+            output_usd_per_m=_parse_decimal(data.get("output_usd_per_m", "1.20"), "output_usd_per_m"),
             max_input_tokens_per_req=int(data.get("max_input_tokens_per_req", 64000)),
             max_output_tokens_per_req=int(data.get("max_output_tokens_per_req", 8192)),
             timeout_s=float(data.get("timeout_s", 180.0)),
@@ -348,6 +350,37 @@ def release_confirmed_unsent_slot(slot_dir: Path | str) -> bool:
     return True
 
 
+def _iter_slot_dirs(rdir: Path) -> list[Path]:
+    """Discover slot directories directly under *rdir* and inside nested registered record subdirs."""
+    found: list[Path] = []
+
+    def _walk(cur: Path) -> None:
+        children = sorted(
+            (p for p in cur.iterdir() if p.is_dir() and not p.name.startswith(".")),
+            key=lambda p: p.name,
+        )
+        for ch in children:
+            has_slot_marker = (
+                (ch / SLOT_META_FILENAME).is_file()
+                or (ch / SLOT_RECEIPT_FILENAME).is_file()
+                or (ch / SLOT_TRANSPORT_ERROR_FILENAME).is_file()
+            )
+            if has_slot_marker:
+                found.append(ch)
+                continue
+            nested_has_slot = any(
+                p.is_file() for p in ch.rglob(SLOT_META_FILENAME)
+            )
+            if nested_has_slot:
+                _walk(ch)
+            elif cur == rdir:
+                # Preserve strict unresolved detection for stray/incomplete top-level slot dirs
+                found.append(ch)
+
+    _walk(rdir)
+    return found
+
+
 def _collect_merged_usage(
     project_dir: Path,
     *,
@@ -379,10 +412,7 @@ def _collect_merged_usage(
         if not rdir.is_dir():
             continue
 
-        slot_dirs = sorted(
-            (p for p in rdir.iterdir() if p.is_dir() and not p.name.startswith(".")),
-            key=lambda p: p.name,
-        )
+        slot_dirs = _iter_slot_dirs(rdir)
         for sdir in slot_dirs:
             meta = _read_json_safe(sdir / SLOT_META_FILENAME)
             receipt = _read_json_safe(sdir / SLOT_RECEIPT_FILENAME)
@@ -834,11 +864,23 @@ def claim_slot(
 
         resolved_dirs = _resolve_record_dirs(safe_dir, loaded_policy, record_dirs)
         if record_subdir is not None:
+            raw_sub = Path(record_subdir)
+            if ".." in raw_sub.parts:
+                raise ValueError(f"record_subdir 禁止包含路径穿越成分：{record_subdir!r}")
             target_parent = (
-                Path(record_subdir).resolve()
-                if Path(record_subdir).is_absolute()
-                else (safe_dir / record_subdir).resolve()
+                raw_sub.resolve()
+                if raw_sub.is_absolute()
+                else (safe_dir / raw_sub).resolve()
             )
+            allowed_record_roots = [p.resolve() for _, p in resolved_dirs]
+            if not any(
+                target_parent == root_p or target_parent.is_relative_to(root_p)
+                for root_p in allowed_record_roots
+            ):
+                raise ValueError(
+                    f"record_subdir 必须位于已登记的预算记录目录内（{[str(p) for p in allowed_record_roots]}）："
+                    f"{target_parent}"
+                )
         else:
             # Match category suffix or first configured record directory
             matched = next(

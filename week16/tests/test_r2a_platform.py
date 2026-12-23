@@ -37,6 +37,7 @@ from mbse_core.eids import (  # noqa: E402
     EidsPort,
     EidsProjectionPolicy,
     EidsUnit,
+    EidsValidationFinding,
     EidsValue,
     EidsView,
     FieldCatalogEntry,
@@ -47,9 +48,12 @@ from mbse_core.eids import (  # noqa: E402
     evaluate_requirements,
     export_eids_sqlite,
     extract_metric_path,
+    load_judge_input,
     project_generic_ir_to_eids,
     safe_eval_constraint,
 )
+from mbse_core.registry import DomainRegistry  # noqa: E402
+from mbse_core.runtime.project_store import write_project_manifest  # noqa: E402
 from mbse_core.render import (  # noqa: E402
     AbsEdge,
     AbsEdgeLabel,
@@ -109,9 +113,21 @@ from packs.bootstrap import create_default_registry  # noqa: E402
 from packs.protocol import (  # noqa: E402
     ConfirmResult,
     ConfirmablePack,
+    DerivationResult,
+    DesignPromptResult,
+    DiagnoseResult,
+    EidsPolicyAwarePack,
+    EidsResult,
+    JudgeResult,
+    ModelicaAssembleResult,
+    PackCapabilities,
+    PackDescriptor,
+    PreflightResult,
     RenderViewsResult,
     RenderablePack,
     SimulatablePack,
+    SpecReadResult,
+    SysmlBuildResult,
 )
 from packs.stair_climber.pack import StairClimberPack  # noqa: E402
 from tests.pack_compliance import PackComplianceScenario, run_pack_compliance_suite  # noqa: E402
@@ -445,6 +461,69 @@ class TestR2aSharedBudget(unittest.TestCase):
                 t.join(timeout=10)
             self.assertEqual(outcomes.count("claimed"), 1, outcomes)
             self.assertEqual(outcomes.count("unresolved_slots_blocked"), 3, outcomes)
+
+    def test_02_budget_record_subdir_guard_and_calibrated_default_rates(self) -> None:
+        # P1-4: Default pricing calibrated to verified 2026-12-16 model_settings rates (0.30 / 1.20)
+        now = datetime.now(timezone.utc)
+        default_pol = BudgetPolicy(
+            budget_id="bgt-default-rate",
+            project_name="rate_proj",
+            model="deepseek-flash",
+            start_utc=(now - timedelta(hours=1)).isoformat(),
+            stop_utc=(now + timedelta(hours=1)).isoformat(),
+            approval_note="default rate test",
+        )
+        self.assertEqual(default_pol.input_usd_per_m, Decimal("0.30"))
+        self.assertEqual(default_pol.output_usd_per_m, Decimal("1.20"))
+
+        with tempfile.TemporaryDirectory(prefix="r2a_budget_subdir_") as td:
+            pdir = Path(td) / "rate_proj"
+            pdir.mkdir()
+            pol = self._make_policy(pdir.name)
+            write_budget_policy(pdir, pol)
+
+            # Unregistered record_subdir MUST be rejected to prevent untracked spend escape
+            with self.assertRaises(ValueError):
+                claim_slot(
+                    pdir,
+                    category="design",
+                    action="escape_attempt",
+                    request_sha256="c" * 64,
+                    record_subdir="unregistered_shadow_dir",
+                    current_sysml_sha256="a" * 64,
+                )
+            with self.assertRaises(ValueError):
+                claim_slot(
+                    pdir,
+                    category="design",
+                    action="escape_outside",
+                    request_sha256="d" * 64,
+                    record_subdir=Path(td) / "outside_dir",
+                    current_sysml_sha256="a" * 64,
+                )
+
+            # Subdirectory inside a registered record_dir IS allowed and accurately scanned by inspect_budget
+            sub_slot = claim_slot(
+                pdir,
+                category="design",
+                action="nested_ok",
+                request_sha256="e" * 64,
+                record_subdir="budget_records/design/batch_1",
+                reserved_input_tokens=10000,
+                reserved_output_tokens=5000,
+                current_sysml_sha256="a" * 64,
+            )
+            finalize_slot(
+                sub_slot.slot_dir,
+                http_status=200,
+                response_sha256="f" * 64,
+                input_tokens=10000,
+                output_tokens=5000,
+            )
+            insp = inspect_budget(pdir, current_sysml_sha256="a" * 64)
+            self.assertEqual(insp.status, "ok")
+            self.assertEqual(insp.requests_used, 1)
+            self.assertEqual(insp.spent_cost_usd, Decimal("0.02"))
 
 
 class TestR2aJudgeEvalAndEids(unittest.TestCase):
@@ -991,6 +1070,468 @@ class TestR2aRenderViewsAndDiagramCli(unittest.TestCase):
         )
         self.assertEqual(comp_summary["confirm_design"]["status"], "CONFIRMED")
         self.assertTrue(comp_summary["render_views"]["all_views_passed"])
+
+
+class TestR2FixRegressions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        warmup_parser()
+
+    def test_01_p0_6_judge_eval_wildcard_per_item_nonfinite_and_list_keys(self) -> None:
+        # 1) cells.*.v_min >= 3.5: single violating cell MUST fail (no false PASS from max!)
+        req_cell = RequirementNode(
+            "RC", "CellMinVolt", "rc",
+            metric_attr_name="vMin",
+            constraint_expr="vMin >= 3.5",
+            judge_metric_key="cells.*.v_min",
+        )
+        out_fail = evaluate_requirements(
+            [req_cell],
+            {"cells": {"c1": {"v_min": 3.9}, "c2": {"v_min": 3.1}, "c3": {"v_min": 3.8}}},
+        )["RC"]
+        self.assertEqual(out_fail.status, "FAIL")
+        self.assertAlmostEqual(out_fail.raw_value, 3.1, places=6)
+        self.assertAlmostEqual(out_fail.margin, -0.4, places=6)
+        self.assertEqual(out_fail.breakdown, {"c1": 3.9, "c2": 3.1, "c3": 3.8})
+
+        out_pass = evaluate_requirements(
+            [req_cell],
+            {"cells": {"c1": {"v_min": 3.9}, "c2": {"v_min": 3.6}}},
+        )["RC"]
+        self.assertEqual(out_pass.status, "PASS")
+        self.assertAlmostEqual(out_pass.raw_value, 3.6, places=6)
+        self.assertAlmostEqual(out_pass.margin, 0.1, places=6)
+
+        # 2) motors.*.healthy == true: single False motor MUST fail!
+        req_motor = RequirementNode(
+            "RM", "MotorsHealthy", "rm",
+            metric_attr_name="healthy",
+            constraint_expr="healthy == true",
+            judge_metric_key="motors.*.healthy",
+        )
+        m_fail = evaluate_requirements(
+            [req_motor],
+            {"motors": {"m1": {"healthy": True}, "m2": {"healthy": False}}},
+        )["RM"]
+        self.assertEqual(m_fail.status, "FAIL")
+        self.assertIs(m_fail.raw_value, False)
+        self.assertIsNone(m_fail.margin)
+
+        m_pass = evaluate_requirements(
+            [req_motor],
+            {"motors": {"m1": {"healthy": True}, "m2": {"healthy": True}}},
+        )["RM"]
+        self.assertEqual(m_pass.status, "PASS")
+
+        # 3) Chained inequality wildcard: 0.20 <= packs.*.soc <= 1.0
+        req_soc = RequirementNode(
+            "RS", "PackSocRange", "rs",
+            metric_attr_name="soc",
+            constraint_expr="0.20 <= soc <= 1.0",
+            judge_metric_key="packs.*.soc",
+        )
+        s_fail = evaluate_requirements([req_soc], {"packs": {"p1": {"soc": 0.65}, "p2": {"soc": 0.12}}})["RS"]
+        self.assertEqual(s_fail.status, "FAIL")
+        self.assertAlmostEqual(s_fail.raw_value, 0.12, places=6)
+
+        # 4) Non-finite floats (Inf / -Inf / NaN) MUST fail directly with non-finite diagnostic (NEVER false PASS!)
+        req_twr = RequirementNode(
+            "RT", "MinTwr", "rt",
+            metric_attr_name="twr",
+            constraint_expr="twr >= 2.0",
+            judge_metric_key="propulsion.twr",
+        )
+        for bad_val in (float("inf"), float("-inf"), float("nan")):
+            res = evaluate_requirements([req_twr], {"propulsion": {"twr": bad_val}})["RT"]
+            self.assertEqual(res.status, "FAIL", f"Non-finite {bad_val} must FAIL")
+            self.assertIsNone(res.margin)
+            self.assertIn("非有限", res.detail)
+
+        # Non-finite inside wildcard MUST also fail (not silently skipped!)
+        wf_nan = evaluate_requirements(
+            [req_cell],
+            {"cells": {"c1": {"v_min": 3.9}, "c2": {"v_min": float("nan")}}},
+        )["RC"]
+        self.assertEqual(wf_nan.status, "FAIL")
+        self.assertIn("非有限", wf_nan.detail)
+
+        # 5) List wildcard breakdown preserves ALL elements without key collision (rotors.*.temp)
+        req_temp = RequirementNode(
+            "RTMP", "RotorTemp", "rtmp",
+            metric_attr_name="temp",
+            constraint_expr="temp <= 80.0",
+            judge_metric_key="rotors.*.temp",
+        )
+        list_metrics = {"rotors": [{"temp": 88.5}, {"temp": 62.0}, {"temp": 74.0}]}
+        t_res = evaluate_requirements([req_temp], list_metrics)["RTMP"]
+        self.assertEqual(t_res.status, "FAIL")
+        self.assertEqual(len(t_res.breakdown), 3)
+        self.assertEqual(t_res.breakdown, {"0": 88.5, "1": 62.0, "2": 74.0})
+        self.assertAlmostEqual(t_res.margin, -8.5, places=6)
+
+    def test_02_p0_7_and_p0_5_load_judge_input_diagram_render_and_out_guards(self) -> None:
+        # 1) load_judge_input handles all formats and does NOT fall back when metrics == {}
+        self.assertEqual(load_judge_input({"metrics": {}}), {})
+        self.assertEqual(load_judge_input({"metrics_by_key": {}}), {})
+        sc_empty = load_judge_input({"scenarios": [{"scenario_id": "s1", "metrics": {}}]})
+        self.assertIsInstance(sc_empty, list)
+        self.assertEqual(len(sc_empty), 1)
+        self.assertEqual(sc_empty[0].metrics, {})
+
+        jr_wrapped = {
+            "status": "PASS",
+            "metrics_by_key": {
+                "propulsion.twr": 2.45,
+                "battery.soc_end": 0.41,
+                "battery.v_bus_min": 14.7,
+                "esc.i_max_a": 15.0,
+                "geometry.tip_clearance_m": 0.045,
+            },
+        }
+        self.assertEqual(load_judge_input(jr_wrapped)["propulsion.twr"], 2.45)
+
+        details_scenarios_payload = {
+            "status": "FAIL",
+            "metrics_by_key": {},
+            "details": {
+                "scenarios": [
+                    {
+                        "scenario_id": "hover",
+                        "metrics": {
+                            "propulsion": {"twr": 2.40},
+                            "battery": {"soc_end": 0.40, "v_bus_min": 14.5},
+                            "esc": {"i_max_a": 14.0},
+                            "geometry": {"tip_clearance_m": 0.04},
+                        },
+                    },
+                    {
+                        "scenario_id": "climb",
+                        "metrics": {
+                            "propulsion": {"twr": 2.10},
+                            "battery": {"soc_end": 0.12, "v_bus_min": 14.1},  # R2 FAIL
+                            "esc": {"i_max_a": 18.0},
+                            "geometry": {"tip_clearance_m": 0.04},
+                        },
+                    },
+                ],
+            },
+        }
+        unpacked_sc = load_judge_input(details_scenarios_payload)
+        self.assertIsInstance(unpacked_sc, list)
+        self.assertEqual(len(unpacked_sc), 2)
+
+        reg = create_default_registry()
+        with tempfile.TemporaryDirectory(prefix="r2fix_diag_") as td:
+            base = Path(td)
+            j_res_path = base / "judge_result.json"
+            j_res_path.write_text(json.dumps(jr_wrapped, ensure_ascii=False), encoding="utf-8")
+            j_sc_path = base / "judge_scenarios.json"
+            j_sc_path.write_text(json.dumps(details_scenarios_payload, ensure_ascii=False), encoding="utf-8")
+
+            # v15 diagram render --judge with JudgeResult wrapper produces real PASS (not NOT_RUN)
+            out1 = base / "out_jr"
+            buf1 = StringIO()
+            with redirect_stdout(buf1):
+                rc1 = v15.main(
+                    ["diagram", "render", str(SAMPLE_UAV_FULL), "--judge", str(j_res_path), "--out", str(out1), "--json"],
+                    registry=reg,
+                )
+            self.assertEqual(rc1, 0, buf1.getvalue())
+            p1 = json.loads(buf1.getvalue())
+            self.assertEqual(p1["judge_outcomes"]["R1"]["status"], "PASS")
+            self.assertEqual(p1["judge_outcomes"]["R2"]["status"], "PASS")
+            req_svg1 = (out1 / "views" / "RequirementView.svg").read_text(encoding="utf-8")
+            self.assertIn("PASS", req_svg1)
+
+            # v15 diagram render --judge with details.scenarios produces real FAIL on R2
+            out2 = base / "out_sc"
+            buf2 = StringIO()
+            with redirect_stdout(buf2):
+                rc2 = v15.main(
+                    ["diagram", "render", str(SAMPLE_UAV_FULL), "--judge", str(j_sc_path), "--out", str(out2), "--json"],
+                    registry=reg,
+                )
+            self.assertEqual(rc2, 0, buf2.getvalue())
+            p2 = json.loads(buf2.getvalue())
+            self.assertEqual(p2["judge_outcomes"]["R1"]["status"], "PASS")
+            self.assertEqual(p2["judge_outcomes"]["R2"]["status"], "FAIL")
+
+            # P0-5: --out=D:\mbse\week15\... AND repeated --out MUST both be blocked on v15 diagram & pack.dispatch_cli
+            w15_out = str(WEEK16_DIR.parent / "week15" / "results" / "forbidden_golden")
+            w14_out = str(WEEK16_DIR.parent / "week14" / "results" / "forbidden_build")
+
+            for argv_bad in (
+                ["diagram", "golden", f"--out={w15_out}"],
+                ["diagram", "golden", "--out", str(base / "safe_first"), "--out", w15_out],
+                ["diagram", "build-from-design", "dummy.json", f"--out={w14_out}"],
+            ):
+                ebuf = StringIO()
+                with redirect_stderr(ebuf):
+                    rc_bad = v15.main(argv_bad, registry=reg)
+                self.assertNotEqual(rc_bad, 0, f"Must reject {argv_bad}")
+                self.assertIn("week14/week15", ebuf.getvalue())
+
+            # Direct StairClimberPack.dispatch_cli("diagram", ...) also blocks --out=... & repeated --out
+            pack = StairClimberPack()
+            ebuf_pack = StringIO()
+            with redirect_stderr(ebuf_pack):
+                rc_pack = pack.dispatch_cli("diagram", ["golden", f"--out={w15_out}"])
+            self.assertNotEqual(rc_pack, 0)
+            self.assertIn("week14/week15", ebuf_pack.getvalue())
+
+            ebuf_pack2 = StringIO()
+            with redirect_stderr(ebuf_pack2):
+                rc_pack2 = pack.dispatch_cli("diagram", ["golden", "--out", str(base / "safe"), "--out", w15_out])
+            self.assertNotEqual(rc_pack2, 0)
+            self.assertIn("week14/week15", ebuf_pack2.getvalue())
+
+    def test_03_p1_2_eids_policy_aware_pack_and_diagram_cli_autodiscovery(self) -> None:
+        hook_called: list[str] = []
+
+        def _custom_hook(view: EidsView) -> list[EidsValidationFinding]:
+            hook_called.append(view.domain)
+            return [
+                EidsValidationFinding(
+                    rule_id="EIDS-03",
+                    severity="WARN",
+                    target="uav.custom",
+                    message="自定义 M2 物理钩子已执行",
+                )
+            ]
+
+        policy = EidsProjectionPolicy(
+            field_catalog={
+                "dryMassKg": FieldCatalogEntry("dryMassKg", "机架干重M2", "kg", is_core=True),
+            },
+            metric_aliases={"esc.i_max_a": "sim.esc_peak_current"},
+            domain_hooks=(_custom_hook,),
+        )
+
+        class _PolicyUavPack:
+            def __init__(self) -> None:
+                self._desc = PackDescriptor(
+                    domain_id="uav_m2_stub",
+                    display_name="M2 策略测试包",
+                    pack_version="0.1.0",
+                    description="验证 EidsPolicyAwarePack 与 diagram_cli 自动发现",
+                    supported_commands=("status",),
+                    capabilities=PackCapabilities(studio_backend="mbse_core"),
+                )
+
+            @property
+            def descriptor(self) -> PackDescriptor:
+                return self._desc
+
+            @property
+            def domain_id(self) -> str:
+                return self._desc.domain_id
+
+            @property
+            def pack_version(self) -> str:
+                return self._desc.pack_version
+
+            def get_eids_policy(self) -> EidsProjectionPolicy:
+                return policy
+
+            def new_project(self, project_dir: Path, *, source: Path | None = None, need: str = "", **kwargs) -> Path:
+                return project_dir
+
+            def dispatch_cli(self, command: str, argv: list[str], *, project_dir: Path | None = None) -> int:
+                return 0
+
+            def launch_chat(self, project_dir: Path | None = None, argv: list[str] | None = None) -> int:
+                return 0
+
+            def read_spec(self, project_dir: Path, **kwargs) -> SpecReadResult:
+                return SpecReadResult(status="ok", project_dir=project_dir)
+
+            def preflight(self, project_dir: Path, **kwargs) -> PreflightResult:
+                return PreflightResult(status="PASS")
+
+            def build_design_prompt(self, project_dir: Path, **kwargs) -> DesignPromptResult:
+                return DesignPromptResult(status="ok", project_dir=project_dir)
+
+            def derive_parameters(self, project_dir: Path, **kwargs) -> DerivationResult:
+                return DerivationResult(status="ok")
+
+            def build_sysml(self, project_dir: Path, **kwargs) -> SysmlBuildResult:
+                return SysmlBuildResult(status="ok", sysml_path=project_dir / "model.sysml", parse_mode="SLL", ir_kind="generic")
+
+            def build_eids(self, project_dir: Path, **kwargs) -> EidsResult:
+                return EidsResult(status="PASS")
+
+            def assemble_modelica(self, project_dir: Path, **kwargs) -> ModelicaAssembleResult:
+                return ModelicaAssembleResult(status="PASS")
+
+            def judge(self, project_dir: Path, **kwargs) -> JudgeResult:
+                return JudgeResult(status="NOT_RUN")
+
+            def diagnose(self, project_dir: Path, **kwargs) -> DiagnoseResult:
+                return DiagnoseResult(status="ok")
+
+        stub_pack = _PolicyUavPack()
+        self.assertIsInstance(stub_pack, EidsPolicyAwarePack)
+
+        reg = DomainRegistry()
+        reg.register(StairClimberPack())
+        reg.register(stub_pack)
+
+        with tempfile.TemporaryDirectory(prefix="r2fix_m2_seam_") as td:
+            base = Path(td)
+            pdir = base / "uav_proj"
+            pdir.mkdir()
+            write_project_manifest(pdir, domain="uav_m2_stub", pack_version="0.1.0", overwrite=True)
+            (pdir / "model.sysml").write_text(SAMPLE_UAV_FULL.read_text(encoding="utf-8"), encoding="utf-8")
+            # Place judge.json (using alias key sim.esc_peak_current) & layout.json inside project dir
+            (pdir / "judge.json").write_text(
+                json.dumps(
+                    {
+                        "metrics_by_key": {
+                            "propulsion.twr": 2.5,
+                            "battery.soc_end": 0.42,
+                            "battery.v_bus_min": 14.8,
+                            "sim.esc_peak_current": 16.5,
+                            "geometry.tip_clearance_m": 0.05,
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            (pdir / "layout.json").write_text(
+                json.dumps({"views": {"GeneralView": {"nodes": {"pkg_Mission": {"x": 2850, "y": 40}}}}}),
+                encoding="utf-8",
+            )
+
+            out_dir = base / "rendered"
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = v15.main(["diagram", "render", str(pdir), "--out", str(out_dir), "--json"], registry=reg)
+            self.assertEqual(rc, 0, buf.getvalue())
+            res = json.loads(buf.getvalue())
+            # Auto-discovered layout.json override applied cleanly in GeneralView.svg
+            gen_svg = (out_dir / "views" / "GeneralView.svg").read_text(encoding="utf-8")
+            self.assertIn('x="2850"', gen_svg)
+            # Auto-discovered judge.json + metric_aliases resolved R4 -> PASS
+            self.assertEqual(res["judge_outcomes"]["R4"]["status"], "PASS")
+            # Auto-applied field_catalog zh label present in preview HTML GridView
+            html = (out_dir / "preview.html").read_text(encoding="utf-8")
+            self.assertIn("机架干重M2", html)
+            # Domain hook ran via EidsPolicyAwarePack
+            self.assertEqual(hook_called, ["uav_m2_stub"])
+            self.assertTrue(
+                any(f["rule_id"] == "EIDS-03" for f in res["eids_summary"]["findings"])
+            )
+
+    def test_04_p1_1_p1_5_p1_6_crlf_sha_symmetric_fanin_narrow_legend_and_mission_tree(self) -> None:
+        # 1) P1-1: Windows CRLF model.sysml produces identical source_sha256 to raw disk read_bytes()
+        pack = StairClimberPack()
+        with tempfile.TemporaryDirectory(prefix="r2fix_crlf_") as td:
+            cdir = Path(td) / "car_crlf"
+            pack.new_project(cdir, source=TEMPLATE_XLSX, need="CRLF 哈希一致性测试")
+            sb = pack.build_sysml(
+                cdir,
+                design_path=GOLDEN_ASYM2 / "确认设计.json",
+                manifest_path=GOLDEN_ASYM2 / "manifest.json",
+                package_name="CarCrlfHashTest",
+                render=False,
+            )
+            self.assertEqual(sb.status, "ok")
+            sysml_p = cdir / "model.sysml"
+            lf_text = sysml_p.read_text(encoding="utf-8").replace("\r\n", "\n")
+            crlf_bytes = lf_text.replace("\n", "\r\n").encode("utf-8")
+            sysml_p.write_bytes(crlf_bytes)
+            disk_sha = hashlib.sha256(sysml_p.read_bytes()).hexdigest()
+
+            er = pack.build_eids(cdir)
+            self.assertEqual(er.error_count, 0, er.details)
+            view = EidsView.from_dict(er.details["eids_view"])
+            self.assertEqual(view.meta["source_sha256"], disk_sha)
+            chk = check_eids_view(view, attach=False, expected_source_sha256=disk_sha)
+            self.assertEqual(chk.error_count, 0, chk.findings)
+
+        # 2) P1-5a: checker.py detects multi-source fan-in even for reversed `connect in to out` interfaces
+        sym_view = EidsView(
+            domain="test_sym",
+            units=[
+                EidsUnit("src1", "S1", "Src", "源1"),
+                EidsUnit("src2", "S2", "Src", "源2"),
+                EidsUnit("sink", "D1", "Sink", "汇1"),
+            ],
+            ports=[
+                EidsPort("src1.outP", "src1", "outP", "PwrOut", direction="out"),
+                EidsPort("src2.outP", "src2", "outP", "PwrOut", direction="out"),
+                EidsPort("sink.inP", "sink", "inP", "PwrIn", direction="in"),
+            ],
+            interfaces=[
+                # Reversed order: `connect sink.inP to src1.outP` & `connect sink.inP to src2.outP`
+                EidsInterface("IF1", "IF1", "if1", "PwrIf", "sink", "inP", "src1", "outP"),
+                EidsInterface("IF2", "IF2", "if2", "PwrIf", "sink", "inP", "src2", "outP"),
+            ],
+        )
+        chk_sym = check_eids_view(sym_view, attach=False)
+        self.assertEqual(chk_sym.error_count, 0)
+        self.assertTrue(
+            any(
+                f.rule_id == "EIDS-02"
+                and f.severity == "WARN"
+                and f.target == "sink.inP"
+                and "多源并接" in f.message
+                for f in chk_sym.findings
+            ),
+            chk_sym.findings,
+        )
+
+        # 3) P1-5b: narrow canvas SVG expands width to fit Chinese legend with zero right-border overflow
+        n_narrow = AbsNode("n1", "unit:n1", None, 10, 10, 10, 10, 120, 60, False, 0)
+        e_spec = ViewEdge("e1", "iface:e1", "n1", "n1", "power_bus", "IF1")
+        e_narrow = AbsEdge(
+            "e1", "iface:e1", "root", "n1", "n1",
+            sections=[AbsEdgeSection("s0", [(130, 40), (180, 40)])],
+            labels=[],
+            spec=e_spec,
+        )
+        pv_narrow = PositionedView(
+            "InterconnectionView", "IBD", "ibd Narrow", "RIGHT",
+            200.0, 120.0, 1, "0.12.2", "1",
+            nodes={"n1": n_narrow}, node_order=["n1"], ports={}, edges=[e_narrow],
+        )
+        b_narrow = verify_svg_bounds(pv_narrow)
+        self.assertTrue(b_narrow["all_in_bounds"], b_narrow)
+        # IBD Chinese legend requires > 600px width, so total_w must expand beyond default 600.0
+        self.assertGreater(b_narrow["viewbox"][2], 600.0)
+        svg_narrow = render_view_svg(pv_narrow)
+        ET.fromstring(svg_narrow)
+
+        # 4) P1-6: browser_view includes pkg:Mission (and any other parameter packages)
+        ir_full = extract_generic_ir(SAMPLE_UAV_FULL.read_text(encoding="utf-8"))
+        bundle = build_generic_views(ir_full)
+        assert bundle.browser_view is not None
+        child_ids = [c.sysml_id for c in bundle.browser_view.children]
+        self.assertIn("pkg:Mission", child_ids)
+        mission_node = next(c for c in bundle.browser_view.children if c.sysml_id == "pkg:Mission")
+        mission_attr_ids = [ch.sysml_id for ch in mission_node.children]
+        self.assertIn("attr:Mission.payloadMassKg", mission_attr_ids)
+
+        # Multi-package parameter tree check (Mission + Environment)
+        dual_pkg_src = """package DualParamPkg {
+            private import ScalarValues::*;
+            package Mission {
+                attribute payloadMassKg : Real = 0.5;
+            }
+            package Environment {
+                attribute airDensity : Real = 1.225;
+            }
+            package Vehicle {
+                part def Unit { attribute massKg : Real = 1.0; }
+                part def Sys { part <U1> u1 : Unit; }
+            }
+        }"""
+        b_dual = build_generic_views(extract_generic_ir(dual_pkg_src), include_requirements=False, include_grid=False)
+        assert b_dual.browser_view is not None
+        dual_ids = [c.sysml_id for c in b_dual.browser_view.children]
+        self.assertIn("pkg:Mission", dual_ids)
+        self.assertIn("pkg:Environment", dual_ids)
 
 
 if __name__ == "__main__":

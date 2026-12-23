@@ -27,6 +27,8 @@ import os
 from pathlib import Path
 import queue
 import re
+import select
+import socket
 import sys
 from tempfile import NamedTemporaryFile
 import threading
@@ -61,7 +63,9 @@ LOCK_FILENAME = ".studio.lock"
 LAYOUT_FILENAME = "layout.json"
 DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
 DEFAULT_MAX_HISTORY = 50
+DEFAULT_SSE_KEEPALIVE_INTERVAL_S = 15.0
 _SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class StudioError(RuntimeError):
@@ -74,6 +78,14 @@ class StudioLockError(StudioError):
 
 class StudioReadonlyError(StudioError):
     """Raised when a mutating operation is attempted on a read-only session."""
+
+
+class StudioForbiddenOriginError(StudioError):
+    """Raised when a POST request carries a non-loopback ``Origin`` header (HTTP 403)."""
+
+
+class StudioUnsupportedMediaTypeError(StudioError):
+    """Raised when a JSON POST request does not send ``Content-Type: application/json`` (HTTP 415)."""
 
 
 class StudioBadRequestError(StudioError):
@@ -97,8 +109,29 @@ class StudioConflictError(StudioError):
 class _HistoryEntry:
     source_bytes: bytes
     source_sha256: str
+    after_sha256: str
     description: str
     timestamp: str
+
+
+def _is_loopback_origin(origin: str) -> bool:
+    raw = str(origin or "").strip()
+    if not raw:
+        return True
+    parsed = urlparse(raw)
+    if parsed.scheme != "http":
+        return False
+    if parsed.hostname not in _LOOPBACK_HOSTS:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return False
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    return True
 
 
 def _utc_now() -> str:
@@ -116,21 +149,33 @@ def _is_pid_alive(pid: int) -> bool:
     if pid == os.getpid():
         return True
     if os.name == "nt":
+        from ctypes import wintypes
+
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         STILL_ACTIVE = 259
         ERROR_ACCESS_DENIED = 5
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = ctypes.c_void_p
+        get_exit_code = kernel32.GetExitCodeProcess
+        get_exit_code.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+        get_exit_code.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [ctypes.c_void_p]
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
         if not handle:
-            err = kernel32.GetLastError()
+            err = ctypes.get_last_error()
             return err == ERROR_ACCESS_DENIED
         try:
-            exit_code = ctypes.c_ulong()
-            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            exit_code = wintypes.DWORD()
+            if get_exit_code(handle, ctypes.byref(exit_code)):
                 return int(exit_code.value) == STILL_ACTIVE
             return True
         finally:
-            kernel32.CloseHandle(handle)
+            close_handle(handle)
     try:
         os.kill(pid, 0)
         return True
@@ -287,6 +332,7 @@ class GenericStudioSession:
 
         self.adapter: StudioDomainAdapter = adapter or GenericSysmlStudioAdapter()
         self._lock = threading.RLock()
+        self._sim_lock = threading.Lock()
         self._closed = False
         self._max_history = max(1, int(max_history))
 
@@ -421,6 +467,8 @@ class GenericStudioSession:
             if reload_if_changed:
                 try:
                     if self._current_disk_sha256() != self._snapshot.source_sha256:
+                        self._undo_stack.clear()
+                        self._redo_stack.clear()
                         self.reload()
                 except OSError:
                     pass
@@ -513,9 +561,11 @@ class GenericStudioSession:
                 raise StudioBadRequestError("; ".join(res.errors) or "标量修改失败。")
 
             new_bytes = res.patched_source.encode("utf-8")
+            new_sha = _sha256_bytes(new_bytes)
             old_entry = _HistoryEntry(
                 source_bytes=snap.source_bytes,
                 source_sha256=snap.source_sha256,
+                after_sha256=new_sha,
                 description=f"patch {', '.join(item['path'] for item in res.applied)}",
                 timestamp=_utc_now(),
             )
@@ -549,9 +599,18 @@ class GenericStudioSession:
         with self._lock:
             if self.readonly:
                 raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止 Undo。")
-            self._check_optimistic_lock(expected_sha256)
+            disk_sha = self._check_optimistic_lock(expected_sha256)
             if not self._undo_stack:
                 raise StudioBadRequestError("当前没有可撤销的历史记录（Undo 栈为空）。")
+
+            top = self._undo_stack[-1]
+            if top.after_sha256 and disk_sha != top.after_sha256:
+                raise StudioConflictError(
+                    f"磁盘 model.sysml 摘要（{disk_sha[:12]}）与撤销栈顶预期状态（{top.after_sha256[:12]}）不一致，"
+                    "已阻止撤销以防覆写外部改动。",
+                    expected_sha256=top.after_sha256,
+                    current_sha256=disk_sha,
+                )
 
             snap = self._snapshot
             prev = self._undo_stack.pop()
@@ -559,6 +618,7 @@ class GenericStudioSession:
                 _HistoryEntry(
                     source_bytes=snap.source_bytes,
                     source_sha256=snap.source_sha256,
+                    after_sha256=prev.source_sha256,
                     description=prev.description,
                     timestamp=_utc_now(),
                 )
@@ -581,9 +641,18 @@ class GenericStudioSession:
         with self._lock:
             if self.readonly:
                 raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止 Redo。")
-            self._check_optimistic_lock(expected_sha256)
+            disk_sha = self._check_optimistic_lock(expected_sha256)
             if not self._redo_stack:
                 raise StudioBadRequestError("当前没有可重做的历史记录（Redo 栈为空）。")
+
+            top = self._redo_stack[-1]
+            if top.after_sha256 and disk_sha != top.after_sha256:
+                raise StudioConflictError(
+                    f"磁盘 model.sysml 摘要（{disk_sha[:12]}）与重做栈顶预期状态（{top.after_sha256[:12]}）不一致，"
+                    "已阻止重做以防覆写外部改动。",
+                    expected_sha256=top.after_sha256,
+                    current_sha256=disk_sha,
+                )
 
             snap = self._snapshot
             nxt = self._redo_stack.pop()
@@ -591,6 +660,7 @@ class GenericStudioSession:
                 _HistoryEntry(
                     source_bytes=snap.source_bytes,
                     source_sha256=snap.source_sha256,
+                    after_sha256=nxt.source_sha256,
                     description=nxt.description,
                     timestamp=_utc_now(),
                 )
@@ -743,7 +813,31 @@ class GenericStudioSession:
                     "status": "unsupported",
                     "message": f"当前领域（{snap.domain}）未启用在线仿真能力（can_simulate=false）。",
                 }
-            sim_result = self.adapter.run_simulation(self.project_dir, payload=payload or {})
+            pre_sha = snap.source_sha256
+
+        if not self._sim_lock.acquire(blocking=False):
+            raise StudioConflictError(
+                "已有仿真任务正在运行，请等待当前仿真完成后再触发。",
+                expected_sha256=pre_sha,
+                current_sha256=pre_sha,
+            )
+        try:
+            sim_result = self.adapter.run_simulation(self.project_dir, payload=dict(payload or {}))
+        finally:
+            self._sim_lock.release()
+
+        with self._lock:
+            if self._closed:
+                return {
+                    "status": sim_result.get("status", "ok"),
+                    "simulation": sim_result,
+                }
+            try:
+                if self._current_disk_sha256() != self._snapshot.source_sha256:
+                    self._undo_stack.clear()
+                    self._redo_stack.clear()
+            except OSError:
+                pass
             new_snap = self.reload()
             self._broadcast(
                 "simulation_finished",
@@ -776,22 +870,33 @@ class GenericStudioSession:
                     f"不支持的导出格式：{invalid}（仅支持 {sorted(SUPPORTED_EXPORT_FORMATS)}）。"
                 )
 
+            allowed_root = self._cache_root if self.readonly else self.project_dir
             if out_dir is not None and str(out_dir).strip():
                 raw_out = Path(str(out_dir).strip())
                 if ".." in raw_out.parts:
                     raise StudioBadRequestError(f"导出路径禁止包含路径穿越成分：{out_dir!r}")
-                target_out = raw_out.resolve()
+                if raw_out.is_absolute():
+                    target_out = raw_out.resolve()
+                else:
+                    base_dir = self.cache_dir if (self.readonly and self.cache_dir is not None) else self.project_dir
+                    target_out = (base_dir / raw_out).resolve()
                 try:
-                    assert_writable_project_dir(target_out)
+                    target_out = assert_writable_project_dir(target_out, allowed_root=allowed_root)
                 except ReadonlyLegacyPathError as exc:
                     raise StudioReadonlyError(str(exc)) from exc
                 except ProjectPathError as exc:
                     raise StudioBadRequestError(str(exc)) from exc
             elif self.readonly:
                 assert self.cache_dir is not None
-                target_out = (self.cache_dir / "exports").resolve()
+                target_out = assert_writable_project_dir(
+                    (self.cache_dir / "exports").resolve(),
+                    allowed_root=self._cache_root,
+                )
             else:
-                target_out = (self.project_dir / "exports").resolve()
+                target_out = assert_writable_project_dir(
+                    (self.project_dir / "exports").resolve(),
+                    allowed_root=self.project_dir,
+                )
 
             result = self.adapter.export_artifacts(
                 self.project_dir,
@@ -800,7 +905,9 @@ class GenericStudioSession:
                 formats=req_formats,
                 strict_eids=strict_eids,
             )
-            result["cached_in_studio_cache"] = bool(self.readonly and out_dir is None)
+            result["cached_in_studio_cache"] = bool(
+                self.readonly and target_out.is_relative_to(self._cache_root)
+            )
             self._broadcast(
                 "exported",
                 {
@@ -823,10 +930,12 @@ class _StudioThreadingHTTPServer(ThreadingHTTPServer):
         session: GenericStudioSession,
         max_body_bytes: int,
         stop_event: threading.Event,
+        sse_keepalive_interval_s: float = DEFAULT_SSE_KEEPALIVE_INTERVAL_S,
     ) -> None:
         self.studio_session = session
         self.max_body_bytes = max_body_bytes
         self.stop_event = stop_event
+        self.sse_keepalive_interval_s = max(0.05, float(sse_keepalive_interval_s))
         super().__init__(server_address, handler_cls)
 
 
@@ -868,9 +977,23 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send_bytes(status, raw, "application/json; charset=utf-8")
 
+        def _check_post_origin(self) -> None:
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not _is_loopback_origin(origin):
+                raise StudioForbiddenOriginError(
+                    f"拒绝非本地回环 Origin 的 POST 请求：{origin!r}"
+                )
+
         def _read_json_body(self, *, allow_empty: bool = False) -> dict[str, Any]:
+            raw_ctype = (self.headers.get("Content-Type") or "").strip()
+            media_type = raw_ctype.split(";", 1)[0].strip().lower() if raw_ctype else ""
+
             raw_len = self.headers.get("Content-Length")
             if raw_len is None:
+                if raw_ctype and media_type != "application/json":
+                    raise StudioUnsupportedMediaTypeError(
+                        f"POST JSON 接口要求 Content-Type: application/json（收到：{raw_ctype!r}）。"
+                    )
                 if allow_empty:
                     return {}
                 raise StudioBadRequestError("缺少必需的 Content-Length 请求头。")
@@ -880,6 +1003,11 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                 raise StudioBadRequestError(f"非法的 Content-Length：{raw_len!r}") from exc
             if content_len < 0:
                 raise StudioBadRequestError(f"Content-Length 不能为负数：{content_len}")
+            if content_len > 0 or raw_ctype:
+                if media_type != "application/json":
+                    raise StudioUnsupportedMediaTypeError(
+                        f"带请求体的 POST 必须携带 Content-Type: application/json（收到：{raw_ctype or '缺失'!r}）。"
+                    )
             max_bytes = self.studio_server.max_body_bytes
             if content_len > max_bytes:
                 raise StudioPayloadTooLargeError(
@@ -937,6 +1065,7 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
             self.end_headers()
 
             sub_q = self.session.subscribe()
+            keepalive_interval = self.studio_server.sse_keepalive_interval_s
             try:
                 snap = self.session.snapshot
                 init_payload = json.dumps(
@@ -950,11 +1079,25 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                 )
                 self.wfile.write(f"event: connected\ndata: {init_payload}\n\n".encode("utf-8"))
                 self.wfile.flush()
+                last_write = time.monotonic()
 
                 while not self.studio_server.stop_event.is_set():
                     try:
-                        msg = sub_q.get(timeout=0.5)
+                        msg = sub_q.get(timeout=min(0.25, keepalive_interval))
                     except queue.Empty:
+                        # Fast EOF check: if the peer already sent TCP FIN, exit cleanly without waiting
+                        try:
+                            readable, _, _ = select.select([self.connection], [], [], 0.0)
+                            if readable:
+                                peek = self.connection.recv(1, socket.MSG_PEEK)
+                                if not peek:
+                                    break
+                        except OSError:
+                            break
+                        if time.monotonic() - last_write >= keepalive_interval:
+                            self.wfile.write(b": keepalive\n\n")
+                            self.wfile.flush()
+                            last_write = time.monotonic()
                         continue
                     if msg is None:
                         break
@@ -962,9 +1105,11 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                     data_str = json.dumps(msg.get("data") or {}, ensure_ascii=False)
                     self.wfile.write(f"event: {ev}\ndata: {data_str}\n\n".encode("utf-8"))
                     self.wfile.flush()
+                    last_write = time.monotonic()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 pass
             finally:
+                self.close_connection = True
                 self.session.unsubscribe(sub_q)
 
         def do_GET(self) -> None:  # noqa: N802
@@ -1009,6 +1154,7 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
             parsed = urlparse(self.path)
             path = parsed.path
             try:
+                self._check_post_origin()
                 if path == "/api/patch":
                     body = self._read_json_body(allow_empty=False)
                     raw_edits = body.get("edits")
@@ -1108,6 +1254,16 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
 
                 self._send_json(HTTPStatus.NOT_FOUND, {"status": "error", "error": f"未知接口：{path}"})
 
+            except StudioForbiddenOriginError as exc:
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"status": "error", "code": "forbidden_origin", "error": str(exc)},
+                )
+            except StudioUnsupportedMediaTypeError as exc:
+                self._send_json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"status": "error", "code": "unsupported_media_type", "error": str(exc)},
+                )
             except StudioPayloadTooLargeError as exc:
                 self._send_json(
                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -1166,6 +1322,7 @@ class GenericStudioServer:
         readonly: bool = False,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         cache_root: Path | None = None,
+        sse_keepalive_interval_s: float = DEFAULT_SSE_KEEPALIVE_INTERVAL_S,
     ) -> None:
         self._host = str(host or "127.0.0.1").strip()
         self._requested_port = int(port)
@@ -1184,6 +1341,7 @@ class GenericStudioServer:
                 session=self.session,
                 max_body_bytes=self._max_body_bytes,
                 stop_event=self._stop_event,
+                sse_keepalive_interval_s=sse_keepalive_interval_s,
             )
         except Exception:
             self.session.close()

@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 import sqlite3
 from typing import Any
+import uuid
 
 from .model import EidsView
 
@@ -293,7 +294,7 @@ def export_eids_sqlite(view: EidsView, out_path: Path | str) -> EidsExportReport
     """Unidirectionally export *view* into a fresh atomic 12-table + 3-view SQLite database."""
     target = Path(out_path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp_path = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     if tmp_path.exists():
         tmp_path.unlink()
 

@@ -123,8 +123,9 @@ def project_stair_climber_to_eids(
     if not sysml_path.is_file():
         raise FileNotFoundError(f"未找到规范源模型：{sysml_path}")
 
-    sysml_text = sysml_path.read_text(encoding="utf-8-sig")
-    source_sha256 = hashlib.sha256(sysml_text.encode("utf-8")).hexdigest()
+    raw_bytes = sysml_path.read_bytes()
+    source_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    sysml_text = raw_bytes.decode("utf-8-sig")
     wait_for_warmup_if_running(announce=False)
     parsed = parse_sysml(sysml_text)
     ir = extract_ir(parsed)

@@ -1,15 +1,18 @@
 """V15 domain-agnostic multi-domain Studio backend (zero dependency on ``v14_*``)."""
 
 from .adapter import (
+    ALLOWED_SIMULATION_PAYLOAD_KEYS,
     GenericSysmlStudioAdapter,
     SUPPORTED_EXPORT_FORMATS,
     StudioDomainAdapter,
     StudioModelSnapshot,
     load_judge_input_from_project,
+    resolve_pack_eids_policy,
 )
 from .server import (
     DEFAULT_MAX_BODY_BYTES,
     DEFAULT_MAX_HISTORY,
+    DEFAULT_SSE_KEEPALIVE_INTERVAL_S,
     GenericStudioServer,
     GenericStudioSession,
     LAYOUT_FILENAME,
@@ -19,15 +22,19 @@ from .server import (
     StudioBadRequestError,
     StudioConflictError,
     StudioError,
+    StudioForbiddenOriginError,
     StudioLockError,
     StudioPayloadTooLargeError,
     StudioReadonlyError,
+    StudioUnsupportedMediaTypeError,
     run_generic_studio_cli,
 )
 
 __all__ = [
+    "ALLOWED_SIMULATION_PAYLOAD_KEYS",
     "DEFAULT_MAX_BODY_BYTES",
     "DEFAULT_MAX_HISTORY",
+    "DEFAULT_SSE_KEEPALIVE_INTERVAL_S",
     "GenericStudioServer",
     "GenericStudioSession",
     "GenericSysmlStudioAdapter",
@@ -40,10 +47,13 @@ __all__ = [
     "StudioConflictError",
     "StudioDomainAdapter",
     "StudioError",
+    "StudioForbiddenOriginError",
     "StudioLockError",
     "StudioModelSnapshot",
     "StudioPayloadTooLargeError",
     "StudioReadonlyError",
+    "StudioUnsupportedMediaTypeError",
     "load_judge_input_from_project",
+    "resolve_pack_eids_policy",
     "run_generic_studio_cli",
 ]

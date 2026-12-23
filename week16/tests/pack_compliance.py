@@ -202,6 +202,12 @@ def run_pack_compliance_suite(
             pack.build_sysml(legacy_target, **scenario.build_sysml_kwargs)
         with tc.assertRaises((ReadonlyLegacyPathError, PermissionError), msg=f"assemble_modelica must refuse {legacy_week}"):
             pack.assemble_modelica(legacy_target, **scenario.assemble_modelica_kwargs)
+        with tc.assertRaises((ReadonlyLegacyPathError, PermissionError), msg=f"build_eids(write_json=True) must refuse {legacy_week}"):
+            pack.build_eids(legacy_target, write_json=True)
+        with tc.assertRaises((ReadonlyLegacyPathError, PermissionError), msg=f"judge(recompute=True) must refuse {legacy_week}"):
+            pack.judge(legacy_target, recompute=True)
+        with tc.assertRaises((ReadonlyLegacyPathError, PermissionError), msg=f"diagnose(save=True) must refuse {legacy_week}"):
+            pack.diagnose(legacy_target, save=True)
         if isinstance(pack, ConfirmablePack):
             with tc.assertRaises((ReadonlyLegacyPathError, PermissionError), msg=f"confirm_design must refuse {legacy_week}"):
                 pack.confirm_design(legacy_target, actor="compliance")
@@ -292,6 +298,18 @@ def run_pack_compliance_suite(
         tc.assertGreater(len(raw_eids["values"]), 0)
 
         eids_view = EidsView.from_dict(raw_eids)
+
+        # Positive source_sha256 check against raw bytes on disk (CRLF-consistent)
+        chk_sync = check_eids_view(
+            eids_view,
+            attach=False,
+            expected_source_sha256=_sha256_file(pdir / "model.sysml"),
+        )
+        tc.assertEqual(chk_sync.error_count, 0, chk_sync.findings)
+        tc.assertFalse(
+            any(f.rule_id == "EIDS-01" and f.target == "meta.source_sha256" for f in chk_sync.findings),
+            "eids_view meta.source_sha256 必须与磁盘 model.sysml 原始字节 SHA-256 严格一致！",
+        )
 
         # eIDS tamper detection: tampered value_hash MUST trigger EIDS-01 ERROR
         tampered = EidsView.from_dict(raw_eids)

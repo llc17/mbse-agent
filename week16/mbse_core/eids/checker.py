@@ -122,6 +122,22 @@ def check_eids_view(
     connected_ports: set[str] = set()
     sources_by_target_port: dict[str, set[str]] = {}
 
+    def _record_directed_fanin(ep_a: str, ep_b: str) -> None:
+        if ep_a not in port_by_id or ep_b not in port_by_id:
+            return
+        dir_a = port_by_id[ep_a].direction.strip().lower()
+        dir_b = port_by_id[ep_b].direction.strip().lower()
+        if dir_b == "in" and dir_a != "in":
+            sources_by_target_port.setdefault(ep_b, set()).add(ep_a)
+        elif dir_a == "in" and dir_b != "in":
+            # Symmetric SysML interface `connect inPort to outPort`: ep_a is the actual receiving `in` port
+            sources_by_target_port.setdefault(ep_a, set()).add(ep_b)
+        else:
+            if dir_b == "in":
+                sources_by_target_port.setdefault(ep_b, set()).add(ep_a)
+            if dir_a == "in":
+                sources_by_target_port.setdefault(ep_a, set()).add(ep_b)
+
     for iface in view.interfaces:
         src_pid = f"{iface.source_unit}.{iface.source_port}" if (iface.source_unit and iface.source_port) else ""
         tgt_pid = f"{iface.target_unit}.{iface.target_port}" if (iface.target_unit and iface.target_port) else ""
@@ -149,8 +165,7 @@ def check_eids_view(
                 )
             else:
                 connected_ports.add(tgt_pid)
-        if src_pid in port_by_id and tgt_pid in port_by_id:
-            sources_by_target_port.setdefault(tgt_pid, set()).add(src_pid)
+        _record_directed_fanin(src_pid, tgt_pid)
 
     for fl in view.flows:
         src_pid = f"{fl.source_unit}.{fl.source_port}" if (fl.source_unit and fl.source_port) else ""
@@ -179,8 +194,7 @@ def check_eids_view(
                 )
             else:
                 connected_ports.add(tgt_pid)
-        if src_pid in port_by_id and tgt_pid in port_by_id:
-            sources_by_target_port.setdefault(tgt_pid, set()).add(src_pid)
+        _record_directed_fanin(src_pid, tgt_pid)
 
     if view.ports and (view.interfaces or view.flows):
         for p in view.ports:

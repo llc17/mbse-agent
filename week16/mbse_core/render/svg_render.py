@@ -161,12 +161,30 @@ def _port_label_placement(pt: AbsPort, t: dict[str, float]) -> tuple[float, floa
     return lx, ly, anchor, bbox
 
 
+def _build_legend_text(view: PositionedView) -> str:
+    edge_kinds = {e.spec.kind for e in view.edges if e.spec}
+    if view.view_name == "RequirementView" or (edge_kinds & {"verify", "satisfy"}):
+        return (
+            "图例：橙框 = 需求 («requirement») | 青框 = 验证用例 («verification») | "
+            "青虚线 = «verify» | 橙虚线 = «satisfy» | 绿/红徽章 = Judge PASS/FAIL"
+        )
+    if edge_kinds & {"power_bus", "logic_power", "control_signal", "data_link", "mech_load", "flow_isolated"}:
+        return (
+            "图例：红实线 = 动力母线 | 橙实线 = 逻辑供电 | 蓝虚线 = 控制信号 | "
+            "紫虚线 = 数据链路 | 灰实线 = 机械载荷 | 青虚线 = 孤立流 | □ = 贴边端口"
+        )
+    return (
+        "图例：直角框 = 定义 (def) | 圆角框 = 用法 (part) | □ = 贴边端口 | "
+        "橙徽章 = 等效组 (@Equivalent) | 红锁徽章 = 用户锁定 (@Locked)"
+    )
+
+
 def compute_svg_canvas_metrics(
     view: PositionedView,
     *,
     typography: dict[str, float] | None = None,
 ) -> dict[str, float]:
-    """Compute dynamic SVG canvas geometry ensuring zero clipping of nodes, port labels, and edge labels."""
+    """Compute dynamic SVG canvas geometry ensuring zero clipping of nodes, port labels, edge labels, and legend."""
     t = typography or load_typography()
 
     margin_x = 28.0
@@ -217,7 +235,12 @@ def compute_svg_canvas_metrics(
     meta_req_w = estimate_text_width(meta_str, 10.0, typography=t) + 28.0
     min_header_w = tab_req_w + meta_req_w + 40.0
 
-    total_w = max(600.0, min_header_w, offset_x + max_x + margin_x)
+    legend_text = _build_legend_text(view)
+    legend_text_w = estimate_text_width(legend_text, 9.5, typography=t)
+    # Legend starts at frame_x + 12.0 with 12.0 right margin inside frame (frame_w = total_w - 16.0)
+    min_legend_w = legend_text_w + 40.0
+
+    total_w = max(600.0, min_header_w, min_legend_w, offset_x + max_x + margin_x)
     total_h = max(260.0, offset_y + max_y + legend_h + margin_bottom)
 
     frame_w = total_w - 16.0
@@ -240,6 +263,7 @@ def compute_svg_canvas_metrics(
         "tab_w": tab_w,
         "tab_h": tab_h,
         "legend_h": legend_h,
+        "legend_width": legend_text_w,
     }
 
 
@@ -248,7 +272,7 @@ def verify_svg_bounds(
     *,
     typography: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Verify that every node, port, port label, edge point, and edge label lies inside the SVG viewBox."""
+    """Verify that every node, port, port label, edge point, edge label, and legend lies inside the SVG frame."""
     t = typography or load_typography()
     m = compute_svg_canvas_metrics(view, typography=t)
     ox, oy = m["offset_x"], m["offset_y"]
@@ -280,6 +304,17 @@ def verify_svg_bounds(
             lw = max(24.0, lbl.width)
             lh = max(16.0, lbl.height)
             _check_box(f"edge_label:{edge.id}", lbl.abs_x, lbl.abs_y, lbl.abs_x + lw, lbl.abs_y + lh)
+
+    # Verify bottom Chinese legend fits inside frame without right-border overflow
+    legend_x1 = m["frame_x"] + 12.0
+    legend_x2 = legend_x1 + m["legend_width"]
+    legend_y2 = m["frame_y"] + m["frame_h"] - 10.0
+    legend_y1 = legend_y2 - 9.5
+    if legend_x1 < fx1 - tol or legend_y1 < fy1 - tol or legend_x2 > fx2 + tol or legend_y2 > fy2 + tol:
+        violations.append(
+            f"legend ({legend_x1:.1f},{legend_y1:.1f})-({legend_x2:.1f},{legend_y2:.1f}) clipped outside frame "
+            f"({fx1:.1f},{fy1:.1f})-({fx2:.1f},{fy2:.1f})"
+        )
 
     return {
         "view_name": view.view_name,
@@ -672,23 +707,7 @@ def render_view_svg(
 
     lines.append("  </g>")
 
-    edge_kinds = {e.spec.kind for e in view.edges if e.spec}
-    if view.view_name == "RequirementView" or (edge_kinds & {"verify", "satisfy"}):
-        legend_text = (
-            "图例：橙框 = 需求 («requirement») | 青框 = 验证用例 («verification») | "
-            "青虚线 = «verify» | 橙虚线 = «satisfy» | 绿/红徽章 = Judge PASS/FAIL"
-        )
-    elif edge_kinds & {"power_bus", "logic_power", "control_signal", "data_link", "mech_load", "flow_isolated"}:
-        legend_text = (
-            "图例：红实线 = 动力母线 | 橙实线 = 逻辑供电 | 蓝虚线 = 控制信号 | "
-            "紫虚线 = 数据链路 | 灰实线 = 机械载荷 | 青虚线 = 孤立流 | □ = 贴边端口"
-        )
-    else:
-        legend_text = (
-            "图例：直角框 = 定义 (def) | 圆角框 = 用法 (part) | □ = 贴边端口 | "
-            "橙徽章 = 等效组 (@Equivalent) | 红锁徽章 = 用户锁定 (@Locked)"
-        )
-
+    legend_text = _build_legend_text(view)
     legend_y = frame_y + frame_h - 10.0
     lines.append(
         f'  <text x="{_f(frame_x + 12.0)}" y="{_f(legend_y)}" '

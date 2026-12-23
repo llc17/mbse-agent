@@ -14,12 +14,13 @@ Design invariants:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
-from typing import Any
+from typing import Any, Sequence
 
-from mbse_core.registry import DomainRegistry
+from mbse_core.registry import DomainRegistry, UnknownDomainError
 from mbse_core.runtime.project_store import (
     ProjectIdentityError,
     ProjectPathError,
@@ -27,6 +28,7 @@ from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
     read_project_manifest,
 )
+from packs.protocol import EidsPolicyAwarePack
 
 from .drawio_export import export_drawio
 from .html_preview import render_html_preview
@@ -37,27 +39,43 @@ from .view_types import load_typography
 _LEGACY_V14_SUBCOMMANDS = frozenset({"build-from-design", "golden"})
 
 
-def _load_judge_input(judge_path: Path | None) -> Any:
-    if judge_path is None:
-        return None
-    from mbse_core.eids.judge_eval import ScenarioJudgeInput
+def _extract_out_args(tokens: Sequence[str]) -> list[str]:
+    """Extract EVERY ``--out <val>`` / ``--out=<val>`` (and ``-o`` / ``--ou`` prefix) occurrence."""
+    outs: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--":
+            break
+        if tok in ("--out", "--ou", "-o"):
+            if i + 1 < len(tokens):
+                outs.append(tokens[i + 1])
+                i += 2
+                continue
+        elif tok.startswith("--out=") or tok.startswith("--ou=") or tok.startswith("-o="):
+            outs.append(tok.split("=", 1)[1])
+        i += 1
+    return outs
 
-    raw = json.loads(judge_path.read_text(encoding="utf-8-sig"))
-    if isinstance(raw, list):
-        scenarios: list[ScenarioJudgeInput] = []
-        for idx, item in enumerate(raw, start=1):
-            if isinstance(item, dict):
-                scenarios.append(
-                    ScenarioJudgeInput(
-                        scenario_id=str(item.get("scenario_id") or f"sc_{idx}"),
-                        label=str(item.get("label") or ""),
-                        metrics=dict(item.get("metrics") or item),
-                    )
-                )
-        return scenarios
-    if isinstance(raw, dict):
-        return raw
-    return None
+
+def _guard_all_out_args(tokens: Sequence[str]) -> None:
+    """Enforce ``assert_writable_project_dir`` on every output path argument."""
+    for raw_out in _extract_out_args(tokens):
+        if raw_out.strip():
+            assert_writable_project_dir(Path(raw_out))
+
+
+def _resolve_pack_eids_policy(pack: Any) -> Any:
+    if pack is None:
+        return None
+    from mbse_core.eids.projector import EidsProjectionPolicy
+
+    candidate: Any = None
+    if isinstance(pack, EidsPolicyAwarePack) or callable(getattr(pack, "get_eids_policy", None)):
+        candidate = pack.get_eids_policy()
+    if not isinstance(candidate, EidsProjectionPolicy):
+        candidate = getattr(pack, "eids_policy", None)
+    return candidate if isinstance(candidate, EidsProjectionPolicy) else None
 
 
 def render_generic_sysml_artifacts(
@@ -68,9 +86,13 @@ def render_generic_sysml_artifacts(
     judge_path: Path | None = None,
     include_requirements: bool = True,
     include_grid: bool = True,
+    eids_policy: Any = None,
+    domain: str = "generic",
 ) -> dict[str, Any]:
     """Parse, validate, lay out, and render a generic SysML v2 file into SVG/Draw.io/HTML artifacts."""
-    from mbse_core.eids.judge_eval import evaluate_requirements
+    from mbse_core.eids.checker import check_eids_view
+    from mbse_core.eids.judge_eval import evaluate_requirements, load_judge_input
+    from mbse_core.eids.projector import project_generic_ir_to_eids
     from mbse_core.sysml.generic_extractor import extract_generic_ir
     from mbse_core.sysml.generic_validator import validate_generic_ir
     from mbse_core.sysml.generic_views import build_generic_views
@@ -82,7 +104,9 @@ def render_generic_sysml_artifacts(
         raise FileNotFoundError(f"未找到 SysML 文件：{sysml_file}")
 
     ensure_parser_warmed(announce=False)
-    sysml_text = sysml_file.read_text(encoding="utf-8-sig")
+    raw_bytes = sysml_file.read_bytes()
+    source_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    sysml_text = raw_bytes.decode("utf-8-sig")
     parsed = parse_sysml(sysml_text)
     ir = extract_generic_ir(parsed)
     validation = validate_generic_ir(ir)
@@ -95,9 +119,25 @@ def render_generic_sysml_artifacts(
             "warnings": [str(w) for w in validation.warnings],
         }
 
-    judge_input = _load_judge_input(judge_path)
+    metric_aliases = (
+        eids_policy.metric_aliases
+        if eids_policy is not None and getattr(eids_policy, "metric_aliases", None)
+        else None
+    )
+    field_catalog = (
+        eids_policy.field_catalog
+        if eids_policy is not None and getattr(eids_policy, "field_catalog", None)
+        else None
+    )
+    domain_hooks = (
+        eids_policy.domain_hooks
+        if eids_policy is not None and getattr(eids_policy, "domain_hooks", None)
+        else ()
+    )
+
+    judge_input = load_judge_input(judge_path)
     judge_outcomes = (
-        evaluate_requirements(ir.requirements, judge_input)
+        evaluate_requirements(ir.requirements, judge_input, metric_aliases=metric_aliases)
         if judge_input is not None
         else None
     )
@@ -109,6 +149,7 @@ def render_generic_sysml_artifacts(
         include_requirements=include_requirements,
         include_grid=include_grid,
         judge_outcomes=judge_outcomes,
+        field_catalog=field_catalog,
     )
     positioned = layout_views(bundle, overrides_path=layout_overrides_path)
     report = build_layout_report(ir.package_name, positioned)
@@ -148,8 +189,25 @@ def render_generic_sysml_artifacts(
     report_path = safe_out / "layout_report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    eids_summary_dict: dict[str, Any] | None = None
+    if eids_policy is not None and domain_hooks:
+        eids_view = project_generic_ir_to_eids(
+            ir,
+            domain=domain,
+            judge_metrics=judge_input,
+            source_sha256=source_sha256,
+            policy=eids_policy,
+        )
+        eids_chk = check_eids_view(
+            eids_view,
+            domain_hooks=domain_hooks,
+            attach=True,
+            expected_source_sha256=source_sha256,
+        )
+        eids_summary_dict = eids_chk.to_dict()
+
     all_ok = bool(report["all_views_passed"] and all_bounds_ok)
-    return {
+    out_payload: dict[str, Any] = {
         "status": "ok" if all_ok else "geometry_failed",
         "renderer": "mbse_core",
         "sysml_path": str(sysml_file),
@@ -168,6 +226,11 @@ def render_generic_sysml_artifacts(
         "validation_warnings": [str(w) for w in validation.warnings],
         "layout_report": report,
     }
+    if judge_outcomes is not None:
+        out_payload["judge_outcomes"] = {rid: out.to_dict() for rid, out in judge_outcomes.items()}
+    if eids_summary_dict is not None:
+        out_payload["eids_summary"] = eids_summary_dict
+    return out_payload
 
 
 def _delegate_stair_climber_diagram(argv: list[str], registry: DomainRegistry | None) -> int:
@@ -207,6 +270,7 @@ def _cmd_render(argv: list[str], registry: DomainRegistry | None) -> int:
     out_dir = Path(args.out).resolve()
 
     try:
+        _guard_all_out_args(argv)
         assert_writable_project_dir(out_dir)
     except (ProjectPathError, ReadonlyLegacyPathError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -223,10 +287,12 @@ def _cmd_render(argv: list[str], registry: DomainRegistry | None) -> int:
             audit_p = args.audit or (str(target_path / "spec_audit.json") if (target_path / "spec_audit.json").is_file() else None)
             if audit_p:
                 fwd.extend(["--audit", audit_p])
-            if args.layout:
-                fwd.extend(["--layout", args.layout])
-            if args.judge:
-                fwd.extend(["--judge", args.judge])
+            eff_layout_sc = args.layout or (str(target_path / "layout.json") if (target_path / "layout.json").is_file() else None)
+            if eff_layout_sc:
+                fwd.extend(["--layout", eff_layout_sc])
+            eff_judge_sc = args.judge or (str(target_path / "judge.json") if (target_path / "judge.json").is_file() else None)
+            if eff_judge_sc:
+                fwd.extend(["--judge", eff_judge_sc])
             return _delegate_stair_climber_diagram(fwd, registry)
         if target_path.is_file() and args.audit is not None and registry is not None and registry.has("stair_climber"):
             fwd = ["render", str(target_path), "--audit", args.audit, "--out", str(out_dir)]
@@ -237,8 +303,29 @@ def _cmd_render(argv: list[str], registry: DomainRegistry | None) -> int:
             return _delegate_stair_climber_diagram(fwd, registry)
 
     sysml_file = (target_path / "model.sysml") if target_path.is_dir() else target_path
-    layout_p = Path(args.layout).resolve() if args.layout else None
-    judge_p = Path(args.judge).resolve() if args.judge else None
+    if args.layout:
+        layout_p: Path | None = Path(args.layout).resolve()
+    elif target_path.is_dir() and (target_path / "layout.json").is_file():
+        layout_p = (target_path / "layout.json").resolve()
+    else:
+        layout_p = None
+
+    if args.judge:
+        judge_p: Path | None = Path(args.judge).resolve()
+    elif target_path.is_dir() and (target_path / "judge.json").is_file():
+        judge_p = (target_path / "judge.json").resolve()
+    else:
+        judge_p = None
+
+    resolved_policy: Any = None
+    resolved_domain = "generic"
+    if target_path.is_dir() and registry is not None:
+        try:
+            pack_obj, manifest_obj = registry.resolve_for_project(target_path, allow_legacy_fallback=False)
+            resolved_domain = manifest_obj.domain
+            resolved_policy = _resolve_pack_eids_policy(pack_obj)
+        except (ProjectIdentityError, ProjectPathError, UnknownDomainError, OSError):
+            pass
 
     from mbse_core.sysml.parser import SysMLSyntaxError
 
@@ -250,6 +337,8 @@ def _cmd_render(argv: list[str], registry: DomainRegistry | None) -> int:
             judge_path=judge_p,
             include_requirements=not args.no_requirements,
             include_grid=not args.no_grid,
+            eids_policy=resolved_policy,
+            domain=resolved_domain,
         )
     except (FileNotFoundError, SysMLSyntaxError, ProjectPathError, ReadonlyLegacyPathError, ValueError, OSError) as exc:
         if args.as_json:
@@ -310,15 +399,12 @@ def run_diagram_cli(
     if subcmd == "render":
         return _cmd_render(rest, registry)
     if subcmd in _LEGACY_V14_SUBCOMMANDS:
-        # Guard --out against readonly week14/week15 before delegating
-        if "--out" in rest:
-            oi = rest.index("--out")
-            if oi + 1 < len(rest):
-                try:
-                    assert_writable_project_dir(Path(rest[oi + 1]))
-                except (ProjectPathError, ReadonlyLegacyPathError) as exc:
-                    print(f"错误：{exc}", file=sys.stderr)
-                    return 1
+        # Guard ALL --out <val> / --out=<val> occurrences against readonly week14/week15 before delegating
+        try:
+            _guard_all_out_args(rest)
+        except (ProjectPathError, ReadonlyLegacyPathError) as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
         return _delegate_stair_climber_diagram(raw, registry)
 
     print(f"错误：未识别的 v15 diagram 子命令：{subcmd!r}（运行 v15 diagram --help 查看帮助）", file=sys.stderr)

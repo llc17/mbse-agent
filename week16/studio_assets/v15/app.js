@@ -108,6 +108,8 @@
     if (opts.body && typeof opts.body !== "string") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
+    } else if (opts.body && typeof opts.body === "string" && !opts.headers["Content-Type"]) {
+      opts.headers["Content-Type"] = "application/json";
     }
     const resp = await fetch(url, opts);
     let data = {};
@@ -442,12 +444,10 @@
       if (dragNodeEl && dragNodeId) {
         const moved = Math.hypot(dragDx, dragDy) > 3;
         const rectEl = dragNodeEl.querySelector("rect");
-        const boundsInfo = state.model && state.model.layout_report && state.model.layout_report.svg_bounds
-          ? state.model.layout_report.svg_bounds[vname]
-          : null;
-        const offset = (boundsInfo && Array.isArray(boundsInfo.offset)) ? boundsInfo.offset : [0, 0];
-        const baseX = (rectEl ? parseFloat(rectEl.getAttribute("x") || "0") : 0) - Number(offset[0] || 0);
-        const baseY = (rectEl ? parseFloat(rectEl.getAttribute("y") || "0") : 0) - Number(offset[1] || 0);
+        const rawX = rectEl ? parseFloat(rectEl.getAttribute("x") || "0") : 0;
+        const rawY = rectEl ? parseFloat(rectEl.getAttribute("y") || "0") : 0;
+        const baseX = Number.isFinite(rawX) ? rawX : 0;
+        const baseY = Number.isFinite(rawY) ? rawY : 0;
         const nid = dragNodeId;
         const dx = dragDx;
         const dy = dragDy;
@@ -492,6 +492,7 @@
   }
 
   function renderGridView(grid) {
+    dom.stageHost.innerHTML = "";
     const panel = document.createElement("div");
     panel.className = "grid-panel";
     if (!grid) {
@@ -502,22 +503,17 @@
 
     const params = grid.parameters || [];
     const reqs = grid.requirements || [];
-    const filterVal = String(state.gridFilter || "").trim().toLowerCase();
-
-    const filteredParams = params.filter(function (p) {
-      if (!filterVal) return true;
-      const hay = [p.group, p.attr_path, p.zh_label, p.value_text, p.origin_level, p.lock_source]
-        .join(" ").toLowerCase();
-      return hay.indexOf(filterVal) !== -1;
-    });
 
     const pSection = document.createElement("div");
     pSection.className = "grid-section";
     pSection.innerHTML =
       '<div class="grid-section-header">' +
-      "<h3>标量参数表（共 " + filteredParams.length + " / " + params.length + " 项）</h3>" +
+      '<h3 class="grid-param-title"></h3>' +
       '<input type="search" id="grid-filter-input" placeholder="过滤参数名 / 分组 / 来源等级…" value="' + escapeHtml(state.gridFilter) + '" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;width:240px;">' +
       "</div>";
+
+    const pTitleEl = pSection.querySelector(".grid-param-title");
+    const filterInput = pSection.querySelector("#grid-filter-input");
 
     const pTable = document.createElement("table");
     pTable.className = "grid-table";
@@ -526,24 +522,42 @@
       "<th>所属</th><th>参数路径</th><th>名称</th><th>数值</th><th>单位</th><th>来源等级</th><th>锁定</th><th>行号</th>" +
       "</tr></thead><tbody></tbody>";
     const pTbody = pTable.querySelector("tbody");
-    filteredParams.forEach(function (row) {
-      const tr = document.createElement("tr");
-      tr.dataset.sysmlId = row.sysml_id || "";
-      if (row.sysml_id === state.selectedSysmlId) tr.classList.add("selected");
-      tr.innerHTML =
-        "<td>" + escapeHtml(row.group || row.owner_name) + "</td>" +
-        '<td class="mono">' + escapeHtml(row.attr_path) + "</td>" +
-        "<td>" + escapeHtml(row.zh_label || row.attr_name) + "</td>" +
-        '<td class="mono">' + escapeHtml(row.value_text) + "</td>" +
-        "<td>" + escapeHtml(row.unit || "-") + "</td>" +
-        "<td>" + escapeHtml(row.origin_level || "-") + "</td>" +
-        "<td>" + (row.locked ? ('<span class="badge badge-lock">🔒 ' + escapeHtml(row.lock_source || "locked") + "</span>") : "-") + "</td>" +
-        '<td class="mono">L' + escapeHtml(row.start_line) + "</td>";
-      tr.addEventListener("click", function () {
-        selectElement(row.sysml_id, false);
+
+    function renderParamRows() {
+      const filterVal = String(state.gridFilter || "").trim().toLowerCase();
+      const filteredParams = params.filter(function (p) {
+        if (!filterVal) return true;
+        const hay = [p.group, p.attr_path, p.zh_label, p.value_text, p.origin_level, p.lock_source]
+          .join(" ").toLowerCase();
+        return hay.indexOf(filterVal) !== -1;
       });
-      pTbody.appendChild(tr);
-    });
+      if (pTitleEl) {
+        pTitleEl.textContent = "标量参数表（共 " + filteredParams.length + " / " + params.length + " 项）";
+      }
+      pTbody.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      filteredParams.forEach(function (row) {
+        const tr = document.createElement("tr");
+        tr.dataset.sysmlId = row.sysml_id || "";
+        if (row.sysml_id === state.selectedSysmlId) tr.classList.add("selected");
+        tr.innerHTML =
+          "<td>" + escapeHtml(row.group || row.owner_name) + "</td>" +
+          '<td class="mono">' + escapeHtml(row.attr_path) + "</td>" +
+          "<td>" + escapeHtml(row.zh_label || row.attr_name) + "</td>" +
+          '<td class="mono">' + escapeHtml(row.value_text) + "</td>" +
+          "<td>" + escapeHtml(row.unit || "-") + "</td>" +
+          "<td>" + escapeHtml(row.origin_level || "-") + "</td>" +
+          "<td>" + (row.locked ? ('<span class="badge badge-lock">🔒 ' + escapeHtml(row.lock_source || "locked") + "</span>") : "-") + "</td>" +
+          '<td class="mono">L' + escapeHtml(row.start_line) + "</td>";
+        tr.addEventListener("click", function () {
+          selectElement(row.sysml_id, false);
+        });
+        frag.appendChild(tr);
+      });
+      pTbody.appendChild(frag);
+    }
+
+    renderParamRows();
     pSection.appendChild(pTable);
     panel.appendChild(pSection);
 
@@ -580,11 +594,10 @@
     }
 
     dom.stageHost.appendChild(panel);
-    const filterInput = panel.querySelector("#grid-filter-input");
     if (filterInput) {
       filterInput.addEventListener("input", function () {
         state.gridFilter = filterInput.value;
-        renderGridView(grid);
+        renderParamRows();
       });
     }
   }
@@ -693,9 +706,14 @@
       } else if (selectedEl.kind === "attribute" && selectedEl.en_name) {
         scopeScalars = allScalars.filter(function (s) { return s.path === selectedEl.en_name; });
         scopeLabel = selectedEl.en_name;
-      } else if (selectedEl.sysml_id === "pkg:Mission") {
-        scopeScalars = allScalars.filter(function (s) { return s.group === "Mission"; });
-        scopeLabel = "Mission (" + scopeScalars.length + ")";
+      } else if (selectedEl.kind === "package" && selectedEl.en_name && selectedEl.sysml_id && selectedEl.sysml_id.indexOf("pkg:") === 0) {
+        const pkgScalars = allScalars.filter(function (s) {
+          return s.owner_id === selectedEl.en_name || s.group === selectedEl.en_name;
+        });
+        if (pkgScalars.length > 0) {
+          scopeScalars = pkgScalars;
+          scopeLabel = selectedEl.en_name + " (" + scopeScalars.length + ")";
+        }
       }
     }
 

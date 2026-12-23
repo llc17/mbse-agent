@@ -1005,54 +1005,115 @@ def _build_elements_index_and_browser(
             "attributes": [],
         }
 
+    param_pkg_tree_nodes: list[BrowserNode] = []
     if ir.mission_attrs:
-        ms, me = _span_lines(ir.package_spans.get("Mission") or ir.package_spans.get("Environment"))
-        m_entries: list[dict[str, Any]] = []
+        attrs_by_pkg: dict[str, list[Any]] = {}
         for a in ir.mission_attrs.values():
-            as_, ae_ = _span_lines(a.attr_span, (ms, me))
-            zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, a.name)
-            entry = {
-                "sysml_id": f"attr:{a.path}",
-                "attr_name": a.name,
-                "attr_path": a.path,
-                "zh_label": zh_lbl,
-                "value_text": _fmt_val(a.value) if a.value is not None else a.raw_expr,
-                "unit": phys_unit,
-                "locked": a.locked,
-                "origin_level": a.origin_level or "",
-                "start_line": as_,
-                "end_line": ae_,
-            }
-            m_entries.append(entry)
-            elements[f"attr:{a.path}"] = {
-                "sysml_id": f"attr:{a.path}",
-                "parent_sysml_id": "pkg:Mission",
-                "kind": "attribute",
-                "stereotype": "«attribute»",
+            pkg_key = (a.owner_id or "Mission").strip() or "Mission"
+            attrs_by_pkg.setdefault(pkg_key, []).append(a)
+
+        all_m_entries: list[dict[str, Any]] = []
+        for pkg_name, pkg_attrs in attrs_by_pkg.items():
+            pkg_sid = f"pkg:{pkg_name}"
+            ps, pe = _span_lines(
+                ir.package_spans.get(pkg_name)
+                or ir.package_spans.get("Mission")
+                or ir.package_spans.get("Environment"),
+                fallback=(rs, re_),
+            )
+            pkg_entries: list[dict[str, Any]] = []
+            attr_nodes: list[BrowserNode] = []
+            for a in pkg_attrs:
+                as_, ae_ = _span_lines(a.attr_span, (ps, pe))
+                zh_lbl, phys_unit = _lookup_catalog_entry(field_catalog, a.name)
+                val_txt = _fmt_val(a.value) if a.value is not None else a.raw_expr
+                entry = {
+                    "sysml_id": f"attr:{a.path}",
+                    "attr_name": a.name,
+                    "attr_path": a.path,
+                    "zh_label": zh_lbl,
+                    "value_text": val_txt,
+                    "unit": phys_unit,
+                    "locked": a.locked,
+                    "origin_level": a.origin_level or "",
+                    "start_line": as_,
+                    "end_line": ae_,
+                }
+                pkg_entries.append(entry)
+                all_m_entries.append(entry)
+                elements[f"attr:{a.path}"] = {
+                    "sysml_id": f"attr:{a.path}",
+                    "parent_sysml_id": pkg_sid,
+                    "kind": "attribute",
+                    "stereotype": "«attribute»",
+                    "short_name": "",
+                    "en_name": a.path,
+                    "zh_name": zh_lbl,
+                    "doc": "",
+                    "start_line": as_,
+                    "end_line": ae_,
+                    "views": ["GeneralView"],
+                    "badges": ([{"text": "🔒 @Locked", "kind": "locked"}] if a.locked else []),
+                    "attributes": [entry],
+                }
+                attr_nodes.append(
+                    BrowserNode(
+                        sysml_id=f"attr:{a.path}",
+                        label=f"{a.name} = {val_txt}" + (f" {phys_unit}" if phys_unit else ""),
+                        zh_label=(zh_lbl if zh_lbl != a.name else ""),
+                        kind="attribute",
+                        badges=(["🔒"] if a.locked else []),
+                        start_line=as_,
+                        end_line=ae_,
+                    )
+                )
+
+            zh_pkg = "任务与环境参数" if pkg_name in ("Mission", "Environment") else f"{pkg_name} 参数"
+            elements[pkg_sid] = {
+                "sysml_id": pkg_sid,
+                "kind": "package",
+                "stereotype": "«package»",
                 "short_name": "",
-                "en_name": a.path,
-                "zh_name": zh_lbl,
+                "en_name": pkg_name,
+                "zh_name": zh_pkg,
                 "doc": "",
-                "start_line": as_,
-                "end_line": ae_,
+                "start_line": ps,
+                "end_line": pe,
                 "views": ["GeneralView"],
-                "badges": ([{"text": "🔒 @Locked", "kind": "locked"}] if a.locked else []),
-                "attributes": [entry],
+                "badges": [],
+                "attributes": pkg_entries,
             }
-        elements["pkg:Mission"] = {
-            "sysml_id": "pkg:Mission",
-            "kind": "package",
-            "stereotype": "«package»",
-            "short_name": "",
-            "en_name": "Mission",
-            "zh_name": "任务与环境参数",
-            "doc": "",
-            "start_line": ms,
-            "end_line": me,
-            "views": ["GeneralView"],
-            "badges": [],
-            "attributes": m_entries,
-        }
+            param_pkg_tree_nodes.append(
+                BrowserNode(
+                    sysml_id=pkg_sid,
+                    label=pkg_name,
+                    zh_label=f"{len(pkg_attrs)} 项参数",
+                    kind="package",
+                    start_line=ps,
+                    end_line=pe,
+                    children=attr_nodes,
+                )
+            )
+
+        if "pkg:Mission" not in elements:
+            ms, me = _span_lines(
+                ir.package_spans.get("Mission") or ir.package_spans.get("Environment"),
+                fallback=(rs, re_),
+            )
+            elements["pkg:Mission"] = {
+                "sysml_id": "pkg:Mission",
+                "kind": "package",
+                "stereotype": "«package»",
+                "short_name": "",
+                "en_name": "Mission",
+                "zh_name": "任务与环境参数",
+                "doc": "",
+                "start_line": ms,
+                "end_line": me,
+                "views": ["GeneralView"],
+                "badges": [],
+                "attributes": all_m_entries,
+            }
 
     # Requirements & Verification cases (req:* / ver:*) in elements_index & browser_view
     req_tree_nodes: list[BrowserNode] = []
@@ -1142,6 +1203,7 @@ def _build_elements_index_and_browser(
             children=unit_tree_nodes + iface_tree_nodes,
         )
     ]
+    top_children.extend(param_pkg_tree_nodes)
     if req_tree_nodes or ver_tree_nodes:
         req_pkg_s, req_pkg_e = _span_lines(ir.package_spans.get("Requirements"), fallback=(rs, re_))
         top_children.append(

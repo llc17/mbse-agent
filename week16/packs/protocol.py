@@ -365,6 +365,14 @@ class SimulatablePack(Protocol):
         ...
 
 
+@runtime_checkable
+class EidsPolicyAwarePack(Protocol):
+    """Optional capability sub-protocol for packs exposing an ``EidsProjectionPolicy``."""
+
+    def get_eids_policy(self) -> Any:
+        ...
+
+
 __all__ = [
     "AssembleStatus",
     "CommandSpec",
@@ -375,6 +383,7 @@ __all__ = [
     "DesignPromptResult",
     "DiagnoseResult",
     "DomainPack",
+    "EidsPolicyAwarePack",
     "EidsResult",
     "EidsStatus",
     "JudgeResult",

@@ -413,9 +413,9 @@ html, body {
   cursor: pointer;
 }
 
-.svg-stage svg .v14-selected > rect,
-.svg-stage svg .v14-selected > path,
-.svg-stage svg .v14-selected > polyline {
+.svg-stage svg .v14-selected > .v14-box-outline,
+.svg-stage svg .v14-selected > .v14-port-box,
+.svg-stage svg .v14-selected > .v14-edge-line {
   stroke: #f59e0b !important;
   stroke-width: 3.2px !important;
   filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.55));

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import asdict, dataclass, field
+import json
 import math
+from pathlib import Path
 import re
-from typing import Any, Literal, Sequence
+from typing import Any, Literal, Mapping, Sequence
 
 from mbse_core.sysml.generic_ir import RequirementNode
 
@@ -55,6 +57,91 @@ class RequirementEvalOutcome:
         return asdict(self)
 
 
+def _parse_scenario_list(raw_list: Sequence[Any]) -> list[ScenarioJudgeInput]:
+    scenarios: list[ScenarioJudgeInput] = []
+    for idx, item in enumerate(raw_list, start=1):
+        if isinstance(item, ScenarioJudgeInput):
+            scenarios.append(item)
+        elif isinstance(item, Mapping):
+            # Explicitly check key presence so empty `metrics == {}` NEVER falls back to outer item dict
+            if "metrics" in item and isinstance(item["metrics"], Mapping):
+                metrics = dict(item["metrics"])
+            elif "metrics_by_key" in item and isinstance(item["metrics_by_key"], Mapping):
+                metrics = dict(item["metrics_by_key"])
+            else:
+                metrics = dict(item)
+            scenarios.append(
+                ScenarioJudgeInput(
+                    scenario_id=str(item.get("scenario_id") or item.get("id") or f"sc_{idx}"),
+                    label=str(item.get("label") or item.get("name") or ""),
+                    metrics=metrics,
+                )
+            )
+    return scenarios
+
+
+def load_judge_input(
+    path_or_data: Path | str | Mapping[str, Any] | Sequence[Any] | None,
+) -> dict[str, Any] | list[ScenarioJudgeInput] | None:
+    """Unified loader/unpacker for ``judge.json`` files or in-memory judge payloads.
+
+    Supports:
+    - Top-level flat/nested metrics dicts;
+    - ``JudgeResult`` / wrapper dicts with ``metrics_by_key``, ``metrics``, top-level ``scenarios``,
+      or ``details.scenarios`` (and ``details.metrics_by_key`` / ``details.metrics``);
+    - Top-level scenario lists.
+    Preserves empty ``metrics == {}`` / ``metrics_by_key == {}`` without falling back to outer wrapper dicts.
+    """
+    if path_or_data is None:
+        return None
+    if isinstance(path_or_data, (str, Path)):
+        raw = json.loads(Path(path_or_data).read_text(encoding="utf-8-sig"))
+    else:
+        raw = path_or_data
+
+    if isinstance(raw, (list, tuple)):
+        scenarios = _parse_scenario_list(raw)
+        return scenarios if scenarios else None
+
+    if isinstance(raw, Mapping):
+        raw_scenarios = raw.get("scenarios")
+        if isinstance(raw_scenarios, list):
+            scenarios = _parse_scenario_list(raw_scenarios)
+            if scenarios:
+                return scenarios
+
+        details = raw.get("details")
+        if isinstance(details, Mapping):
+            detail_scenarios = details.get("scenarios")
+            if isinstance(detail_scenarios, list):
+                scenarios = _parse_scenario_list(detail_scenarios)
+                if scenarios:
+                    return scenarios
+
+        if "metrics_by_key" in raw and isinstance(raw["metrics_by_key"], Mapping):
+            return dict(raw["metrics_by_key"])
+        if "metrics" in raw and isinstance(raw["metrics"], Mapping):
+            return dict(raw["metrics"])
+
+        if isinstance(details, Mapping):
+            if "metrics_by_key" in details and isinstance(details["metrics_by_key"], Mapping):
+                return dict(details["metrics_by_key"])
+            if "metrics" in details and isinstance(details["metrics"], Mapping):
+                return dict(details["metrics"])
+
+        if isinstance(raw_scenarios, list):
+            # Explicit wrapper with empty scenarios=[] and no metrics -> do not treat wrapper keys as metrics
+            return None
+
+        return dict(raw)
+
+    return None
+
+
+def _is_non_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and not math.isfinite(float(val))
+
+
 def _normalize_constraint_expr(expr: str) -> str:
     s = str(expr or "").strip()
     s = s.replace("&&", " and ").replace("||", " or ")
@@ -62,30 +149,37 @@ def _normalize_constraint_expr(expr: str) -> str:
     return s
 
 
-def _extract_path_matches(data: Any, parts: list[str], prefix: str = "") -> list[tuple[str, Any]]:
+def _extract_path_matches(
+    data: Any,
+    parts: list[str],
+    prefix: str = "",
+    captures: tuple[str, ...] = (),
+) -> list[tuple[str, tuple[str, ...], Any]]:
     if not parts:
-        return [(prefix, data)]
+        return [(prefix, captures, data)]
     head, tail = parts[0], parts[1:]
-    out: list[tuple[str, Any]] = []
+    out: list[tuple[str, tuple[str, ...], Any]] = []
     if head == "*":
         if isinstance(data, dict):
             for k, v in data.items():
-                sub = f"{prefix}.{k}" if prefix else str(k)
-                out.extend(_extract_path_matches(v, tail, sub))
+                k_str = str(k)
+                sub = f"{prefix}.{k_str}" if prefix else k_str
+                out.extend(_extract_path_matches(v, tail, sub, captures + (k_str,)))
         elif isinstance(data, list):
             for idx, v in enumerate(data):
+                idx_str = str(idx)
                 sub = f"{prefix}[{idx}]"
-                out.extend(_extract_path_matches(v, tail, sub))
+                out.extend(_extract_path_matches(v, tail, sub, captures + (idx_str,)))
         return out
     if isinstance(data, dict):
         if head in data:
             sub = f"{prefix}.{head}" if prefix else head
-            return _extract_path_matches(data[head], tail, sub)
+            return _extract_path_matches(data[head], tail, sub, captures)
         # Also support flat suffix key remaining from this node
         joined = ".".join(parts)
         if joined in data:
             sub = f"{prefix}.{joined}" if prefix else joined
-            return [(sub, data[joined])]
+            return [(sub, captures, data[joined])]
     return []
 
 
@@ -103,25 +197,32 @@ def _lookup_single_key(metrics: dict[str, Any], key: str) -> tuple[Any, dict[str
         return None, {}
 
     if "*" in parts:
-        star_idx = parts.index("*")
         breakdown: dict[str, Any] = {}
         numeric_vals: list[float] = []
+        non_finite_vals: list[float] = []
         bool_vals: list[bool] = []
-        for path_str, val in matches:
-            segs = path_str.split(".")
-            label = segs[star_idx] if star_idx < len(segs) else path_str
+        for path_str, captures, val in matches:
+            label = ".".join(captures) if captures else path_str
+            if label in breakdown:
+                label = path_str
             breakdown[label] = val
             if isinstance(val, bool):
                 bool_vals.append(val)
-            elif isinstance(val, (int, float)) and math.isfinite(float(val)):
-                numeric_vals.append(float(val))
+            elif isinstance(val, (int, float)):
+                fval = float(val)
+                if math.isfinite(fval):
+                    numeric_vals.append(fval)
+                else:
+                    non_finite_vals.append(fval)
+        if non_finite_vals:
+            return non_finite_vals[0], breakdown
         if numeric_vals:
             return max(numeric_vals), breakdown
         if bool_vals:
-            return any(bool_vals), breakdown
+            return all(bool_vals), breakdown
         return None, breakdown
 
-    return matches[0][1], {}
+    return matches[0][2], {}
 
 
 def extract_metric_path(
@@ -364,33 +465,60 @@ def _fmt_value(value: Any) -> str:
     return str(value)
 
 
-def _evaluate_one_scenario(
+def _evaluate_scalar_value(
     req: RequirementNode,
     sc: ScenarioJudgeInput,
+    raw_val: Any,
     *,
-    metric_aliases: dict[str, str | Sequence[str]] | None,
+    metric_label: str,
+    item_key: str | None = None,
 ) -> dict[str, Any]:
-    raw_val, breakdown = extract_metric_path(sc.metrics, req.judge_metric_key, aliases=metric_aliases)
+    prefix = f"[{sc.scenario_id}]" if item_key is None else f"[{sc.scenario_id}:{item_key}]"
     if raw_val is None:
         return {
             "scenario_id": sc.scenario_id,
             "label": sc.label or sc.scenario_id,
+            "item_key": item_key,
             "status": "NOT_RUN",
             "raw_value": None,
             "scaled_value": None,
             "margin": None,
             "measured_display": "",
-            "detail": f"[{sc.scenario_id}] 未找到指标键 {req.judge_metric_key!r}。",
-            "breakdown": breakdown,
+            "detail": f"{prefix} 未找到指标值 {metric_label!r}。",
+        }
+
+    if _is_non_finite_number(raw_val):
+        return {
+            "scenario_id": sc.scenario_id,
+            "label": sc.label or sc.scenario_id,
+            "item_key": item_key,
+            "status": "FAIL",
+            "raw_value": raw_val,
+            "scaled_value": raw_val,
+            "margin": None,
+            "measured_display": str(raw_val),
+            "detail": f"{prefix} 指标 {metric_label} 为非有限数值（{raw_val}，禁止透传约束表达式），直接判 FAIL。",
         }
 
     scale = float(req.judge_unit_scale)
     if isinstance(raw_val, bool):
         scaled_val: Any = raw_val
         measured = "true" if raw_val else "false"
-    elif isinstance(raw_val, (int, float)) and math.isfinite(float(raw_val)):
+    elif isinstance(raw_val, (int, float)):
         raw_num = float(raw_val)
         scaled_val = raw_num * scale
+        if _is_non_finite_number(scaled_val):
+            return {
+                "scenario_id": sc.scenario_id,
+                "label": sc.label or sc.scenario_id,
+                "item_key": item_key,
+                "status": "FAIL",
+                "raw_value": raw_val,
+                "scaled_value": scaled_val,
+                "margin": None,
+                "measured_display": str(scaled_val),
+                "detail": f"{prefix} 指标 {metric_label} 缩放后为非有限数值（{scaled_val}），直接判 FAIL。",
+            }
         if not math.isclose(scale, 1.0, rel_tol=1e-12):
             measured = f"{_fmt_value(raw_num)} × {_fmt_value(scale)} = {_fmt_value(scaled_val)}"
         else:
@@ -412,13 +540,13 @@ def _evaluate_one_scenario(
             return {
                 "scenario_id": sc.scenario_id,
                 "label": sc.label or sc.scenario_id,
+                "item_key": item_key,
                 "status": "FAIL",
                 "raw_value": raw_val,
                 "scaled_value": scaled_val,
                 "margin": None,
                 "measured_display": measured,
-                "detail": f"[{sc.scenario_id}] 约束表达式求值异常（{expr}）：{exc}",
-                "breakdown": breakdown,
+                "detail": f"{prefix} 约束表达式求值异常（{expr}）：{exc}",
             }
         margin = compute_constraint_margin(expr, var_name, scaled_val) if var_name else None
     else:
@@ -428,20 +556,100 @@ def _evaluate_one_scenario(
     status: EvalStatus = "PASS" if passed else "FAIL"
     margin_str = f", margin={margin:+.4g}" if margin is not None else ""
     detail = (
-        f"[{sc.scenario_id}] {req.judge_metric_key}={_fmt_value(scaled_val)}"
+        f"{prefix} {metric_label}={_fmt_value(scaled_val)}"
         + (f" vs ({expr})" if expr else "")
         + f" -> {status}{margin_str}"
     )
     return {
         "scenario_id": sc.scenario_id,
         "label": sc.label or sc.scenario_id,
+        "item_key": item_key,
         "status": status,
         "raw_value": raw_val,
         "scaled_value": scaled_val,
         "margin": margin,
         "measured_display": measured,
         "detail": detail,
-        "breakdown": breakdown,
+    }
+
+
+def _evaluate_one_scenario(
+    req: RequirementNode,
+    sc: ScenarioJudgeInput,
+    *,
+    metric_aliases: dict[str, str | Sequence[str]] | None,
+) -> dict[str, Any]:
+    raw_val, breakdown = extract_metric_path(sc.metrics, req.judge_metric_key, aliases=metric_aliases)
+
+    # Wildcard path: evaluate EVERY matched element individually & aggregate via worst-case bucket
+    if breakdown:
+        item_entries = [
+            _evaluate_scalar_value(
+                req,
+                sc,
+                item_val,
+                metric_label=f"{req.judge_metric_key}[{item_key}]",
+                item_key=item_key,
+            )
+            for item_key, item_val in breakdown.items()
+        ]
+        fails = [e for e in item_entries if e["status"] == "FAIL"]
+        passes = [e for e in item_entries if e["status"] == "PASS"]
+        not_runs = [e for e in item_entries if e["status"] == "NOT_RUN"]
+
+        if fails:
+            rep = _pick_worst_case(fails)
+            status: EvalStatus = "FAIL"
+        elif passes and not not_runs:
+            rep = _pick_worst_case(passes)
+            status = "PASS"
+        elif passes and not_runs:
+            rep = _pick_worst_case(passes)
+            status = "NOT_RUN"
+        else:
+            rep = item_entries[0]
+            status = "NOT_RUN"
+
+        summary_detail = (
+            f"[{sc.scenario_id}] 通配项木桶汇总（{len(passes)} PASS / {len(fails)} FAIL / {len(not_runs)} NOT_RUN）："
+            f"最差项 {rep['detail']}"
+        )
+        return {
+            "scenario_id": sc.scenario_id,
+            "label": sc.label or sc.scenario_id,
+            "status": status,
+            "raw_value": rep["raw_value"],
+            "scaled_value": rep["scaled_value"],
+            "margin": rep["margin"],
+            "measured_display": str(rep["measured_display"]),
+            "detail": summary_detail,
+            "breakdown": breakdown,
+        }
+
+    if raw_val is None:
+        return {
+            "scenario_id": sc.scenario_id,
+            "label": sc.label or sc.scenario_id,
+            "status": "NOT_RUN",
+            "raw_value": None,
+            "scaled_value": None,
+            "margin": None,
+            "measured_display": "",
+            "detail": f"[{sc.scenario_id}] 未找到指标键 {req.judge_metric_key!r}。",
+            "breakdown": {},
+        }
+
+    single = _evaluate_scalar_value(req, sc, raw_val, metric_label=req.judge_metric_key)
+    return {
+        "scenario_id": sc.scenario_id,
+        "label": sc.label or sc.scenario_id,
+        "status": single["status"],
+        "raw_value": single["raw_value"],
+        "scaled_value": single["scaled_value"],
+        "margin": single["margin"],
+        "measured_display": single["measured_display"],
+        "detail": single["detail"],
+        "breakdown": {},
     }
 
 
@@ -550,5 +758,6 @@ __all__ = [
     "compute_constraint_margin",
     "evaluate_requirements",
     "extract_metric_path",
+    "load_judge_input",
     "safe_eval_constraint",
 ]

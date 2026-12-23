@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 import hashlib
+import inspect
 import json
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
@@ -25,8 +26,8 @@ from mbse_core.eids.checker import check_eids_view
 from mbse_core.eids.exporter import export_eids_sqlite
 from mbse_core.eids.judge_eval import (
     RequirementEvalOutcome,
-    ScenarioJudgeInput,
     evaluate_requirements,
+    load_judge_input,
 )
 from mbse_core.eids.model import EidsView
 from mbse_core.eids.projector import EidsProjectionPolicy, project_generic_ir_to_eids
@@ -50,9 +51,24 @@ from mbse_core.sysml.generic_patcher import (
 from mbse_core.sysml.generic_validator import validate_generic_ir
 from mbse_core.sysml.generic_views import build_generic_views
 from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
-from packs.protocol import DomainPack, PackCapabilities, SimulatablePack
+from packs.protocol import (
+    DomainPack,
+    EidsPolicyAwarePack,
+    PackCapabilities,
+    SimulatablePack,
+)
 
 SUPPORTED_EXPORT_FORMATS: frozenset[str] = frozenset({"svg", "drawio", "html", "sqlite"})
+ALLOWED_SIMULATION_PAYLOAD_KEYS: frozenset[str] = frozenset({
+    "scenario",
+    "scenarios",
+    "timeout_s",
+    "compile_timeout_s",
+    "sim_timeout_s",
+    "recompile",
+    "version",
+    "overrides",
+})
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -73,53 +89,57 @@ def _lookup_field_meta(
     return str(getattr(entry, "display_name", "") or field_key), str(getattr(entry, "unit", "") or "")
 
 
+def resolve_pack_eids_policy(pack: Any) -> EidsProjectionPolicy | None:
+    """Resolve optional ``EidsProjectionPolicy`` from a pack via ``get_eids_policy()`` or ``eids_policy``."""
+    if pack is None:
+        return None
+    candidate: Any = None
+    if isinstance(pack, EidsPolicyAwarePack) or callable(getattr(pack, "get_eids_policy", None)):
+        candidate = pack.get_eids_policy()
+    if not isinstance(candidate, EidsProjectionPolicy):
+        candidate = getattr(pack, "eids_policy", None)
+    return candidate if isinstance(candidate, EidsProjectionPolicy) else None
+
+
+def _filter_simulation_payload(
+    fn: Callable[..., Any],
+    payload: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Safely whitelist HTTP simulation payload keys before forwarding to ``pack.run_simulation``."""
+    if not isinstance(payload, Mapping):
+        return {}
+    sig = inspect.signature(fn)
+    params = sig.parameters
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    explicit_kw_names = {
+        name
+        for name, p in params.items()
+        if name != "project_dir"
+        and not name.startswith("_")
+        and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+
+    safe: dict[str, Any] = {}
+    for k, v in payload.items():
+        if not isinstance(k, str) or k.startswith("_") or k == "project_dir":
+            continue
+        if k not in ALLOWED_SIMULATION_PAYLOAD_KEYS:
+            continue
+        if not has_var_kw and k not in explicit_kw_names:
+            continue
+        safe[k] = v
+    return safe
+
+
 def load_judge_input_from_project(project_dir: Path) -> tuple[Any, Path | None]:
-    """Read optional ``judge.json`` from *project_dir* in read-only mode."""
+    """Read optional ``judge.json`` from *project_dir* in read-only mode via shared ``load_judge_input``."""
     judge_path = project_dir / "judge.json"
     if not judge_path.is_file():
         return None, None
     try:
-        raw = json.loads(judge_path.read_text(encoding="utf-8-sig"))
+        return load_judge_input(judge_path), judge_path
     except (OSError, ValueError):
         return None, judge_path
-
-    if isinstance(raw, list):
-        scenarios: list[ScenarioJudgeInput] = []
-        for idx, item in enumerate(raw, start=1):
-            if isinstance(item, dict):
-                metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else item
-                scenarios.append(
-                    ScenarioJudgeInput(
-                        scenario_id=str(item.get("scenario_id") or f"sc_{idx}"),
-                        label=str(item.get("label") or ""),
-                        metrics=dict(metrics),
-                    )
-                )
-        return (scenarios if scenarios else None), judge_path
-
-    if isinstance(raw, dict):
-        raw_scenarios = raw.get("scenarios")
-        if isinstance(raw_scenarios, list):
-            scenarios = []
-            for idx, item in enumerate(raw_scenarios, start=1):
-                if isinstance(item, dict):
-                    metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else item
-                    scenarios.append(
-                        ScenarioJudgeInput(
-                            scenario_id=str(item.get("scenario_id") or f"sc_{idx}"),
-                            label=str(item.get("label") or ""),
-                            metrics=dict(metrics),
-                        )
-                    )
-            if scenarios:
-                return scenarios, judge_path
-        if isinstance(raw.get("metrics_by_key"), dict):
-            return dict(raw["metrics_by_key"]), judge_path
-        if isinstance(raw.get("metrics"), dict):
-            return dict(raw["metrics"]), judge_path
-        return raw, judge_path
-
-    return None, judge_path
 
 
 def _build_judge_overlay(
@@ -209,7 +229,7 @@ def _collect_editable_scalars(
         items.append(
             _serialize_scalar_entry(
                 attr,
-                group="Mission",
+                group=attr.owner_id or "Mission",
                 field_catalog=field_catalog,
                 model_readonly_non_subset=ir.readonly_non_subset,
             )
@@ -366,16 +386,15 @@ class GenericSysmlStudioAdapter:
 
         if eids_policy is not None:
             self._eids_policy: EidsProjectionPolicy | None = eids_policy
-        elif pack is not None and isinstance(getattr(pack, "eids_policy", None), EidsProjectionPolicy):
-            self._eids_policy = getattr(pack, "eids_policy")
         else:
-            self._eids_policy = None
+            self._eids_policy = resolve_pack_eids_policy(pack)
 
         if simulate_hook is not None:
             self._simulate_hook = simulate_hook
         elif pack is not None and isinstance(pack, SimulatablePack):
             def _pack_sim(pdir: Path, payload: dict[str, Any]) -> dict[str, Any]:
-                res = pack.run_simulation(pdir, **payload)
+                safe_kwargs = _filter_simulation_payload(pack.run_simulation, payload)
+                res = pack.run_simulation(pdir, **safe_kwargs)
                 return res.to_dict() if hasattr(res, "to_dict") else {"status": "ok", "result": res}
 
             self._simulate_hook = _pack_sim
@@ -545,7 +564,7 @@ class GenericSysmlStudioAdapter:
             "studio_views": effective_views,
             "can_patch_scalars": bool(self._capabilities.can_patch_scalars and not ir.readonly_non_subset),
             "can_edit_struct": bool(self._capabilities.can_edit_struct and not ir.readonly_non_subset),
-            "can_simulate": bool(self._simulate_hook is not None or self._capabilities.can_simulate),
+            "can_simulate": bool(self._simulate_hook is not None and self._capabilities.can_simulate),
             "has_grid": bool(bundle.grid_view is not None and self._capabilities.has_grid),
             "has_judge_overlay": bool(self._capabilities.has_judge_overlay),
             "has_eids": bool(self._capabilities.has_eids),
@@ -736,9 +755,11 @@ class GenericSysmlStudioAdapter:
 
 
 __all__ = [
+    "ALLOWED_SIMULATION_PAYLOAD_KEYS",
     "GenericSysmlStudioAdapter",
     "SUPPORTED_EXPORT_FORMATS",
     "StudioDomainAdapter",
     "StudioModelSnapshot",
     "load_judge_input_from_project",
+    "resolve_pack_eids_policy",
 ]

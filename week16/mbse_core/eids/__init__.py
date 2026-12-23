@@ -15,6 +15,7 @@ from .judge_eval import (
     compute_constraint_margin,
     evaluate_requirements,
     extract_metric_path,
+    load_judge_input,
     safe_eval_constraint,
 )
 from .model import (
@@ -75,6 +76,7 @@ __all__ = [
     "evaluate_requirements",
     "export_eids_sqlite",
     "extract_metric_path",
+    "load_judge_input",
     "project_generic_ir_to_eids",
     "run_eids_check_cli",
     "run_export_eids_db_cli",

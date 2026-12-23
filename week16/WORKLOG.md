@@ -221,3 +221,37 @@
   - `python -X utf8 -B -m unittest discover -s tests -v`：**`146 / 146 PASS`（0 跳过，290.025 s）**；
   - `node --check studio_assets/v15/app.js`：**OK**；`python -X utf8 -B v15.py studio --help` & `v15.py doctor --json`：**PASS**；
   - 只读红线核验：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html`、`studio_assets/studio.js` 零改动；隐私/密钥扫描 0 命中；已完成本地 `git commit`。
+
+
+---
+
+## 2026-12-23 · 修复阶段 R2-fix：终审 7 项 P0 + 6 项 P1 全面清零（152/152 离线单测 PASS，0 API）
+
+### 1. Studio 前端与服务端安全/并发/一致性收口（P0-1..P0-4, P1-2, P1-3）
+- **`studio_assets/v15/app.js` & `style.css`**：
+  - `[P0-1]` 移除拖拽释放时对 SVG `boundsInfo.offset` 的重复扣减，直接读取 `<rect>` 未偏移坐标作为 `baseX`/`baseY`，消除节点拖拽瞬移漂移；
+  - `[P0-2]` 拆分 `renderParamRows()`，Grid 过滤输入仅局部更新 `<tbody>` 与计数标题，消除 `.grid-panel` / `#grid-filter-input` 重复追加与焦点丢失；
+  - `[P1-5]` 将 `.v14-selected` 高亮限定到 `.v14-box-outline` / `.v14-port-box` / `.v14-edge-line`，避免徽章与透明命中线误高亮。
+- **`mbse_core/studio/server.py` & `adapter.py` & `packs/protocol.py`**：
+  - `[P0-3]` `_HistoryEntry` 增加 `after_sha256` 字段；`get_state_dict(reload_if_changed=True)` 检测到外部改写重载时立即清空 Undo/Redo 栈；`undo()`/`redo()` 校验磁盘 SHA 与栈顶 `after_sha256` 一致，失配返回 HTTP 409 拒绝覆写外部内容；
+  - `[P0-4]` `/api/export` 通过 `assert_writable_project_dir(target_out, allowed_root=...)` 强约束导出目录在 `project_dir`（可写）或 `_cache_root`（只读）子目录内；`do_POST` 增加非空 `Origin` 本地回环校验（拒绝返回 403）与带 body POST 必须 `Content-Type: application/json` 校验（拒绝返回 415，阻断 `no-cors` 跨站请求）；
+  - `[P1-2]` `packs/protocol.py` 新增可选 `@runtime_checkable` `EidsPolicyAwarePack` 协议；`GenericSysmlStudioAdapter` 统一读取 `get_eids_policy()`/`eids_policy`，修正 `can_simulate = bool(self._simulate_hook is not None and self._capabilities.can_simulate)`，并对转发至 `pack.run_simulation` 的 HTTP payload 实施 `ALLOWED_SIMULATION_PAYLOAD_KEYS` 白名单过滤；`GenericStudioSession.run_simulation()` 改用独立 `_sim_lock`（防并发双仿真返回 409）并在全局 `_lock` 外运行仿真，确保仿真期间 `/api/health`、`/api/state` 与 SSE 不阻塞；
+  - `[P1-3]` `_handle_sse` 增加 `: keepalive\n\n` 心跳 + 套接字 EOF 探测并在退出前设置 `self.close_connection = True`，消除断连线程与订阅者泄漏；Windows 64 位 `_is_pid_alive` 改用 `ctypes.WinDLL("kernel32", use_last_error=True)`、`ctypes.get_last_error()` 与 `OpenProcess.restype = ctypes.c_void_p`。
+
+### 2. Judge、CLI 护栏、eIDS、预算、渲染与模型树收口（P0-5..P0-7, P1-1, P1-4..P1-6）
+- **`mbse_core/eids/judge_eval.py` & `mbse_core/render/diagram_cli.py` & `packs/stair_climber/pack.py`**：
+  - `[P0-5]` `diagram_cli.py` 与 `StairClimberPack.dispatch_cli("diagram", ...)` 均遍历全部 `--out <val>` / `--out=<val>`（含 `-o` / `--ou`）出现位置逐一执行 `assert_writable_project_dir`，堵住历史子命令 `week14/week15` 只读绕过；
+  - `[P0-6]` `*` 通配符需求改为逐项求值 + 木桶最差汇总（全面支持 `>=`、`<=`、链式不等式与 `== true/false`）；非有限浮点（`NaN`/`Inf`/`-Inf`）一律直判 `FAIL` 并输出非有限诊断；修复 list 通配符 `breakdown` 键生成逻辑避免多元素键碰撞；
+  - `[P0-7]` 抽取公共 `load_judge_input(path_or_data)` 统一兼容顶层指标 dict、`metrics_by_key`、`metrics`、顶层 `scenarios` 及 `details.scenarios`（且修复 `metrics == {}` 误回退外层 dict），由 `diagram_cli.py` 与 `studio/adapter.py` 复用；`diagram_cli` 对非爬楼车项目自动读取 `EidsPolicyAwarePack` 策略并自动发现项目目录内 `judge.json` 与 `layout.json`。
+- **`packs/stair_climber/eids_adapter.py`、`mbse_core/runtime/budget.py`、`mbse_core/eids/{checker,exporter}.py`、`mbse_core/render/svg_render.py`、`mbse_core/sysml/generic_views.py`**：
+  - `[P1-1]` `eids_adapter.py` 改用 `sysml_path.read_bytes()` 计算 `source_sha256`，统一 Windows CRLF 哈希口径；
+  - `[P1-4]` `budget.py` 强校验 `claim_slot(record_subdir=...)` 必须位于已登记 `resolved_dirs` 或其子目录内（并同步支持嵌套子目录扫描），将默认费率校准至 `0.30 / 1.20` USD/1M tokens（与 `v14_core/model_settings.py` 对齐）；
+  - `[P1-5]` `checker.py` 按端口实际 `direction` 识别源/目标补全反向对称接口多源并接 WARN；`svg_render.py` 将底部中文图例宽度纳入 `compute_svg_canvas_metrics` 与 `verify_svg_bounds()` 核验消除窄画布右溢；`exporter.py` 临时文件名追加 `uuid4().hex[:8]` 防多线程冲突；
+  - `[P1-6]` `generic_views.py` 按实际参数包分组生成 `BrowserNode`（含 `pkg:Mission` 及属性子节点）并挂入根 `browser.children`。
+
+### 3. 防回归单测与全量验收（0 API）
+- 更新 **`tests/pack_compliance.py`**（新增正向 `expected_source_sha256` 校验及 `week14/week15` 下 `build_eids(write_json=True)` / `judge(recompute=True)` / `diagnose(save=True)` 写拒测）、**`tests/test_r2a_platform.py`**（新增 `test_02_budget_record_subdir_guard_and_calibrated_default_rates` 与 `TestR2FixRegressions` 4 组专项测试）与 **`tests/test_r2b_studio.py`**（新增 `test_09_r2fix_frontend_js_css_undo_reload_csrf_export_and_nonblocking_sim`）。
+- 全量实测：
+  - `python -X utf8 -B -m unittest discover -s tests -v`：**`152 / 152 PASS`（0 跳过，292.034 s）**；
+  - `node --check studio_assets/v15/app.js`：**OK**；
+  - 只读红线：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html`、`studio_assets/studio.js` 零改动；隐私/密钥扫描 0 命中；已完成本地 `git commit`。

@@ -23,9 +23,11 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
@@ -36,6 +38,7 @@ WEEK16_DIR = Path(__file__).resolve().parents[1]
 if str(WEEK16_DIR) not in sys.path:
     sys.path.insert(0, str(WEEK16_DIR))
 
+from mbse_core.eids import EidsProjectionPolicy, FieldCatalogEntry  # noqa: E402
 from mbse_core.eids.exporter import STANDARD_TABLES, STANDARD_VIEWS
 from mbse_core.registry import DomainRegistry
 from mbse_core.runtime.project_store import write_project_manifest
@@ -52,12 +55,15 @@ from packs.protocol import (
     DerivationResult,
     DesignPromptResult,
     DiagnoseResult,
+    EidsPolicyAwarePack,
     EidsResult,
     JudgeResult,
     ModelicaAssembleResult,
     PackCapabilities,
     PackDescriptor,
     PreflightResult,
+    SimulatablePack,
+    SimulationResult,
     SpecReadResult,
     SysmlBuildResult,
 )
@@ -88,19 +94,24 @@ def _http_json(
     method: str = "GET",
     body: dict[str, Any] | bytes | None = None,
     content_type: str = "application/json",
+    extra_headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     data: bytes | None
     headers: dict[str, str] = {}
     if isinstance(body, bytes):
         data = body
-        headers["Content-Type"] = content_type
+        if content_type:
+            headers["Content-Type"] = content_type
     elif body is not None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        headers["Content-Type"] = content_type
+        if content_type:
+            headers["Content-Type"] = content_type
     else:
         data = None
         if method == "POST":
             headers["Content-Length"] = "0"
+    if extra_headers:
+        headers.update(extra_headers)
 
     req = Request(base_url + path, data=data, headers=headers, method=method)
     try:
@@ -855,6 +866,231 @@ class TestR2bStudioEndToEnd(unittest.TestCase):
                 rc_help = v15._cmd_studio(["--help"], reg, generic_runner=_spy_generic_runner)
             self.assertEqual(rc_help, 0)
             self.assertIn("mbse_core", help_buf.getvalue())
+
+    def test_09_r2fix_frontend_js_css_undo_reload_csrf_export_and_nonblocking_sim(self) -> None:
+        # 1) P0-1 & P0-2 & P1-5: Static + syntax verification of studio_assets/v15/app.js & style.css
+        app_js_path = WEEK16_DIR / "studio_assets" / "v15" / "app.js"
+        style_css_path = WEEK16_DIR / "studio_assets" / "v15" / "style.css"
+        proc = subprocess.run(
+            ["node", "--check", str(app_js_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        js_src = app_js_path.read_text(encoding="utf-8")
+        # P0-1: drag onMouseUp must NOT subtract boundsInfo.offset
+        self.assertNotIn("boundsInfo.offset", js_src)
+        self.assertNotIn("Number(offset[0]", js_src)
+        self.assertIn('parseFloat(rectEl.getAttribute("x")', js_src)
+        self.assertIn('parseFloat(rectEl.getAttribute("y")', js_src)
+        # P0-2: Grid filter updates tbody via renderParamRows(), never recursively calling renderGridView(grid)
+        self.assertIn("function renderParamRows()", js_src)
+        self.assertNotIn("state.gridFilter = filterInput.value;\n        renderGridView(grid);", js_src)
+        # P1-5: Selected CSS highlight limited to outline / port-box / edge-line
+        css_src = style_css_path.read_text(encoding="utf-8")
+        self.assertIn(".v14-selected > .v14-box-outline", css_src)
+        self.assertIn(".v14-selected > .v14-port-box", css_src)
+        self.assertIn(".v14-selected > .v14-edge-line", css_src)
+        self.assertNotIn(".v14-selected > rect", css_src)
+
+        with tempfile.TemporaryDirectory(prefix="v15_r2fix_studio_") as td:
+            root = Path(td)
+            proj = _create_uav_project(root / "uav_sec", clean_all_origins=True)
+            outside_dir = root / "outside_host_dir"
+            sysml_path = proj / "model.sysml"
+
+            # 2) P0-3: External disk rewrite + reload clears Undo stack and NEVER overwrites external edit
+            with GenericStudioServer(proj, port=0, sse_keepalive_interval_s=0.15) as srv:
+                _, st0 = _http_json(srv.base_url, "/api/state")
+                c_p, r_p = _http_json(
+                    srv.base_url,
+                    "/api/patch",
+                    method="POST",
+                    body={
+                        "edits": {"airframe.cdAreaM2": 0.088},
+                        "expected_sha256": st0["source_sha256"],
+                    },
+                )
+                self.assertEqual(c_p, 200, r_p)
+                self.assertTrue(r_p["state"]["history"]["can_undo"])
+
+                # Simulate external editor modifying model.sysml directly on disk
+                ext_text = sysml_path.read_text(encoding="utf-8") + "\n// external tool edit\n"
+                sysml_path.write_text(ext_text, encoding="utf-8", newline="\n")
+                ext_bytes = sysml_path.read_bytes()
+                ext_sha = hashlib.sha256(ext_bytes).hexdigest()
+
+                # Even passing ext_sha before reload MUST be blocked with 409 because top.after_sha256 != ext_sha
+                c_undo_conflict, _ = _http_json(
+                    srv.base_url,
+                    "/api/undo",
+                    method="POST",
+                    body={"expected_sha256": ext_sha},
+                )
+                self.assertEqual(c_undo_conflict, 409)
+                self.assertEqual(sysml_path.read_bytes(), ext_bytes)
+
+                # Reloading detects external SHA drift and clears both Undo and Redo stacks
+                c_rel, st_rel = _http_json(srv.base_url, "/api/state?reload=1")
+                self.assertEqual(c_rel, 200)
+                self.assertEqual(st_rel["source_sha256"], ext_sha)
+                self.assertFalse(st_rel["history"]["can_undo"])
+                self.assertEqual(st_rel["history"]["undo_count"], 0)
+                self.assertEqual(st_rel["history"]["redo_count"], 0)
+
+                c_undo_empty, _ = _http_json(
+                    srv.base_url,
+                    "/api/undo",
+                    method="POST",
+                    body={"expected_sha256": ext_sha},
+                )
+                self.assertEqual(c_undo_empty, 400)
+                self.assertEqual(sysml_path.read_bytes(), ext_bytes)
+
+                # 3) P0-4: /api/export rejects out_dir outside allowed_root (project_dir), allows inside subdir
+                c_exp_out, _ = _http_json(
+                    srv.base_url,
+                    "/api/export",
+                    method="POST",
+                    body={"formats": ["svg"], "out_dir": str(outside_dir)},
+                )
+                self.assertEqual(c_exp_out, 400)
+                self.assertFalse(outside_dir.exists())
+
+                c_exp_in, r_exp_in = _http_json(
+                    srv.base_url,
+                    "/api/export",
+                    method="POST",
+                    body={"formats": ["svg"], "out_dir": "custom_exports"},
+                )
+                self.assertEqual(c_exp_in, 200, r_exp_in)
+                self.assertTrue(Path(r_exp_in["out_dir"]).resolve().is_relative_to(proj.resolve()))
+
+                # 4) P0-4: CSRF protection on POST (non-loopback Origin -> 403, non-JSON Content-Type -> 415)
+                for bad_origin in ("https://evil.example", "http://192.168.1.10:8080", "null"):
+                    c_ori, r_ori = _http_json(
+                        srv.base_url,
+                        "/api/export",
+                        method="POST",
+                        body={"formats": ["svg"]},
+                        extra_headers={"Origin": bad_origin},
+                    )
+                    self.assertEqual(c_ori, 403, f"Origin {bad_origin} must be rejected")
+                    self.assertEqual(r_ori["code"], "forbidden_origin")
+
+                for ok_origin in ("http://127.0.0.1:8766", "http://localhost:8766", "http://[::1]:8766"):
+                    c_ok_ori, _ = _http_json(
+                        srv.base_url,
+                        "/api/eids/check",
+                        method="POST",
+                        body={"write_json": False},
+                        extra_headers={"Origin": ok_origin},
+                    )
+                    self.assertEqual(c_ok_ori, 200, f"Loopback origin {ok_origin} should be allowed")
+
+                c_ct, r_ct = _http_json(
+                    srv.base_url,
+                    "/api/patch",
+                    method="POST",
+                    body=b'{"edits":{"airframe.cdAreaM2":0.07}}',
+                    content_type="text/plain",
+                )
+                self.assertEqual(c_ct, 415)
+                self.assertEqual(r_ct["code"], "unsupported_media_type")
+
+                # 5) P1-3: SSE keepalive cleans up subscriber after client disconnect
+                conn = HTTPConnection(srv.host, srv.port, timeout=5)
+                conn.request("GET", "/api/events")
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                first_line = resp.readline().decode("utf-8", errors="replace")
+                self.assertIn("connected", first_line)
+                self.assertEqual(len(srv.session._subscribers), 1)
+                resp.close()
+                conn.close()
+                deadline = time.monotonic() + 3.0
+                while len(srv.session._subscribers) > 0 and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertEqual(len(srv.session._subscribers), 0)
+
+            # 6) P1-2: Non-blocking simulation (health & state stay responsive during run_simulation),
+            #    can_simulate requires hook AND capability, and pack.run_simulation payload is whitelisted
+            self.assertFalse(
+                GenericSysmlStudioAdapter(pack=_DummyUavPack())
+                .load_snapshot(proj)
+                .capabilities["can_simulate"]
+            )
+
+            sim_started = threading.Event()
+            allow_finish = threading.Event()
+            captured_kwargs: list[dict[str, Any]] = []
+
+            class _SimPolicyPack(_DummyUavPack):
+                def get_eids_policy(self) -> EidsProjectionPolicy:
+                    return EidsProjectionPolicy(
+                        field_catalog={"dryMassKg": FieldCatalogEntry("dryMassKg", "自定义机架干重", "kg")},
+                        metric_aliases={"esc.i_max_a": "sim.esc_peak"},
+                    )
+
+                def run_simulation(self, project_dir: Path, **kwargs: Any) -> SimulationResult:
+                    captured_kwargs.append(dict(kwargs))
+                    sim_started.set()
+                    allow_finish.wait(timeout=5.0)
+                    return SimulationResult(status="PASS", project_dir=project_dir, scenario_count=1, passed_count=1)
+
+            sim_pack = _SimPolicyPack()
+            self.assertIsInstance(sim_pack, SimulatablePack)
+            self.assertIsInstance(sim_pack, EidsPolicyAwarePack)
+            sim_adapter = GenericSysmlStudioAdapter(pack=sim_pack)
+            snap_pol = sim_adapter.load_snapshot(proj)
+            self.assertTrue(snap_pol.capabilities["can_simulate"])
+            self.assertTrue(any(s["zh_label"] == "自定义机架干重" for s in snap_pol.editable_scalars))
+
+            with GenericStudioServer(proj, adapter=sim_adapter, port=0) as sim_srv:
+                sim_outcome: dict[str, Any] = {}
+
+                def _call_sim() -> None:
+                    code, data = _http_json(
+                        sim_srv.base_url,
+                        "/api/simulate",
+                        method="POST",
+                        body={
+                            "scenario": "hover_check",
+                            "omc_exe": "C:/evil/cmd.exe",
+                            "work_dir": "C:/Windows/System32",
+                            "__dunder__": 1,
+                        },
+                    )
+                    sim_outcome["code"] = code
+                    sim_outcome["data"] = data
+
+                sim_t = threading.Thread(target=_call_sim, daemon=True)
+                sim_t.start()
+                self.assertTrue(sim_started.wait(timeout=5.0))
+
+                # While simulation is running, /api/health and /api/state MUST NOT block!
+                t0 = time.monotonic()
+                ch, rh = _http_json(sim_srv.base_url, "/api/health")
+                cs, rs = _http_json(sim_srv.base_url, "/api/state")
+                elapsed = time.monotonic() - t0
+                self.assertEqual(ch, 200)
+                self.assertEqual(rh["status"], "ok")
+                self.assertEqual(cs, 200)
+                self.assertEqual(rs["domain"], "multirotor_uav")
+                self.assertLess(elapsed, 2.5, f"/api/health or /api/state blocked during simulation ({elapsed:.2f}s)")
+
+                # Second concurrent /api/simulate is rejected cleanly with 409
+                c_dup, _ = _http_json(sim_srv.base_url, "/api/simulate", method="POST", body={})
+                self.assertEqual(c_dup, 409)
+
+                allow_finish.set()
+                sim_t.join(timeout=5.0)
+                self.assertEqual(sim_outcome.get("code"), 200, sim_outcome)
+                # Whitelist kept only `scenario` and stripped unsafe `omc_exe` / `work_dir` / `__dunder__`
+                self.assertEqual(captured_kwargs, [{"scenario": "hover_check"}])
 
 
 if __name__ == "__main__":
