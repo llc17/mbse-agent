@@ -20,6 +20,7 @@ import hashlib
 import inspect
 import json
 from pathlib import Path
+import re
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 from mbse_core.eids.checker import check_eids_view
@@ -56,6 +57,7 @@ from packs.protocol import (
     EidsPolicyAwarePack,
     PackCapabilities,
     SimulatablePack,
+    StudioExtensionPack,
 )
 
 SUPPORTED_EXPORT_FORMATS: frozenset[str] = frozenset({"svg", "drawio", "html", "sqlite"})
@@ -67,8 +69,8 @@ ALLOWED_SIMULATION_PAYLOAD_KEYS: frozenset[str] = frozenset({
     "sim_timeout_s",
     "recompile",
     "version",
-    "overrides",
 })
+_SAFE_ARTIFACT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -142,11 +144,33 @@ def load_judge_input_from_project(project_dir: Path) -> tuple[Any, Path | None]:
         return None, judge_path
 
 
+def _read_judge_model_sha256(judge_path: Path | None) -> str:
+    if judge_path is None or not judge_path.is_file():
+        return ""
+    try:
+        raw = json.loads(judge_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(raw, Mapping):
+        return ""
+    top = raw.get("model_sha256")
+    if isinstance(top, str) and top.strip():
+        return top.strip()
+    details = raw.get("details")
+    if isinstance(details, Mapping):
+        nested = details.get("model_sha256")
+        if isinstance(nested, str) and nested.strip():
+            return nested.strip()
+    return ""
+
+
 def _build_judge_overlay(
     outcomes: dict[str, RequirementEvalOutcome],
     *,
     judge_available: bool,
     judge_path: Path | None,
+    judge_stale: bool = False,
+    judge_model_sha256: str = "",
 ) -> dict[str, Any]:
     counts = {"total": len(outcomes), "PASS": 0, "FAIL": 0, "NOT_RUN": 0, "UNVERIFIED": 0}
     req_map: dict[str, dict[str, Any]] = {}
@@ -170,6 +194,8 @@ def _build_judge_overlay(
         "available": judge_available,
         "source_file": judge_path.name if judge_path is not None else None,
         "overall_status": overall,
+        "stale": bool(judge_stale),
+        "model_sha256": judge_model_sha256 or None,
         "counts": counts,
         "requirements": req_map,
     }
@@ -280,6 +306,9 @@ class StudioModelSnapshot:
     eids_view: EidsView | None
     editable_scalars: list[dict[str, Any]]
     capabilities: dict[str, Any] = field(default_factory=dict)
+    studio_actions: list[dict[str, Any]] = field(default_factory=list)
+    studio_artifacts: list[dict[str, Any]] = field(default_factory=list)
+    judge_stale: bool = False
 
 
 @runtime_checkable
@@ -345,6 +374,22 @@ class StudioDomainAdapter(Protocol):
         formats: Sequence[str] = ("svg", "drawio", "html", "sqlite"),
         strict_eids: bool = False,
     ) -> dict[str, Any]:
+        ...
+
+    def execute_action(
+        self,
+        project_dir: Path,
+        action_id: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        ...
+
+    def read_artifact(
+        self,
+        project_dir: Path,
+        artifact_id: str,
+    ) -> tuple[bytes, str] | None:
         ...
 
 
@@ -490,6 +535,8 @@ class GenericSysmlStudioAdapter:
         validation = validate_generic_ir(ir)
 
         judge_input, judge_path = self._judge_loader(pdir)
+        judge_model_sha = _read_judge_model_sha256(judge_path)
+        judge_stale = bool(judge_input is not None and judge_model_sha and judge_model_sha != source_sha256)
         metric_aliases = (
             self._eids_policy.metric_aliases
             if self._eids_policy is not None and self._eids_policy.metric_aliases
@@ -504,6 +551,8 @@ class GenericSysmlStudioAdapter:
             judge_outcomes,
             judge_available=judge_input is not None,
             judge_path=judge_path,
+            judge_stale=judge_stale,
+            judge_model_sha256=judge_model_sha,
         )
 
         typography = load_typography()
@@ -559,6 +608,19 @@ class GenericSysmlStudioAdapter:
         if bundle.grid_view is not None and self._capabilities.has_grid:
             effective_views.append("GridView")
 
+        studio_actions: list[dict[str, Any]] = []
+        studio_artifacts: list[dict[str, Any]] = []
+        if self._pack is not None and isinstance(self._pack, StudioExtensionPack):
+            raw_actions = self._pack.list_studio_actions(pdir) or []
+            studio_actions = [dict(a) for a in raw_actions if isinstance(a, Mapping)]
+            raw_artifacts = self._pack.list_studio_artifacts(pdir) or []
+            for item in raw_artifacts:
+                if not isinstance(item, Mapping):
+                    continue
+                aid = str(item.get("id") or "").strip()
+                if aid and _SAFE_ARTIFACT_ID_RE.fullmatch(aid):
+                    studio_artifacts.append(dict(item))
+
         effective_caps: dict[str, Any] = {
             "studio_backend": self._capabilities.studio_backend,
             "studio_views": effective_views,
@@ -568,6 +630,8 @@ class GenericSysmlStudioAdapter:
             "has_grid": bool(bundle.grid_view is not None and self._capabilities.has_grid),
             "has_judge_overlay": bool(self._capabilities.has_judge_overlay),
             "has_eids": bool(self._capabilities.has_eids),
+            "has_actions": bool(studio_actions),
+            "has_artifacts": bool(studio_artifacts),
             "can_export": True,
         }
 
@@ -600,6 +664,9 @@ class GenericSysmlStudioAdapter:
             eids_view=eids_view,
             editable_scalars=editable_scalars,
             capabilities=effective_caps,
+            studio_actions=studio_actions,
+            studio_artifacts=studio_artifacts,
+            judge_stale=judge_stale,
         )
 
     def patch_scalars(
@@ -653,6 +720,49 @@ class GenericSysmlStudioAdapter:
                 "message": f"领域 {self._domain_id} 未注册仿真执行钩子（can_simulate=false）。",
             }
         return dict(self._simulate_hook(Path(project_dir), dict(payload or {})))
+
+    def execute_action(
+        self,
+        project_dir: Path,
+        action_id: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if self._pack is None or not isinstance(self._pack, StudioExtensionPack):
+            return {
+                "status": "unsupported",
+                "message": f"领域 {self._domain_id} 未注册 Studio 声明式受控操作（StudioExtensionPack）。",
+            }
+        clean_id = str(action_id or "").strip()
+        if not clean_id:
+            raise ValueError("action_id 不能为空。")
+        allowed_ids = {
+            str(item.get("id") or "").strip()
+            for item in (self._pack.list_studio_actions(Path(project_dir)) or [])
+            if isinstance(item, Mapping)
+        }
+        if clean_id not in allowed_ids:
+            raise ValueError(f"未注册的受控操作 ID：{clean_id!r}（白名单：{sorted(allowed_ids)}）。")
+        return dict(self._pack.run_studio_action(Path(project_dir), clean_id, dict(params or {})))
+
+    def read_artifact(
+        self,
+        project_dir: Path,
+        artifact_id: str,
+    ) -> tuple[bytes, str] | None:
+        clean_id = str(artifact_id or "").strip()
+        if not clean_id or not _SAFE_ARTIFACT_ID_RE.fullmatch(clean_id):
+            raise ValueError(f"非法的只读产物 ID：{artifact_id!r}")
+        if self._pack is None or not isinstance(self._pack, StudioExtensionPack):
+            return None
+        allowed_ids = {
+            str(item.get("id") or "").strip()
+            for item in (self._pack.list_studio_artifacts(Path(project_dir)) or [])
+            if isinstance(item, Mapping)
+        }
+        if clean_id not in allowed_ids:
+            return None
+        return self._pack.read_studio_artifact(Path(project_dir), clean_id)
 
     def export_artifacts(
         self,

@@ -324,11 +324,12 @@ class TestM1aProtocolAndGuards(unittest.TestCase):
 class TestM1aRegistryPackAndCli(unittest.TestCase):
     def test_04_registry_multi_domain_routing_and_unknown_domain_error(self) -> None:
         reg = create_default_registry()
-        self.assertIn("stair_climber", reg.domain_ids())
+        base_domains = list(reg.domain_ids())
+        self.assertIn("stair_climber", base_domains)
 
         dummy = _DummySecondPack()
         reg.register(dummy)
-        self.assertEqual(reg.domain_ids(), ["stair_climber", "uav_quadrotor"])
+        self.assertEqual(reg.domain_ids(), sorted(base_domains + ["uav_quadrotor"]))
 
         with self.assertRaises(ValueError):
             reg.register(dummy, replace=False)

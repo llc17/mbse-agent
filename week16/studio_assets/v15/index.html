@@ -82,6 +82,14 @@
         </div>
 
         <div class="rpanel active" id="rpanel-inspector">
+          <div class="card" id="studio-actions-card" hidden>
+            <div class="card-header-row">
+              <span class="card-title">受控操作</span>
+              <span class="muted" id="studio-actions-count">0 项</span>
+            </div>
+            <div class="action-list" id="studio-actions-list"></div>
+          </div>
+
           <div class="card" id="selected-element-card">
             <div class="card-title">选中元素</div>
             <div class="muted">点击左侧模型树或画布中的任意元素，可在此查看详情与受控标量参数。</div>
@@ -105,7 +113,18 @@
               <span class="card-title">Judge 需求验证叠加</span>
               <span class="pill" id="judge-overall-pill">NOT_RUN</span>
             </div>
+            <div class="stale-banner" id="judge-stale-banner" hidden>
+              模型已修改，当前仿真判读已过期（stale），请重新确认并运行仿真。
+            </div>
             <div id="judge-content" class="quality-body"></div>
+          </div>
+
+          <div class="card" id="artifacts-card" hidden>
+            <div class="card-header-row">
+              <span class="card-title">离线产物预览</span>
+              <span class="muted" id="artifacts-count">0 项</span>
+            </div>
+            <div id="artifacts-content" class="artifacts-list"></div>
           </div>
 
           <div class="card" id="eids-card">
@@ -175,6 +194,40 @@
       <div class="modal-footer">
         <button class="btn" id="btn-export-close" type="button">关闭</button>
         <button class="btn btn-accent" id="btn-export-run" type="button">开始导出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulation Human Confirmation Modal -->
+  <div class="modal-backdrop" id="sim-confirm-modal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="sim-confirm-title">
+      <div class="modal-header">
+        <h3 id="sim-confirm-title">确认模型正本并运行仿真</h3>
+      </div>
+      <div class="modal-body">
+        <p class="modal-warn" id="sim-confirm-message">
+          当前模型版本尚未人工确认。继续前将锁存当前 model.sysml SHA-256 确认收据，随后执行仿真。
+        </p>
+        <div class="detail-kv" id="sim-confirm-meta"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-sim-confirm-cancel" type="button">取消</button>
+        <button class="btn btn-primary" id="btn-sim-confirm-ok" type="button">人工确认并运行仿真</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Artifact Zoom Lightbox Modal -->
+  <div class="modal-backdrop" id="artifact-modal" hidden>
+    <div class="modal-dialog modal-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="artifact-modal-title">
+      <div class="modal-header">
+        <h3 id="artifact-modal-title">离线产物预览</h3>
+      </div>
+      <div class="modal-body artifact-modal-body">
+        <img id="artifact-modal-img" alt="离线产物放大预览" class="artifact-modal-img">
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-artifact-close" type="button">关闭</button>
       </div>
     </div>
   </div>

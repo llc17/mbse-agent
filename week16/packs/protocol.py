@@ -373,6 +373,32 @@ class EidsPolicyAwarePack(Protocol):
         ...
 
 
+@runtime_checkable
+class StudioExtensionPack(Protocol):
+    """Optional capability sub-protocol for declarative Studio actions & whitelisted read-only artifacts."""
+
+    def list_studio_actions(self, project_dir: Path) -> list[dict[str, Any]]:
+        ...
+
+    def run_studio_action(
+        self,
+        project_dir: Path,
+        action_id: str,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        ...
+
+    def list_studio_artifacts(self, project_dir: Path) -> list[dict[str, Any]]:
+        ...
+
+    def read_studio_artifact(
+        self,
+        project_dir: Path,
+        artifact_id: str,
+    ) -> tuple[bytes, str] | None:
+        ...
+
+
 __all__ = [
     "AssembleStatus",
     "CommandSpec",
@@ -402,6 +428,7 @@ __all__ = [
     "SpecReadResult",
     "StageStatus",
     "StudioBackendKind",
+    "StudioExtensionPack",
     "SysmlBuildResult",
     "VALID_ASSEMBLE_STATUSES",
     "VALID_CONFIRM_STATUSES",

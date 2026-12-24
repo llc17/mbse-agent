@@ -1,0 +1,764 @@
+{
+  "schema_version": "v15-uav-kits-1.0",
+  "catalog_stage": "M2_Step4_expanded_3kits_5lipo",
+  "verified_date": "2026-12-24",
+  "frozen_l0_sha256": "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9",
+  "frozen_m2_l0_bundle": {
+    "freeze_timestamp": "2026-12-24T11:05:00+08:00",
+    "freeze_stage": "M2_Step1_pre_OMC",
+    "m0_frozen_l0_sha256_ref": "fe0c6b6d7d5e980f52d67b9d335e4836b047ad4f8c7fb143a30381d89ab71007",
+    "note": "Frozen BEFORE any M2 OpenModelica run; post-hoc L0 parameter tuning is strictly prohibited.",
+    "l0_assumptions": {
+      "environment": {
+        "g_mps2": 9.80665,
+        "rho_air_kg_m3": 1.225,
+        "origin": "L0_standard_sea_level_m0"
+      },
+      "battery_defaults": {
+        "chemistry_required": "LiPo",
+        "initial_soc": 1.0,
+        "usable_capacity_ratio": 0.95,
+        "ocv_cell_soc_breakpoints": [
+          0.0,
+          0.05,
+          0.1,
+          0.15,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          0.95,
+          1.0
+        ],
+        "ocv_cell_voltage_v": [
+          3.0,
+          3.45,
+          3.61,
+          3.69,
+          3.73,
+          3.77,
+          3.8,
+          3.84,
+          3.87,
+          3.95,
+          4.02,
+          4.11,
+          4.15,
+          4.2
+        ],
+        "r_pack_l0_4s_5000_ohm": 0.05,
+        "r_pack_l0_6s_10000_loop_overhead_ohm": 0.015,
+        "origin": "L0_m0_frozen_lipo_model"
+      },
+      "airframe_l0_family": {
+        "formula": "dry_mass = center_mass_ref*(wb/wb_ref)^center_exp + n_rotors*(wb/2)*arm_mass_per_m*(wb/wb_ref)^arm_exp; cd_a = cd_a_ref*(wb/wb_ref)^cd_a_exp*(1 + extra_rotor*(n_rotors-4))",
+        "anchor_note": "Anchored identically to Holybro S500 V2 X4 (wheelbase=0.48m -> dry_mass=0.390kg, cd_a=0.060m2)",
+        "ref_wheelbase_m": 0.48,
+        "center_mass_ref_kg": 0.21,
+        "center_mass_exp": 1.25,
+        "arm_mass_per_m_kg": 0.1875,
+        "arm_mass_scale_exp": 0.5,
+        "cd_a_ref_m2": 0.06,
+        "cd_a_wheelbase_exp": 1.35,
+        "cd_a_extra_rotor_factor": 0.08,
+        "origin": "L0_m2_parametric_airframe_family"
+      },
+      "avionics_default": {
+        "fc_model": "Pixhawk 6C + M10 GPS + SiK Telemetry Radio",
+        "fc_mass_kg": 0.088,
+        "avionics_power_w": 8.0,
+        "origin": "L0_m0_frozen_s500_avionics"
+      },
+      "mission_kinematics": {
+        "v_climb_mps": 2.5,
+        "v_descent_mps": 1.5,
+        "a_z_max_mps2": 1.5,
+        "a_x_max_mps2": 2.0,
+        "origin": "L0_m0_frozen_mission_kinematics"
+      },
+      "propulsion_and_redlines": {
+        "eta_prop_em_incremental": 0.65,
+        "descent_power_min_ratio": 0.85,
+        "v_extrap_warn_ratio": 0.85,
+        "redline_hard_floors": {
+          "min_twr": 1.5,
+          "min_soc_end": 0.1,
+          "v_cutoff_cell_v": 3.2
+        },
+        "redline_defaults": {
+          "min_twr": 2.0,
+          "min_soc_end": 0.2,
+          "v_cutoff_cell_v": 3.5
+        },
+        "kit_2_l0_paired_accessories": {
+          "prop_15x5cf_mass_kg": 0.025,
+          "esc_6s_40a_cont_a": 40.0,
+          "esc_6s_40a_burst_a": 60.0,
+          "esc_6s_40a_mass_kg": 0.04,
+          "pdb_6s_120a_cont_a": 120.0,
+          "pdb_6s_120a_burst_a": 180.0,
+          "pdb_6s_120a_mass_kg": 0.065
+        }
+      }
+    },
+    "demo_cases": {
+      "demo_pass_4s_x4": {
+        "description": "正常巡检工况（M0 Case A 等效）：4S 10 寸 X4 + 0.30 kg 载荷 / 600 m 单程，上下界稳定 PASS（0 WARN）",
+        "payload_mass_kg": 0.3,
+        "range_oneway_m": 600.0,
+        "cruise_alt_m": 30.0,
+        "target_hover_s": 180.0,
+        "cruise_speed_mps": 8.0,
+        "min_twr": 2.0,
+        "min_soc_end": 0.2,
+        "v_cutoff_cell_v": 3.5,
+        "rotor_config": "X4",
+        "kit_id": "kit_4s_10in_light",
+        "battery_id": "gens_ace_4s_5000mah_45c",
+        "wheelbase_m": 0.48
+      },
+      "demo_dynamic_trap_4s_x4": {
+        "description": "动态压降陷阱（M0 Case B 等效）：4S 10 寸 X4 + 1.00 kg 载荷 / 1350 m 单程，静态看似够但动态欠压 FAIL；换档 6S 15 寸 + 6S 10Ah 派生 v2 翻绿 PASS",
+        "payload_mass_kg": 1.0,
+        "range_oneway_m": 1350.0,
+        "cruise_alt_m": 40.0,
+        "target_hover_s": 180.0,
+        "cruise_speed_mps": 9.0,
+        "min_twr": 2.0,
+        "min_soc_end": 0.2,
+        "v_cutoff_cell_v": 3.5,
+        "rotor_config": "X4",
+        "kit_id": "kit_4s_10in_light",
+        "battery_id": "gens_ace_4s_5000mah_45c",
+        "wheelbase_m": 0.48
+      },
+      "demo_collapse_r6_probe": {
+        "description": "显式电压崩溃 R6 拦截探针：4S 10 寸 X4 + 1.60 kg 载荷 + 高内阻电池覆写（0.115 Ohm）触发 delta<=1e-3 提前终止，验证 R6=FAIL 防误判 PASS",
+        "payload_mass_kg": 1.6,
+        "range_oneway_m": 300.0,
+        "cruise_alt_m": 20.0,
+        "target_hover_s": 60.0,
+        "cruise_speed_mps": 6.0,
+        "min_twr": 1.5,
+        "min_soc_end": 0.1,
+        "v_cutoff_cell_v": 3.2,
+        "rotor_config": "X4",
+        "kit_id": "kit_4s_10in_light",
+        "battery_id": "gens_ace_4s_5000mah_45c",
+        "wheelbase_m": 0.48,
+        "override_r_pack_ohm": 0.115
+      },
+      "demo_synthetic_override_pass": {
+        "description": "合成真件覆写翻绿演示（synthetic_fixture）：在动态陷阱工况上导入低内阻/高容量 4S 真件电池覆写（rPackOhm=0.022, capacityAh=5.5），派生 v2 后翻绿 PASS",
+        "base_case": "demo_dynamic_trap_4s_x4",
+        "fixture_kind": "synthetic_fixture",
+        "battery_override": {
+          "rPackOhm": 0.022,
+          "capacityAh": 5.5,
+          "massKg": 0.5
+        }
+      }
+    }
+  },
+  "kits": [
+    {
+      "kit_id": "kit_4s_10in_light",
+      "tier_rank": 1,
+      "label": "档位 1 · 4S 10寸轻载巡检套件 (2216 920KV + 1045 + 20A ESC)",
+      "rated_cells": 4,
+      "default_battery_id": "gens_ace_4s_5000mah_45c",
+      "l1_coverage": "motor_prop_esc_pdb_L1_airframe_benchmark_S500V2",
+      "whole_aircraft_benchmark": "Holybro S500 V2 Dev Kit (hover cutoff-A error 9.57% in M0)",
+      "verified_date": "2026-12-23",
+      "primary_urls": [
+        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-266/pdf/ligpower_airgear_450ii_combo_set_multi_rotor_uav_p_datasheet.pdf",
+        "https://holybro.com/products/s500-v2-development-kit"
+      ],
+      "source_note": "同规格替代公开实测数据（Holybro 官网未发布 2216-920KV 拉力表，采用同规格 2216 920KV + 1045 桨 @ 4S 16V 公开官方数据手册替代）",
+      "recommended_wheelbase_m": {
+        "X4": 0.48,
+        "X6": 0.6
+      },
+      "motor": {
+        "model": "T-Motor / Ligpower AIR2216II-KV920",
+        "kv": 920.0,
+        "v_ref_v": 16.0,
+        "max_power_w": 272.0,
+        "mass_kg": 0.064,
+        "origin_level": "L1",
+        "origin_ref": "air2216ii_920kv_robotshop_pdf"
+      },
+      "propeller": {
+        "model": "T1045 (10x4.5 inch Nylon+Glass fiber)",
+        "diameter_m": 0.254,
+        "pitch_m": 0.1143,
+        "mass_kg": 0.013,
+        "origin_level": "L1",
+        "origin_ref": "t1045_robotshop_pdf"
+      },
+      "esc": {
+        "model": "Holybro BLHeli S 20A / AIR 20A",
+        "cont_current_max_a": 20.0,
+        "burst_current_max_a": 30.0,
+        "cells_min": 2,
+        "cells_max": 4,
+        "mass_kg": 0.021,
+        "origin_level": "L1",
+        "origin_ref": "holybro_s500_v2_and_air20a"
+      },
+      "pdb": {
+        "model": "Holybro S500 V2 PDB + PM02 V3",
+        "cont_current_max_a": 60.0,
+        "burst_current_max_a": 100.0,
+        "cells_min": 2,
+        "cells_max": 6,
+        "mass_kg": 0.045,
+        "origin_level": "L1",
+        "origin_ref": "holybro_s500_v2_pdb",
+        "mass_origin_level": "L0",
+        "mass_origin_ref": "holybro_s500_v2_bom_split"
+      },
+      "bench_points": [
+        {
+          "throttle_pct": 30,
+          "voltage_v": 16.0,
+          "thrust_g": 210,
+          "torque_nm": 0.03,
+          "current_a": 1.44,
+          "rpm": 4042,
+          "power_w": 23.0,
+          "eff_g_per_w": 9.12
+        },
+        {
+          "throttle_pct": 35,
+          "voltage_v": 16.0,
+          "thrust_g": 259,
+          "torque_nm": 0.04,
+          "current_a": 1.87,
+          "rpm": 4469,
+          "power_w": 30.0,
+          "eff_g_per_w": 8.67
+        },
+        {
+          "throttle_pct": 40,
+          "voltage_v": 16.0,
+          "thrust_g": 309,
+          "torque_nm": 0.05,
+          "current_a": 2.29,
+          "rpm": 4855,
+          "power_w": 37.0,
+          "eff_g_per_w": 8.45
+        },
+        {
+          "throttle_pct": 45,
+          "voltage_v": 16.0,
+          "thrust_g": 373,
+          "torque_nm": 0.05,
+          "current_a": 2.86,
+          "rpm": 5301,
+          "power_w": 46.0,
+          "eff_g_per_w": 8.15
+        },
+        {
+          "throttle_pct": 50,
+          "voltage_v": 16.0,
+          "thrust_g": 447,
+          "torque_nm": 0.06,
+          "current_a": 3.6,
+          "rpm": 5780,
+          "power_w": 58.0,
+          "eff_g_per_w": 7.76
+        },
+        {
+          "throttle_pct": 55,
+          "voltage_v": 16.0,
+          "thrust_g": 536,
+          "torque_nm": 0.08,
+          "current_a": 4.53,
+          "rpm": 6298,
+          "power_w": 72.0,
+          "eff_g_per_w": 7.39
+        },
+        {
+          "throttle_pct": 60,
+          "voltage_v": 16.0,
+          "thrust_g": 628,
+          "torque_nm": 0.09,
+          "current_a": 5.61,
+          "rpm": 6800,
+          "power_w": 90.0,
+          "eff_g_per_w": 7.01
+        },
+        {
+          "throttle_pct": 65,
+          "voltage_v": 16.0,
+          "thrust_g": 729,
+          "torque_nm": 0.1,
+          "current_a": 6.78,
+          "rpm": 7281,
+          "power_w": 108.0,
+          "eff_g_per_w": 6.73
+        },
+        {
+          "throttle_pct": 70,
+          "voltage_v": 16.0,
+          "thrust_g": 814,
+          "torque_nm": 0.11,
+          "current_a": 7.92,
+          "rpm": 7679,
+          "power_w": 126.0,
+          "eff_g_per_w": 6.44
+        },
+        {
+          "throttle_pct": 75,
+          "voltage_v": 16.0,
+          "thrust_g": 906,
+          "torque_nm": 0.12,
+          "current_a": 9.2,
+          "rpm": 8096,
+          "power_w": 147.0,
+          "eff_g_per_w": 6.18
+        },
+        {
+          "throttle_pct": 80,
+          "voltage_v": 16.0,
+          "thrust_g": 993,
+          "torque_nm": 0.14,
+          "current_a": 10.59,
+          "rpm": 8468,
+          "power_w": 169.0,
+          "eff_g_per_w": 5.88
+        },
+        {
+          "throttle_pct": 85,
+          "voltage_v": 16.0,
+          "thrust_g": 1087,
+          "torque_nm": 0.15,
+          "current_a": 12.11,
+          "rpm": 8867,
+          "power_w": 193.0,
+          "eff_g_per_w": 5.65
+        },
+        {
+          "throttle_pct": 90,
+          "voltage_v": 16.0,
+          "thrust_g": 1191,
+          "torque_nm": 0.16,
+          "current_a": 13.81,
+          "rpm": 9257,
+          "power_w": 219.0,
+          "eff_g_per_w": 5.43
+        },
+        {
+          "throttle_pct": 95,
+          "voltage_v": 16.0,
+          "thrust_g": 1289,
+          "torque_nm": 0.18,
+          "current_a": 15.68,
+          "rpm": 9675,
+          "power_w": 249.0,
+          "eff_g_per_w": 5.18
+        },
+        {
+          "throttle_pct": 100,
+          "voltage_v": 16.0,
+          "thrust_g": 1332,
+          "torque_nm": 0.18,
+          "current_a": 16.37,
+          "rpm": 9857,
+          "power_w": 260.0,
+          "eff_g_per_w": 5.13
+        }
+      ]
+    },
+    {
+      "kit_id": "kit_6s_15in_medium",
+      "tier_rank": 2,
+      "label": "档位 2 · 6S 15寸中载行业套件 (T-Motor MN4014 KV330 + 15x5 CF + 40A ESC)",
+      "rated_cells": 6,
+      "default_battery_id": "tattu_plus_6s_10000mah_25c",
+      "l1_coverage": "motor_prop_thrust_curve_L1_esc_pdb_prop_mass_L0",
+      "whole_aircraft_benchmark": "none_component_level_only",
+      "verified_date": "2026-12-23",
+      "primary_urls": [
+        "https://store.tmotor.com/cn/product/mn4014-kv330-motor-navigator-type.html",
+        "https://www.dronivo.de/T-Motor-MN4014-Brushless-Electric-Motor",
+        "https://www.heliengadin.com/products/tmotor-mn4010-multirotor-fixed-wing-uav-motor-kv370-kv475-kv580-copia-1"
+      ],
+      "source_note": "T-Motor 原厂公开测试表（全网官方与授权分销商均为 5 点表，测试电压 22.2V；本级距仅验证单件层，无整机对标；注：store.tmotor.com/cn 详情页将最大持续功率误印为 104W，授权分销商 dronivo.de 与 heliengadin.com 均核实为 750W）",
+      "recommended_wheelbase_m": {
+        "X4": 0.68,
+        "X6": 0.9
+      },
+      "motor": {
+        "model": "T-Motor MN4014 KV330 (Navigator Series, Report NO. MN.00026)",
+        "kv": 330.0,
+        "v_ref_v": 22.2,
+        "max_power_w": 750.0,
+        "mass_kg": 0.171,
+        "origin_level": "L1",
+        "origin_ref": "tmotor_mn4014_kv330_report_mn00026"
+      },
+      "propeller": {
+        "model": "T-MOTOR 15*5CF (15x5 inch Carbon Fiber)",
+        "diameter_m": 0.381,
+        "pitch_m": 0.127,
+        "mass_kg": 0.025,
+        "origin_level": "L1",
+        "origin_ref": "tmotor_15x5cf_geometry_l0_mass",
+        "mass_origin_level": "L0",
+        "mass_origin_ref": "l0_15in_cf_prop_mass"
+      },
+      "esc": {
+        "model": "L0 配套 6S 40A 工业电调",
+        "cont_current_max_a": 40.0,
+        "burst_current_max_a": 60.0,
+        "cells_min": 3,
+        "cells_max": 6,
+        "mass_kg": 0.04,
+        "origin_level": "L0",
+        "origin_ref": "l0_paired_6s_40a_esc"
+      },
+      "pdb": {
+        "model": "L0 配套 6S 120A 持续 / 180A 峰值分电板",
+        "cont_current_max_a": 120.0,
+        "burst_current_max_a": 180.0,
+        "cells_min": 3,
+        "cells_max": 6,
+        "mass_kg": 0.065,
+        "origin_level": "L0",
+        "origin_ref": "l0_paired_6s_120a_pdb",
+        "mass_origin_level": "L0",
+        "mass_origin_ref": "l0_paired_6s_120a_pdb"
+      },
+      "bench_points": [
+        {
+          "throttle_pct": 50,
+          "voltage_v": 22.2,
+          "thrust_g": 830,
+          "current_a": 3.6,
+          "rpm": 3900,
+          "power_w": 79.92,
+          "eff_g_per_w": 10.39
+        },
+        {
+          "throttle_pct": 65,
+          "voltage_v": 22.2,
+          "thrust_g": 1150,
+          "current_a": 5.9,
+          "rpm": 4600,
+          "power_w": 130.98,
+          "eff_g_per_w": 8.78
+        },
+        {
+          "throttle_pct": 75,
+          "voltage_v": 22.2,
+          "thrust_g": 1430,
+          "current_a": 7.8,
+          "rpm": 5100,
+          "power_w": 173.16,
+          "eff_g_per_w": 8.26
+        },
+        {
+          "throttle_pct": 85,
+          "voltage_v": 22.2,
+          "thrust_g": 1690,
+          "current_a": 10.1,
+          "rpm": 5600,
+          "power_w": 224.22,
+          "eff_g_per_w": 7.54
+        },
+        {
+          "throttle_pct": 100,
+          "voltage_v": 22.2,
+          "thrust_g": 1920,
+          "current_a": 11.9,
+          "rpm": 6000,
+          "power_w": 264.18,
+          "eff_g_per_w": 7.27
+        }
+      ]
+    },
+    {
+      "kit_id": "kit_6s_18in_heavy",
+      "tier_rank": 3,
+      "label": "档位 3 · 6S 18寸重载行业套件 (T-Motor U7 V2.0 KV280 + P18x6.1 CF + FLAME 70A LV 60A ESC)",
+      "rated_cells": 6,
+      "default_battery_id": "tattu_6s_22000mah_30c",
+      "l1_coverage": "motor_prop_esc_L1_pdb_airframe_L0",
+      "whole_aircraft_benchmark": "none_component_level_only",
+      "verified_date": "2026-12-24",
+      "primary_urls": [
+        "https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-285/pdf/ligpower_u7_v2_0_kv280_industrial_uav_motor_for_10_datasheet.pdf",
+        "https://store.tmotor.com/product/polish-carbon-fiber-18x6_1-prop.html",
+        "https://cdn.robotshop.com/media/t/tmo/rb-tmo-89/pdf/t-motor-60a-esc.pdf"
+      ],
+      "source_note": "2026-12-24 浏览器逐项核实一手官方资料：① 电机 T-Motor/Ligpower U7 V2.0 KV280（RobotShop 官方 PDF 数据手册，24V/6S 搭配 LIGPOWER 18*6.1CF 7 点完整实测拉力表，空机重 255g / 含 750mm 16# 线重 317g，保守采用含线 0.317kg，180s 最大持续电流 35A / 最大持续功率 800W，内阻 71mΩ，3-8S）；② 螺旋桨 T-Motor P18*6.1 CF（store.tmotor.com 原始商品页核实 18x6.1 英寸 / 457.2x154.9mm，单桨重 31.5±1.5g，L1）；③ 电调 T-Motor FLAME 70A LV（RobotShop 官方 USER GUIDE PDF p.3 规格表原字印刷 Continuous Current 60A / Peak 80A(10s) / 4-6S / 55g，保守采用表中 60A 持续额定，L1）；④ 分电板与参数化机架为 L0；本级距仅单件层 L1 核实，无整机对标。",
+      "recommended_wheelbase_m": {
+        "X4": 0.8,
+        "X6": 1.1
+      },
+      "motor": {
+        "model": "T-Motor / Ligpower U7 V2.0 KV280",
+        "kv": 280.0,
+        "v_ref_v": 24.0,
+        "max_power_w": 800.0,
+        "mass_kg": 0.317,
+        "origin_level": "L1",
+        "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf"
+      },
+      "propeller": {
+        "model": "T-MOTOR P18*6.1 CF (18x6.1 inch Polished Carbon Fiber)",
+        "diameter_m": 0.4572,
+        "pitch_m": 0.15494,
+        "mass_kg": 0.0315,
+        "origin_level": "L1",
+        "origin_ref": "tmotor_p18x6p1_cf_official_store"
+      },
+      "esc": {
+        "model": "T-Motor FLAME 70A LV (4-6S, 60A Cont / 80A Peak)",
+        "cont_current_max_a": 60.0,
+        "burst_current_max_a": 80.0,
+        "cells_min": 4,
+        "cells_max": 6,
+        "mass_kg": 0.055,
+        "origin_level": "L1",
+        "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf"
+      },
+      "pdb": {
+        "model": "L0 配套 6S 160A 持续 / 240A 峰值重载分电板",
+        "cont_current_max_a": 160.0,
+        "burst_current_max_a": 240.0,
+        "cells_min": 3,
+        "cells_max": 6,
+        "mass_kg": 0.085,
+        "origin_level": "L0",
+        "origin_ref": "l0_paired_6s_160a_pdb",
+        "mass_origin_level": "L0",
+        "mass_origin_ref": "l0_paired_6s_160a_pdb"
+      },
+      "bench_points": [
+        {
+          "throttle_pct": 50,
+          "voltage_v": 24.0,
+          "thrust_g": 980,
+          "torque_nm": 0.221,
+          "current_a": 3.5,
+          "rpm": 3133,
+          "power_w": 84.0,
+          "eff_g_per_w": 11.67
+        },
+        {
+          "throttle_pct": 55,
+          "voltage_v": 24.0,
+          "thrust_g": 1191,
+          "torque_nm": 0.266,
+          "current_a": 4.6,
+          "rpm": 3432,
+          "power_w": 110.0,
+          "eff_g_per_w": 10.79
+        },
+        {
+          "throttle_pct": 60,
+          "voltage_v": 24.0,
+          "thrust_g": 1405,
+          "torque_nm": 0.312,
+          "current_a": 5.8,
+          "rpm": 3707,
+          "power_w": 139.0,
+          "eff_g_per_w": 10.09
+        },
+        {
+          "throttle_pct": 65,
+          "voltage_v": 24.0,
+          "thrust_g": 1662,
+          "torque_nm": 0.365,
+          "current_a": 7.3,
+          "rpm": 4017,
+          "power_w": 175.0,
+          "eff_g_per_w": 9.49
+        },
+        {
+          "throttle_pct": 75,
+          "voltage_v": 24.0,
+          "thrust_g": 2108,
+          "torque_nm": 0.459,
+          "current_a": 10.3,
+          "rpm": 4538,
+          "power_w": 247.0,
+          "eff_g_per_w": 8.53
+        },
+        {
+          "throttle_pct": 85,
+          "voltage_v": 24.0,
+          "thrust_g": 2634,
+          "torque_nm": 0.57,
+          "current_a": 14.2,
+          "rpm": 5051,
+          "power_w": 341.0,
+          "eff_g_per_w": 7.73
+        },
+        {
+          "throttle_pct": 100,
+          "voltage_v": 24.0,
+          "thrust_g": 3303,
+          "torque_nm": 0.715,
+          "current_a": 20.5,
+          "rpm": 5680,
+          "power_w": 492.0,
+          "eff_g_per_w": 6.71
+        }
+      ]
+    }
+  ],
+  "batteries": [
+    {
+      "battery_id": "tattu_4s_3700mah_45c",
+      "label": "Tattu 3700mAh 4S 45C 14.8V LiPo (XT60 / UAV Classic)",
+      "chemistry": "LiPo",
+      "cells": 4,
+      "nominal_voltage_v": 14.8,
+      "capacity_ah": 3.7,
+      "energy_wh": 54.76,
+      "cont_c_rate": 45.0,
+      "max_cont_current_a": null,
+      "max_pulse_current_a": null,
+      "mass_kg": 0.361,
+      "mass_tol_g": 20,
+      "r_pack_ohm": 0.06,
+      "r_pack_origin_level": "L0",
+      "r_pack_origin_ref": "l0_4s_3700mah_loop_60mohm",
+      "usable_capacity_ratio": 0.95,
+      "connector": "XT60",
+      "sku": "TAA37004S45X6",
+      "part_number": "TA-45C-3700-4S1P-XT60",
+      "verified_date": "2026-12-24",
+      "primary_urls": [
+        "https://genstattu.com/tattu-3700mah-45c-4s1p-lipo-battery-pack-with-xt60-plug.html"
+      ],
+      "origin_level": "L1",
+      "origin_ref": "tattu_4s_3700mah_45c_genstattu",
+      "source_note": "2026-12-24 浏览器打开 genstattu.com 原始商品页逐项核实：3700mAh / 4S1P 14.8V / 45C / Net Weight 361g±20g / XT60 / 136.0x44.0x29.0mm / SKU TAA37004S45X6；页面未公布能量 Wh（按 14.8V×3.7Ah=54.76Wh 计算）、未公布整包电流上限（按电芯 45C=166.5A 校核）、未公布内阻；整回路等效内阻取 L0 假设 60mΩ。"
+    },
+    {
+      "battery_id": "gens_ace_4s_5000mah_45c",
+      "label": "Gens ace 5000mAh 4S 45C 14.8V LiPo (Deans/Air Classic)",
+      "chemistry": "LiPo",
+      "cells": 4,
+      "nominal_voltage_v": 14.8,
+      "capacity_ah": 5.0,
+      "energy_wh": 74.0,
+      "cont_c_rate": 45.0,
+      "max_cont_current_a": null,
+      "max_pulse_current_a": null,
+      "mass_kg": 0.48,
+      "mass_tol_g": 20,
+      "r_pack_ohm": 0.05,
+      "r_pack_origin_level": "L0",
+      "r_pack_origin_ref": "frozen_m0_4s_loop_50mohm",
+      "usable_capacity_ratio": 0.95,
+      "connector": "Deans",
+      "sku": "GEA4S500045D",
+      "part_number": "GA-B-45C-5000-4S1P-Deans",
+      "verified_date": "2026-12-23",
+      "primary_urls": [
+        "https://genstattu.com/gens-ace-5000mah-4s-45c-14-8v-lipo-battery-pack-with-dean-plug/"
+      ],
+      "origin_level": "L1",
+      "origin_ref": "gens_ace_4s_5000mah_45c_genstattu",
+      "source_note": "官方页面均未标明单节或整包内阻；电池质量以 480g 为 L1/典型基准，轻/重包区间与整包等效内阻均作为 L0 前置冻结并做 0.5x-2.0x 扫频。"
+    },
+    {
+      "battery_id": "tattu_plus_6s_10000mah_25c",
+      "label": "Tattu Plus 10000mAh 6S 25C 22.2V LiPo (AS150+XT150)",
+      "chemistry": "LiPo",
+      "cells": 6,
+      "nominal_voltage_v": 22.2,
+      "capacity_ah": 10.0,
+      "energy_wh": 222.0,
+      "cont_c_rate": 25.0,
+      "max_cont_current_a": 80.0,
+      "max_pulse_current_a": 120.0,
+      "mass_kg": 1.517,
+      "mass_tol_g": 20,
+      "r_pack_ohm": 0.03,
+      "r_pack_spec_cell_mohm": 15.0,
+      "r_pack_origin_level": "L0",
+      "r_pack_origin_ref": "tattu_plus_15mohm_spec_plus_15mohm_l0_harness",
+      "usable_capacity_ratio": 0.95,
+      "connector": "AS150+XT150",
+      "sku": "TAA10K6SP25AX",
+      "part_number": "TA-P2-25C-10000-6S1P-AS150",
+      "verified_date": "2026-12-24",
+      "primary_urls": [
+        "https://genstattu.com/tattu-plus-22-2v-25c-6s-liPo-battery-10000-mah-with-as150-xt150-plug.html",
+        "https://genstattu.com/tattu-plus-22-2v-25c-10000mah-6s-lipo-smart-battery-pack-with-ec5-plug.html"
+      ],
+      "origin_level": "L1",
+      "origin_ref": "tattu_plus_6s_10000mah_25c_genstattu",
+      "source_note": "2026-12-24 浏览器打开 genstattu.com 原始商品页逐项核实：10000mAh / 6S 22.2V / 222Wh / 25C / Max Cont 80A / Pulse 120A / Net Weight 1517g±20g / Internal Resistance ≤15mΩ（硬壳 BMS 版）；整回路等效内阻取 15mΩ + 15mΩ 线束分电板 L0 裕量 = 30mΩ。"
+    },
+    {
+      "battery_id": "tattu_6s_16000mah_30c",
+      "label": "Tattu 16000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)",
+      "chemistry": "LiPo",
+      "cells": 6,
+      "nominal_voltage_v": 22.2,
+      "capacity_ah": 16.0,
+      "energy_wh": 355.2,
+      "cont_c_rate": 30.0,
+      "max_cont_current_a": 60.0,
+      "max_pulse_current_a": 90.0,
+      "mass_kg": 1.988,
+      "mass_tol_g": 20,
+      "r_pack_ohm": 0.021,
+      "r_pack_spec_cell_mohm": 6.0,
+      "r_pack_origin_level": "L0",
+      "r_pack_origin_ref": "tattu_16ah_6mohm_spec_plus_15mohm_l0_harness",
+      "usable_capacity_ratio": 0.95,
+      "connector": "XT90-S",
+      "sku": "TAA160006S30X",
+      "part_number": "TA-30C-16000-6S1P-XT90",
+      "verified_date": "2026-12-24",
+      "primary_urls": [
+        "https://genstattu.com/ta-30c-16000-6s1p-xt90.html"
+      ],
+      "origin_level": "L1",
+      "origin_ref": "tattu_6s_16000mah_30c_genstattu",
+      "source_note": "2026-12-24 浏览器打开 genstattu.com 原始商品页逐项核实：16000mAh / 6S1P 22.2V / 355.2Wh / 电芯 30C / 整包 Max Cont 60A / Max Pulse 90A / Net Weight 1988g±20g / Internal Resistance ≤6mΩ / XT90-S / SKU TAA160006S30X（注：规格表尺寸 190x76x65mm 与描述 192x76x65mm 差 2mm）；整回路等效内阻取官方 ≤6mΩ + 15mΩ 线束分电板 L0 裕量 = 21mΩ。"
+    },
+    {
+      "battery_id": "tattu_6s_22000mah_30c",
+      "label": "Tattu 22000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)",
+      "chemistry": "LiPo",
+      "cells": 6,
+      "nominal_voltage_v": 22.2,
+      "capacity_ah": 22.0,
+      "energy_wh": 488.4,
+      "cont_c_rate": 30.0,
+      "max_cont_current_a": 100.0,
+      "max_pulse_current_a": 130.0,
+      "mass_kg": 2.46,
+      "mass_tol_g": 20,
+      "r_pack_ohm": 0.021,
+      "r_pack_spec_cell_mohm": 6.0,
+      "r_pack_origin_level": "L0",
+      "r_pack_origin_ref": "tattu_22ah_6mohm_spec_plus_15mohm_l0_harness",
+      "usable_capacity_ratio": 0.95,
+      "connector": "XT90-S",
+      "sku": "TAA220006S30X",
+      "part_number": "TA-30C-22000-6S1P-XT90",
+      "verified_date": "2026-12-24",
+      "primary_urls": [
+        "https://genstattu.com/tattu-22-2v-30c-6s-22000mah-lipo-battery-with-xt90-s-plug-for-uav.html"
+      ],
+      "origin_level": "L1",
+      "origin_ref": "tattu_6s_22000mah_30c_genstattu",
+      "source_note": "2026-12-24 浏览器打开 genstattu.com 原始商品页逐项核实：22000mAh / 6S1P 22.2V / 488.4Wh / 电芯 30C / 整包 Max Cont 100A / Max Pulse 130A / Net Weight 2460g±20g / Internal Resistance ≤6mΩ / 206x91x61mm / SKU TAA220006S30X（注：页面明确说明 30C 为电芯倍率、整包以 100A 持续 / 130A 脉冲为准；标题与型号标 XT90-S 而规格表标 AS150+XT150）；整回路等效内阻取官方 ≤6mΩ + 15mΩ 线束分电板 L0 裕量 = 21mΩ。"
+    }
+  ]
+}

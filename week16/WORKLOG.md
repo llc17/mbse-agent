@@ -255,3 +255,24 @@
   - `python -X utf8 -B -m unittest discover -s tests -v`：**`152 / 152 PASS`（0 跳过，292.034 s）**；
   - `node --check studio_assets/v15/app.js`：**OK**；
   - 只读红线：`git diff --stat 4fed257 -- week16/v14_sysml` 为空，`week15/`、`studio_assets/studio.html`、`studio_assets/studio.js` 零改动；隐私/密钥扫描 0 命中；已完成本地 `git commit`。
+
+## 2026-12-24 · 阶段 M2（Step 1–5）：2 号多旋翼无人机领域包落地、真实 OMC 验收与 0 代码改动扩档（163 离线 + 5 真 OMC 全绿，0 API）
+
+### 1. 通用底座极薄插槽（`mbse_core/` 与 `studio_assets/v15/`，无人机专属 0 行）
+- **`packs/protocol.py`**（`+27/-0`）：保持 `DomainPack` 原签名不变，新增可选 `@runtime_checkable` 子协议 `StudioExtensionPack`（`list_studio_actions` / `run_studio_action` / `list_studio_artifacts` / `read_studio_artifact`）。
+- **`mbse_core/` 三项口径精确量化（`git diff --numstat` 合计 `+310 / -3` 行）**：
+  1. **无人机专属逻辑**：**`0` 行**（正则零泄漏扫描 + 非无人机替身包 `_ThermalChamberDummyPack` 验证）；
+  2. **通用能力增量**：**`+235 / -1` 行**（`mbse_core/studio/adapter.py` `+111/-1` 增 `StudioExtensionPack` 检测与 `judge_stale` 过期态；`mbse_core/studio/server.py` `+124/-0` 增 `POST /api/action`、`GET /api/artifact/<id>` 强 CSP 响应头、`CONFIRMATION_REQUIRED` 人工确认事件与 `_sim_lock` 409 冲突保护）；
+  3. **暴露的底座缺陷修复**：**`+75 / -2` 行**（`mbse_core/runtime/omc_runner.py` `+71/-1` 自动注入 Windows OMC 运行时 DLL `PATH` 与跨目录 `-inputPath`/`-outputPath`；`mbse_core/studio/server.py` `+4/-1` 显式拒收 `POST /api/simulate` 中的 `overrides` 参数）。
+- **`studio_assets/v15/{index.html,app.js,style.css}`**（`+387/-2`）：纯数据驱动通用受控操作卡片、Judge 过期态提示条、`<img src="/api/artifact/<id>?sha=...">` 离线产物图预览与人工确认弹窗；`packs/bootstrap.py`（`+2/-0`）注册 `MultirotorUavPack()`，`v15.py` **0 行改动**。
+
+### 2. 多旋翼无人机领域包 `packs/multirotor_uav/` 与 0 代码改动扩档（Step 1–4）
+- **冻结基线与数据菜单（`kits.json` + `catalog.py`）**：Step 1 跑 OMC 前冻结 `frozen_m2_l0_bundle`（SHA-256 `94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9`，全程零漂移）。Step 4 仅追加数据至 `kits.json`（`catalog_stage = M2_Step4_expanded_3kits_5lipo`），验证 **Python 业务代码 0 行改动**即在全链路自动生效：
+  - **3 档动力套件**（全满足 NNLS `LOOCV ≤ 5%`）：`kit_4s_10in_light`（内点 LOOCV `3.137%`）、`kit_6s_15in_medium`（内点 `2.596%`）、新增 `kit_6s_18in_heavy`（T-Motor/Ligpower `U7 V2.0 KV280` 24V 7 点表 + `P18*6.1 CF` 单桨 31.5 g + `FLAME 70A LV` 官方表 60A/80A/55 g，`l1_coverage = motor_prop_esc_L1_pdb_airframe_L0`，内点 LOOCV **`2.587%`** / 全点 `3.722%`）；
+  - **5 款独立 LiPo 电池**（均严格 `chemistry = "LiPo"`，2026-12-24 逐页核实 `genstattu.com`）：`tattu_4s_3700mah_45c`（4S 3.7Ah 361 g）、`gens_ace_4s_5000mah_45c`（4S 5Ah 480 g）、`tattu_plus_6s_10000mah_25c`（6S 10Ah 1517 g）、`tattu_6s_16000mah_30c`（6S 16Ah 1988 g，60A/90A，IR ≤6 mΩ）、`tattu_6s_22000mah_30c`（6S 22Ah 2460 g，100A/130A，IR ≤6 mΩ）。
+- **全链路核心模块**：12 格安全任务表 `spec_io.py`（红线硬下限不可突破、防公式注入）、统一接口规则 `interface_rules.py` 与分层快筛 `preflight.py`（三类阻塞码）、自包含 SysML 生成与正本读回 `sysml_builder.py` / `derivation.py`（R1–R6 含 R6 任务完成防电压崩溃误判）、单机 eIDS 与 5-Sheet Excel 导出 `eids_rules.py`、确认门控真件覆写 `ids_override.py` 与不可变快照派生 `versions.py`（仅读唯一正本 `model.sysml`）、纯 Python RK4 求解器 `reference_solver.py` + 模板级缓存 OMC 批跑 `modelica_gen.py` / `simulator.py`（`sqrt(max(delta, 0.0))` + `0.05 s` 步长 + 动态 `stopTime`）、100% 只读定量诊断器 `diagnoser.py` 与离线 1–9 交互壳 `chat_shell.py`。
+
+### 3. M2 终验实测结果（Step 5，全程 0 API 费用）
+- **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py"`：**`163 / 163 PASS`（5 项 OMC 跳过，共 168 项，381.964 s，`exit 0`）**，覆盖 `tests/pack_compliance.py`（ELK 5/5 硬检）、非无人机替身包通用性测试、Step 4 扩档端到端单测及 152 项原有回归零退化；
+- **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`5 / 5 PASS`（99.411 s，`exit 0`）**，留档 `results/m2_omc_verification_report.json`（冷编译 `4.331 s`、热缓存命中 `warm_cache_hit=true` 且 `exe_mtime_unchanged=true`、6 组工况 R1–R6 与 RK4 100% 一致、20 组非崩溃场景 × 10 指标全局最大偏差 **`0.165906%` < 0.5%**、超 1800 s 动态 `stopTime` 与 R6 崩溃拦截均实测通过）；
+- **前端与红线门禁**：`node --check studio_assets/v15/app.js` **PASS**；`week16/v14_sysml/`、`week16/v15.py`、`studio_assets/studio.{html,js}`、`week15/`、`week14/` 100% 零改动；隐私/密钥/个人路径/敏感文件（`.env*`/`*.sqlite*`/`ids/`/`results/`/`projects/`）扫描 **0 命中**；等待用户确认后执行本地 `git commit`。

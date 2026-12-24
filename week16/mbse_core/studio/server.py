@@ -65,6 +65,8 @@ DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
 DEFAULT_MAX_HISTORY = 50
 DEFAULT_SSE_KEEPALIVE_INTERVAL_S = 15.0
 _SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_SAFE_ARTIFACT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -482,6 +484,7 @@ class GenericStudioSession:
                 caps["can_patch_scalars"] = False
                 caps["can_edit_struct"] = False
                 caps["can_simulate"] = False
+                caps["has_actions"] = False
             caps["readonly"] = self.readonly
             caps["readonly_reason"] = self.readonly_reason
             caps["can_undo"] = can_undo
@@ -525,7 +528,10 @@ class GenericStudioSession:
                 "layout_report": snap.layout_report,
                 "layout_overrides": self._layout_overrides,
                 "judge_overlay": snap.judge_overlay,
+                "judge_stale": bool(snap.judge_stale),
                 "eids_summary": snap.eids_summary,
+                "studio_actions": [] if self.readonly else list(snap.studio_actions),
+                "studio_artifacts": list(snap.studio_artifacts),
             }
 
     def apply_patch(
@@ -803,7 +809,73 @@ class GenericStudioSession:
             out["written_path"] = written_path
             return out
 
+    def execute_action(
+        self,
+        *,
+        action_id: str,
+        params: dict[str, Any] | None = None,
+        expected_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        clean_id = str(action_id or "").strip()
+        if not clean_id:
+            raise StudioBadRequestError("action_id 必须为非空字符串。")
+        with self._lock:
+            if self.readonly:
+                raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止执行受控操作。")
+            pre_sha = self._check_optimistic_lock(expected_sha256)
+
+        if not self._sim_lock.acquire(blocking=False):
+            raise StudioConflictError(
+                "仿真正在运行期间禁止执行受控操作，请等待仿真完成后重试。",
+                expected_sha256=pre_sha,
+                current_sha256=pre_sha,
+            )
+        try:
+            with self._lock:
+                self._check_optimistic_lock(expected_sha256)
+                res = self.adapter.execute_action(
+                    self.project_dir,
+                    clean_id,
+                    params=dict(params or {}),
+                )
+                if res.get("status") == "unsupported":
+                    return res
+                try:
+                    post_sha = self._current_disk_sha256()
+                except OSError:
+                    post_sha = pre_sha
+                if post_sha != pre_sha:
+                    self._undo_stack.clear()
+                    self._redo_stack.clear()
+                new_snap = self.reload()
+                self._broadcast(
+                    "state_changed",
+                    {
+                        "reason": "action",
+                        "action_id": clean_id,
+                        "source_sha256": new_snap.source_sha256,
+                    },
+                )
+                return {
+                    "status": res.get("status", "ok"),
+                    "action_id": clean_id,
+                    "result": res,
+                    "source_sha256": new_snap.source_sha256,
+                    "state": self.get_state_dict(),
+                }
+        finally:
+            self._sim_lock.release()
+
+    def read_artifact(self, artifact_id: str) -> tuple[bytes, str] | None:
+        clean_id = str(artifact_id or "").strip()
+        if not clean_id or not _SAFE_ARTIFACT_ID_RE.fullmatch(clean_id):
+            raise StudioBadRequestError(f"非法的产物 ID（仅限单段安全标识符）：{artifact_id!r}")
+        return self.adapter.read_artifact(self.project_dir, clean_id)
+
     def run_simulation(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        req_payload = dict(payload or {})
+        if "overrides" in req_payload:
+            raise StudioBadRequestError("POST /api/simulate 禁止传入 overrides 参数，仿真参数必须源自唯一正本 model.sysml。")
         with self._lock:
             if self.readonly:
                 raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止触发仿真。")
@@ -821,8 +893,9 @@ class GenericStudioSession:
                 expected_sha256=pre_sha,
                 current_sha256=pre_sha,
             )
+        self._broadcast("simulation_started", {"source_sha256": pre_sha})
         try:
-            sim_result = self.adapter.run_simulation(self.project_dir, payload=dict(payload or {}))
+            sim_result = self.adapter.run_simulation(self.project_dir, payload=req_payload)
         finally:
             self._sim_lock.release()
 
@@ -831,6 +904,17 @@ class GenericStudioSession:
                 return {
                     "status": sim_result.get("status", "ok"),
                     "simulation": sim_result,
+                }
+            if sim_result.get("status") == "CONFIRMATION_REQUIRED":
+                self._broadcast(
+                    "simulation_confirmation_required",
+                    {"source_sha256": self._snapshot.source_sha256},
+                )
+                return {
+                    "status": "CONFIRMATION_REQUIRED",
+                    "simulation": sim_result,
+                    "confirmation": sim_result.get("details") or sim_result,
+                    "state": self.get_state_dict(),
                 }
             try:
                 if self._current_disk_sha256() != self._snapshot.source_sha256:
@@ -1143,6 +1227,29 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                 if path == "/api/eids/check":
                     self._send_json(HTTPStatus.OK, self.session.run_eids_check(write_json=False))
                     return
+                if path.startswith("/api/artifact/"):
+                    raw_id = path[len("/api/artifact/"):]
+                    if not raw_id or "/" in raw_id or "\\" in raw_id or ".." in raw_id or not _SAFE_ARTIFACT_ID_RE.fullmatch(raw_id):
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"status": "error", "code": "bad_request", "error": f"非法的产物 ID：{raw_id!r}"},
+                        )
+                        return
+                    art = self.session.read_artifact(raw_id)
+                    if art is None:
+                        self._send_json(
+                            HTTPStatus.NOT_FOUND,
+                            {"status": "error", "code": "not_found", "error": f"未找到白名单产物：{raw_id}"},
+                        )
+                        return
+                    data_bytes, mime_type = art
+                    self._send_bytes(
+                        HTTPStatus.OK,
+                        data_bytes,
+                        mime_type,
+                        extra_headers={"Content-Security-Policy": _ARTIFACT_CSP},
+                    )
+                    return
                 self._serve_static(path)
             except Exception as exc:
                 self._send_json(
@@ -1188,6 +1295,26 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                         unlock_confirmed=unlock_raw,
                     )
                     self._send_json(HTTPStatus.OK, result)
+                    return
+
+                if path == "/api/action":
+                    body = self._read_json_body(allow_empty=False)
+                    raw_aid = body.get("action_id")
+                    if not isinstance(raw_aid, str) or not raw_aid.strip():
+                        raise StudioBadRequestError("POST /api/action 必须提供非空字符串 action_id。")
+                    raw_params = body.get("params")
+                    if raw_params is not None and not isinstance(raw_params, dict):
+                        raise StudioBadRequestError("params 必须为 JSON 对象或 null。")
+                    exp_sha = body.get("expected_sha256")
+                    if exp_sha is not None and not isinstance(exp_sha, str):
+                        raise StudioBadRequestError("expected_sha256 必须为字符串或 null。")
+                    result = self.session.execute_action(
+                        action_id=raw_aid.strip(),
+                        params=raw_params,
+                        expected_sha256=exp_sha,
+                    )
+                    code = HTTPStatus.NOT_IMPLEMENTED if result.get("status") == "unsupported" else HTTPStatus.OK
+                    self._send_json(code, result)
                     return
 
                 if path == "/api/simulate":

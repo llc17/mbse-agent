@@ -290,6 +290,54 @@ class TestR2aOmcRunner(unittest.TestCase):
             self.assertEqual(proc.returncode, 0)
             self.assertIn("\ufffd", proc.stdout)
 
+    def test_cross_dir_init_xml_and_runtime_dll_path_injection(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="v15_omc_crossdir_") as td:
+            root = Path(td)
+            cache_dir = root / "tpl_cache"
+            run_dir = root / "isolated_run"
+            fake_omc_bin = root / "fake_omc" / "bin"
+            cache_dir.mkdir(parents=True)
+            run_dir.mkdir(parents=True)
+            fake_omc_bin.mkdir(parents=True)
+
+            exe = cache_dir / "ProbeModel.exe"
+            exe.write_bytes(b"exe")
+            init_xml = cache_dir / "ProbeModel_init.xml"
+            init_xml.write_text("<fmiModelDescription/>\n", encoding="utf-8")
+            (cache_dir / "ProbeModel.bat").write_text(
+                f"@echo off\nSET PATH=;{fake_omc_bin.as_posix()}/;%PATH%;\n",
+                encoding="utf-8",
+            )
+
+            captured: dict[str, Any] = {}
+
+            def _mock_sim(cmd, cwd, env=None, **kwargs):
+                captured["cmd"] = list(cmd)
+                captured["cwd"] = cwd
+                captured["env"] = dict(env or {})
+                r_arg = next(tok for tok in cmd if tok.startswith("-r="))
+                (Path(cwd) / r_arg.split("=", 1)[1]).write_text("time,x\n0,1\n", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+            with mock.patch("subprocess.run", side_effect=_mock_sim):
+                batch = run_override_batch(
+                    exe,
+                    [OmcScenarioSpec("s1", overrides={"a": 1.0})],
+                    run_dir,
+                )
+
+            self.assertTrue(batch.ok)
+            self.assertEqual(Path(captured["cwd"]).resolve(), run_dir.resolve())
+            self.assertIn(f"-inputPath={cache_dir.resolve().as_posix()}", captured["cmd"])
+            self.assertIn(f"-outputPath={run_dir.resolve().as_posix()}", captured["cmd"])
+            path_key = next((k for k in captured["env"] if k.upper() == "PATH"), "PATH")
+            path_entries = [
+                os.path.normcase(os.path.normpath(p))
+                for p in captured["env"].get(path_key, "").split(os.pathsep)
+                if p
+            ]
+            self.assertIn(os.path.normcase(os.path.normpath(str(fake_omc_bin.resolve()))), path_entries)
+
 
 class TestR2aSharedBudget(unittest.TestCase):
     def _make_policy(self, project_name: str, **overrides) -> BudgetPolicy:

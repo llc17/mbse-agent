@@ -19,6 +19,7 @@
     dragNodeMode: false,
     viewTransforms: {},
     pendingLockedPatch: null,
+    pendingSimConfirm: null,
     eventSource: null,
     stageCleanup: null,
   };
@@ -50,13 +51,20 @@
     zoomLabel: document.getElementById("zoom-label"),
     stageHost: document.getElementById("stage-host"),
     rightTabs: document.getElementById("right-tabs"),
+    studioActionsCard: document.getElementById("studio-actions-card"),
+    studioActionsCount: document.getElementById("studio-actions-count"),
+    studioActionsList: document.getElementById("studio-actions-list"),
     selectedElementCard: document.getElementById("selected-element-card"),
     scalarScopeLabel: document.getElementById("scalar-scope-label"),
     scalarSearch: document.getElementById("scalar-search"),
     scalarList: document.getElementById("scalar-list"),
     judgeCard: document.getElementById("judge-card"),
     judgeOverallPill: document.getElementById("judge-overall-pill"),
+    judgeStaleBanner: document.getElementById("judge-stale-banner"),
     judgeContent: document.getElementById("judge-content"),
+    artifactsCard: document.getElementById("artifacts-card"),
+    artifactsCount: document.getElementById("artifacts-count"),
+    artifactsContent: document.getElementById("artifacts-content"),
     eidsCard: document.getElementById("eids-card"),
     eidsStatusPill: document.getElementById("eids-status-pill"),
     eidsContent: document.getElementById("eids-content"),
@@ -72,6 +80,15 @@
     exportResult: document.getElementById("export-result"),
     btnExportClose: document.getElementById("btn-export-close"),
     btnExportRun: document.getElementById("btn-export-run"),
+    simConfirmModal: document.getElementById("sim-confirm-modal"),
+    simConfirmMessage: document.getElementById("sim-confirm-message"),
+    simConfirmMeta: document.getElementById("sim-confirm-meta"),
+    btnSimConfirmCancel: document.getElementById("btn-sim-confirm-cancel"),
+    btnSimConfirmOk: document.getElementById("btn-sim-confirm-ok"),
+    artifactModal: document.getElementById("artifact-modal"),
+    artifactModalTitle: document.getElementById("artifact-modal-title"),
+    artifactModalImg: document.getElementById("artifact-modal-img"),
+    btnArtifactClose: document.getElementById("btn-artifact-close"),
   };
 
   function escapeHtml(text) {
@@ -143,6 +160,7 @@
     }
 
     renderHeaderAndCapabilities(model, caps, views);
+    renderStudioActions();
     renderTree();
     renderActiveStage();
     renderInspector();
@@ -662,6 +680,132 @@
     }
   }
 
+  function renderStudioActions() {
+    const model = state.model;
+    const actions = (model && !model.readonly && Array.isArray(model.studio_actions))
+      ? model.studio_actions.filter(function (a) { return a && !a.hidden; })
+      : [];
+    if (!dom.studioActionsCard || !dom.studioActionsList) return;
+    if (actions.length === 0) {
+      dom.studioActionsCard.hidden = true;
+      dom.studioActionsList.innerHTML = "";
+      return;
+    }
+    dom.studioActionsCard.hidden = false;
+    if (dom.studioActionsCount) {
+      dom.studioActionsCount.textContent = actions.length + " 项";
+    }
+    dom.studioActionsList.innerHTML = "";
+    actions.forEach(function (act) {
+      const box = document.createElement("div");
+      box.className = "action-item";
+
+      const head = document.createElement("div");
+      head.className = "action-head";
+      const title = document.createElement("strong");
+      title.textContent = act.label || act.id;
+      head.appendChild(title);
+      box.appendChild(head);
+
+      if (act.description) {
+        const desc = document.createElement("div");
+        desc.className = "muted";
+        desc.textContent = act.description;
+        box.appendChild(desc);
+      }
+
+      const inputs = {};
+      const paramsList = Array.isArray(act.params) ? act.params : [];
+      paramsList.forEach(function (p) {
+        const row = document.createElement("div");
+        row.className = "action-param-row";
+        const lbl = document.createElement("label");
+        lbl.className = "action-param-label";
+        lbl.textContent = p.label || p.name;
+        row.appendChild(lbl);
+
+        let ctrl;
+        if (p.type === "select" && Array.isArray(p.options)) {
+          ctrl = document.createElement("select");
+          ctrl.className = "action-input";
+          p.options.forEach(function (opt) {
+            const o = document.createElement("option");
+            o.value = String(opt.value == null ? "" : opt.value);
+            o.textContent = String(opt.label || opt.value || "");
+            if (p.current_value != null && String(p.current_value) === o.value) {
+              o.selected = true;
+            }
+            ctrl.appendChild(o);
+          });
+        } else {
+          ctrl = document.createElement("input");
+          ctrl.type = p.type === "number" ? "number" : "text";
+          ctrl.className = "action-input";
+          if (p.current_value != null) ctrl.value = String(p.current_value);
+          else if (p.default != null) ctrl.value = String(p.default);
+        }
+        if (act.disabled) ctrl.disabled = true;
+        inputs[p.name] = { el: ctrl, spec: p };
+        row.appendChild(ctrl);
+        box.appendChild(row);
+      });
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm btn-accent";
+      btn.textContent = act.button_label || "执行";
+      btn.disabled = Boolean(act.disabled);
+      if (act.disabled && act.disabled_reason) {
+        btn.title = act.disabled_reason;
+      }
+      btn.addEventListener("click", async function () {
+        const payloadParams = {};
+        Object.keys(inputs).forEach(function (k) {
+          const entry = inputs[k];
+          const rawVal = entry.el.value;
+          payloadParams[k] = entry.spec.type === "number" ? Number(rawVal) : rawVal;
+        });
+        btn.disabled = true;
+        try {
+          await submitStudioAction(act.id, payloadParams);
+        } finally {
+          btn.disabled = Boolean(act.disabled);
+        }
+      });
+      box.appendChild(btn);
+      dom.studioActionsList.appendChild(box);
+    });
+  }
+
+  async function submitStudioAction(actionId, params) {
+    if (!state.model) return null;
+    const res = await apiRequest("/api/action", {
+      method: "POST",
+      body: {
+        action_id: actionId,
+        params: params || {},
+        expected_sha256: state.model.source_sha256,
+      },
+    });
+    if (res.status === 409) {
+      showToast("操作冲突 (409)：" + (res.data.error || "请刷新后重试。"), "warn");
+      await loadState(true);
+      return res;
+    }
+    if (!res.ok) {
+      showToast("操作失败：" + (res.data.error || res.status), "error");
+      return res;
+    }
+    if (res.data.state) {
+      applyState(res.data.state);
+    } else {
+      await loadState(false);
+    }
+    const msg = (res.data.result && res.data.result.message) || ("已完成操作：" + actionId);
+    showToast(msg, res.data.status === "ok" || res.data.status === "CONFIRMED" || res.data.status === "PASS" ? "ok" : "warn");
+    return res;
+  }
+
   function renderInspector() {
     const model = state.model;
     if (!model) return;
@@ -862,6 +1006,9 @@
     const judge = model.judge_overlay || {};
     dom.judgeOverallPill.className = statusPillClass(judge.overall_status || "NOT_RUN");
     dom.judgeOverallPill.textContent = judge.overall_status || "NOT_RUN";
+    if (dom.judgeStaleBanner) {
+      dom.judgeStaleBanner.hidden = !Boolean(model.judge_stale || judge.stale);
+    }
 
     const jCounts = judge.counts || {};
     const reqEntries = Object.values(judge.requirements || {});
@@ -885,6 +1032,44 @@
       });
     }
     dom.judgeContent.innerHTML = judgeHtml;
+
+    // 1b. Generic Whitelisted Offline Artifacts (img src -> /api/artifact/<id>?sha=...)
+    const arts = (Array.isArray(model.studio_artifacts) ? model.studio_artifacts : [])
+      .filter(function (a) { return a && a.id && a.available !== false; });
+    if (dom.artifactsCard && dom.artifactsContent) {
+      if (arts.length === 0) {
+        dom.artifactsCard.hidden = true;
+        dom.artifactsContent.innerHTML = "";
+      } else {
+        dom.artifactsCard.hidden = false;
+        if (dom.artifactsCount) dom.artifactsCount.textContent = arts.length + " 项";
+        dom.artifactsContent.innerHTML = "";
+        arts.forEach(function (art) {
+          const card = document.createElement("div");
+          card.className = "artifact-card";
+          const lbl = document.createElement("div");
+          lbl.className = "artifact-label";
+          lbl.textContent = art.label || art.id;
+          card.appendChild(lbl);
+          const shaQ = art.sha256 ? ("?sha=" + encodeURIComponent(String(art.sha256).slice(0, 12))) : "";
+          const artUrl = "/api/artifact/" + encodeURIComponent(art.id) + shaQ;
+          const img = document.createElement("img");
+          img.src = artUrl;
+          img.alt = art.label || art.id;
+          img.className = "artifact-preview-img";
+          img.title = "点击放大查看";
+          img.addEventListener("click", function () {
+            if (dom.artifactModal && dom.artifactModalImg) {
+              dom.artifactModalTitle.textContent = art.label || art.id;
+              dom.artifactModalImg.src = artUrl;
+              dom.artifactModal.hidden = false;
+            }
+          });
+          card.appendChild(img);
+          dom.artifactsContent.appendChild(card);
+        });
+      }
+    }
 
     // 2. eIDS summary
     const eids = model.eids_summary || {};
@@ -976,6 +1161,9 @@
     });
     es.addEventListener("layout_reset", function () {
       loadState(false);
+    });
+    es.addEventListener("simulation_started", function () {
+      showToast("仿真已开始运行…", "");
     });
     es.addEventListener("simulation_finished", function () {
       loadState(false);
@@ -1086,21 +1274,68 @@
       }
     });
 
-    dom.btnSimulate.addEventListener("click", async function () {
+    async function triggerSimulation() {
       dom.btnSimulate.disabled = true;
       showToast("正在触发领域仿真…", "");
       try {
         const res = await apiRequest("/api/simulate", { method: "POST", body: {} });
+        if (res.ok && res.data.status === "CONFIRMATION_REQUIRED") {
+          openSimConfirmModal(res.data.confirmation || res.data.simulation || {});
+          return;
+        }
         if (res.ok && res.data.state) {
           applyState(res.data.state);
-          showToast("仿真完成，状态：" + (res.data.status || "ok"), "ok");
+          showToast("仿真完成，状态：" + (res.data.status || "ok"), res.data.status === "PASS" ? "ok" : "warn");
         } else {
           showToast("仿真未执行：" + (res.data.message || res.data.error || res.status), "warn");
         }
       } finally {
         dom.btnSimulate.disabled = false;
       }
+    }
+
+    function openSimConfirmModal(conf) {
+      state.pendingSimConfirm = conf || {};
+      if (dom.simConfirmMessage) {
+        dom.simConfirmMessage.textContent =
+          conf.message || "当前 model.sysml 尚未人工确认。点击确认将锁存当前正本 SHA-256 并运行仿真。";
+      }
+      if (dom.simConfirmMeta) {
+        const sha = conf.sysml_sha256 || (state.model ? state.model.source_sha256 : "");
+        dom.simConfirmMeta.innerHTML =
+          '<span class="detail-k">正本摘要</span><span class="mono">' + escapeHtml(sha ? sha.slice(0, 16) : "-") + "</span>" +
+          (conf.reason ? ('<span class="detail-k">原因</span><span>' + escapeHtml(conf.reason) + "</span>") : "");
+      }
+      if (dom.simConfirmModal) dom.simConfirmModal.hidden = false;
+    }
+
+    dom.btnSimulate.addEventListener("click", function () {
+      triggerSimulation();
     });
+
+    if (dom.btnSimConfirmCancel) {
+      dom.btnSimConfirmCancel.addEventListener("click", function () {
+        if (dom.simConfirmModal) dom.simConfirmModal.hidden = true;
+        state.pendingSimConfirm = null;
+      });
+    }
+    if (dom.btnSimConfirmOk) {
+      dom.btnSimConfirmOk.addEventListener("click", async function () {
+        const conf = state.pendingSimConfirm || {};
+        if (dom.simConfirmModal) dom.simConfirmModal.hidden = true;
+        state.pendingSimConfirm = null;
+        const actionId = conf.confirm_action_id || "confirm_design";
+        const res = await submitStudioAction(actionId, { actor: "studio_user" });
+        if (res && res.ok) {
+          await triggerSimulation();
+        }
+      });
+    }
+    if (dom.btnArtifactClose) {
+      dom.btnArtifactClose.addEventListener("click", function () {
+        if (dom.artifactModal) dom.artifactModal.hidden = true;
+      });
+    }
 
     dom.btnReload.addEventListener("click", function () {
       loadState(true).then(function () {

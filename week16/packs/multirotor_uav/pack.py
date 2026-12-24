@@ -1,0 +1,1225 @@
+"""Multirotor Task UAV domain cartridge (Cartridge #2) implementing all 6 V15 protocols:
+
+1. ``DomainPack`` (9 strongly-typed stages + ``new_project`` / ``dispatch_cli`` / ``launch_chat``)
+2. ``ConfirmablePack`` (``confirm_design`` locking canonical ``model.sysml`` SHA-256)
+3. ``RenderablePack`` (``render_views`` via ``mbse_core.render`` + ELK geometry hard-checks)
+4. ``SimulatablePack`` (``run_simulation`` with explicit args, NO ``overrides``)
+5. ``EidsPolicyAwarePack`` (``get_eids_policy``)
+6. ``StudioExtensionPack`` (declarative controlled actions + whitelisted read-only SVG artifact)
+
+Zero dependency on ``v14_*``, ``week14``, or ``week15``.
+Declares full ``CommandSpec`` metadata so ``v15.py`` requires ZERO lines of modification.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+from mbse_core.render.diagram_cli import render_generic_sysml_artifacts
+from mbse_core.runtime.project_store import (
+    assert_writable_project_dir,
+    write_project_manifest,
+)
+from mbse_core.sysml.generic_extractor import extract_generic_ir
+from mbse_core.sysml.generic_patcher import GenericPatchEdit, patch_generic_scalars
+from mbse_core.sysml.generic_validator import validate_generic_ir
+from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
+from packs.protocol import (
+    CommandSpec,
+    ConfirmResult,
+    DerivationResult,
+    DesignPromptResult,
+    DiagnoseResult,
+    EidsResult,
+    JudgeResult,
+    ModelicaAssembleResult,
+    PackCapabilities,
+    PackDescriptor,
+    PreflightResult,
+    RenderViewsResult,
+    SimulationResult,
+    SpecReadResult,
+    SysmlBuildResult,
+)
+
+from .catalog import load_catalog, rotor_config_from_count
+from .chat_shell import MultirotorChatShell
+from .derivation import derive_from_spec, derive_from_sysml_ir
+from .diagnoser import M3_DESIGN_DECISION_SCHEMA, diagnose_uav_project
+from .eids_rules import (
+    build_multirotor_eids_policy,
+    export_eids_xlsx,
+    project_and_check_uav_eids,
+)
+from .ids_override import apply_ids_override
+from .modelica_gen import assemble_uav_modelica
+from .preflight import run_preflight
+from .simulator import (
+    FLIGHT_SVG_FILENAME,
+    JUDGE_JSON_FILENAME,
+    run_uav_simulation,
+)
+from .spec_io import (
+    SPEC_12_FIELDS,
+    SPEC_XLSX_FILENAME,
+    TASK_TEXT_FILENAME,
+    default_spec_values,
+    load_spec_record,
+    read_spec_file,
+    save_spec_record,
+    write_spec_xlsx,
+)
+from .sysml_builder import build_and_validate_sysml, read_back_canonical_state_from_sysml
+from .versions import (
+    current_version_id,
+    list_versions,
+    snapshot_version,
+    switch_kit,
+    switch_rotor_config,
+)
+
+MULTIROTOR_UAV_COMMANDS: tuple[str, ...] = (
+    "status",
+    "read",
+    "preflight",
+    "preview",
+    "build-sysml",
+    "derive",
+    "confirm",
+    "assemble",
+    "generate",
+    "simulate",
+    "omc-run",
+    "judge",
+    "diagnose",
+    "patch",
+    "switch-kit",
+    "switch-rotor",
+    "import-ids",
+    "eids-check",
+    "export-eids-db",
+    "eids-xlsx",
+    "diagram",
+    "studio",
+    "chat",
+)
+
+MULTIROTOR_UAV_COMMAND_SPECS: tuple[CommandSpec, ...] = (
+    CommandSpec("status", readonly=True, description="只读查看多旋翼无人机项目当前状态与版本"),
+    CommandSpec("read", readonly=False, value_flags=("--spec",), description="读取 12 格任务简表 (.xlsx/.json)"),
+    CommandSpec("preflight", readonly=True, description="0 费用前置快筛与跨单机接口校核"),
+    CommandSpec("preview", readonly=False, value_flags=("--model",), description="生成 0 API 离线选型设计预览包"),
+    CommandSpec("build-sysml", readonly=False, value_flags=("--package-name",), description="确定性生成规范 model.sysml 正本"),
+    CommandSpec("derive", readonly=True, description="从规范正本推导质量闭环与几何参数"),
+    CommandSpec("confirm", readonly=False, value_flags=("--actor", "--note"), description="人工确认并锁存 model.sysml SHA-256"),
+    CommandSpec("assemble", readonly=False, description="只读 model.sysml 装配静态 model.mo 与 4 工况 manifest"),
+    CommandSpec("generate", readonly=False, description="assemble 别名"),
+    CommandSpec("simulate", readonly=False, value_flags=("--backend", "--compile-timeout", "--sim-timeout"), description="运行 4 工况动态仿真（默认 RK4，支持 --backend omc）"),
+    CommandSpec("omc-run", readonly=False, value_flags=("--compile-timeout", "--sim-timeout"), description="使用真实 OpenModelica 执行 4 工况仿真"),
+    CommandSpec("judge", readonly=True, write_trigger_flags=("--recompute",), description="查看或重算 R1-R6 判读结论"),
+    CommandSpec("diagnose", readonly=True, write_trigger_flags=("--save",), description="100% 只读定量物理根因诊断与候选升级扫描"),
+    CommandSpec("patch", readonly=False, value_flags=("--set", "--expected-sha256"), description="受控外科手术式修改 SysML 标量参数"),
+    CommandSpec("switch-kit", readonly=False, value_flags=("--kit", "--battery", "--wheelbase"), description="从唯一正本读回并换档/换电池派生新版本"),
+    CommandSpec("switch-rotor", readonly=False, value_flags=("--config", "--wheelbase"), description="从唯一正本读回并切换 X4/X6 构型派生新版本"),
+    CommandSpec("import-ids", readonly=False, value_flags=("--file", "--actor", "--note"), readonly_trigger_flags=("--preview",), description="导入外部单机 IDS 真件覆写 (.json/.xlsx)"),
+    CommandSpec("eids-check", readonly=False, readonly_trigger_flags=("--no-write",), description="轻量 eIDS 投影与 EIDS-01/02/03 接口体检"),
+    CommandSpec("export-eids-db", readonly=False, value_flags=("--out",), description="单向导出通用 12 表 + 3 视图 SQLite"),
+    CommandSpec("eids-xlsx", readonly=False, value_flags=("--out",), description="一键导出 5-Sheet 单机 IDS Excel 交付表"),
+    CommandSpec("diagram", readonly=False, value_flags=("--out", "--layout", "--judge"), description="离线渲染多视图与 ELK 几何硬检"),
+    CommandSpec("studio", readonly=True, value_flags=("--host", "--port"), description="启动 V15 能力驱动型离线 Studio 工作台"),
+)
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class MultirotorUavPack:
+    """Cartridge #2: Multirotor Task UAV domain pack."""
+
+    def __init__(self) -> None:
+        self._descriptor = PackDescriptor(
+            domain_id="multirotor_uav",
+            display_name="多旋翼任务无人机（机电气能耦合）",
+            pack_version="1.0.0",
+            description=(
+                "对称四/六旋翼任务无人机 MBSE 领域包：12 格任务简表、只读 L1 标准动力套件菜单、"
+                "统一跨单机接口体检、动态电气能源耦合仿真与单机 IDS 真件覆写。"
+            ),
+            supported_commands=MULTIROTOR_UAV_COMMANDS,
+            default_template=SPEC_XLSX_FILENAME,
+            status="active",
+            command_specs=MULTIROTOR_UAV_COMMAND_SPECS,
+            capabilities=PackCapabilities(
+                studio_backend="mbse_core",
+                studio_views=("GeneralView", "InterconnectionView", "RequirementView", "GridView"),
+                can_patch_scalars=True,
+                can_edit_struct=False,
+                can_simulate=True,
+                has_grid=True,
+                has_judge_overlay=True,
+                has_eids=True,
+            ),
+        )
+        self._eids_policy = build_multirotor_eids_policy()
+
+    @property
+    def descriptor(self) -> PackDescriptor:
+        return self._descriptor
+
+    @property
+    def domain_id(self) -> str:
+        return self._descriptor.domain_id
+
+    @property
+    def pack_version(self) -> str:
+        return self._descriptor.pack_version
+
+    def get_eids_policy(self) -> Any:
+        return self._eids_policy
+
+    # --- Entrypoint 1: new_project ---
+
+    def new_project(
+        self,
+        project_dir: Path,
+        *,
+        source: Path | None = None,
+        need: str = "",
+        spec_overrides: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Path:
+        safe_dir = assert_writable_project_dir(project_dir)
+        safe_dir.mkdir(parents=True, exist_ok=True)
+        cat = load_catalog()
+
+        spec_vals = default_spec_values(cat)
+        if source is not None:
+            norm, errs, _warns, _filled = read_spec_file(Path(source), catalog=cat)
+            if errs:
+                raise ValueError("初始化任务简表校验失败：" + "; ".join(errs))
+            spec_vals.update(norm)
+        if spec_overrides:
+            spec_vals.update(spec_overrides)
+
+        xlsx_path = write_spec_xlsx(safe_dir / SPEC_XLSX_FILENAME, spec_vals, catalog=cat, need=need)
+        (safe_dir / TASK_TEXT_FILENAME).write_text(
+            (need.strip() or "多旋翼任务无人机常规巡检任务（默认 4S 10 寸 X4 基准）。") + "\n",
+            encoding="utf-8",
+        )
+        write_project_manifest(
+            safe_dir,
+            domain=self.domain_id,
+            pack_version=self.pack_version,
+            metadata={
+                "source_template": xlsx_path.name,
+                "current_version": "v1",
+                "frozen_l0_sha256": cat.frozen_l0_sha256,
+            },
+            overwrite=True,
+        )
+        return safe_dir
+
+    # --- Stage 1: read_spec ---
+
+    def read_spec(
+        self,
+        project_dir: Path,
+        *,
+        spec_path: Path | None = None,
+        **kwargs: Any,
+    ) -> SpecReadResult:
+        safe_dir = assert_writable_project_dir(project_dir)
+        cat = load_catalog()
+        target_spec = Path(spec_path) if spec_path is not None else (safe_dir / SPEC_XLSX_FILENAME)
+        if not target_spec.is_file():
+            json_alt = safe_dir / "spec.json"
+            if json_alt.is_file():
+                target_spec = json_alt
+            else:
+                return SpecReadResult(
+                    status="error",
+                    project_dir=safe_dir,
+                    spec_path=target_spec,
+                    total_fields=len(SPEC_12_FIELDS),
+                    filled_fields=0,
+                    warnings=(f"未找到 12 格任务简表：{target_spec}",),
+                )
+
+        norm, errors, warnings, filled = read_spec_file(target_spec, catalog=cat)
+        if errors:
+            return SpecReadResult(
+                status="error",
+                project_dir=safe_dir,
+                spec_path=target_spec.resolve(),
+                total_fields=len(SPEC_12_FIELDS),
+                filled_fields=filled,
+                warnings=tuple(errors + warnings),
+                raw={"errors": errors, "spec": norm},
+            )
+
+        need_path = safe_dir / TASK_TEXT_FILENAME
+        need_txt = need_path.read_text(encoding="utf-8-sig").strip() if need_path.is_file() else ""
+        rec_path = save_spec_record(
+            safe_dir,
+            norm,
+            source_path=target_spec,
+            filled_fields=filled,
+            warnings=warnings,
+            need=need_txt,
+        )
+        return SpecReadResult(
+            status="ok",
+            project_dir=safe_dir,
+            record_dir=safe_dir,
+            spec_path=target_spec.resolve(),
+            total_fields=len(SPEC_12_FIELDS),
+            filled_fields=filled,
+            warnings=tuple(warnings),
+            raw={"spec_record_path": str(rec_path), "spec": norm},
+        )
+
+    # --- Stage 2: preflight ---
+
+    def preflight(self, project_dir: Path, **kwargs: Any) -> PreflightResult:
+        return run_preflight(Path(project_dir))
+
+    # --- Stage 3: build_design_prompt (0 API offline preview package) ---
+
+    def build_design_prompt(
+        self,
+        project_dir: Path,
+        *,
+        model: str = "offline-m2-preview",
+        **kwargs: Any,
+    ) -> DesignPromptResult:
+        safe_dir = assert_writable_project_dir(project_dir)
+        cat = load_catalog()
+        rec = load_spec_record(safe_dir)
+        if rec is None:
+            sr = self.read_spec(safe_dir)
+            if sr.status != "ok":
+                return DesignPromptResult(
+                    status="error",
+                    project_dir=safe_dir,
+                    model=model,
+                    message="读取 12 格任务简表失败：" + "; ".join(sr.warnings),
+                )
+            rec = load_spec_record(safe_dir)
+        assert rec is not None
+        spec = rec["spec"]
+        pf = run_preflight(safe_dir, catalog=cat)
+
+        preview_dir = safe_dir / "design_preview"
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        request_payload = {
+            "schema_version": "v15-uav-design-prompt-1.0",
+            "domain": self.domain_id,
+            "model": model,
+            "frozen_l0_sha256": cat.frozen_l0_sha256,
+            "spec_12grid": spec,
+            "preflight_status": pf.status,
+            "preflight_issues": list(pf.issues),
+            "available_kits": [
+                {
+                    "kit_id": kid,
+                    "label": k["label"],
+                    "rated_cells": k["rated_cells"],
+                    "t_max_ref_n": cat.kit_fits[kid]["t_max_ref_n"],
+                    "i_max_ref_a": cat.kit_fits[kid]["i_max_ref_a"],
+                    "prop_diameter_m": k["propeller"]["diameter_m"],
+                    "l1_coverage": k["l1_coverage"],
+                }
+                for kid, k in cat.kits_by_id.items()
+            ],
+            "available_batteries": [
+                {
+                    "battery_id": bid,
+                    "label": b["label"],
+                    "chemistry": b["chemistry"],
+                    "cells": b["cells"],
+                    "capacity_ah": b["capacity_ah"],
+                    "cont_c_rate": b["cont_c_rate"],
+                    "mass_kg": b["mass_kg"],
+                }
+                for bid, b in cat.batteries_by_id.items()
+            ],
+            "decision_schema": M3_DESIGN_DECISION_SCHEMA,
+        }
+        raw_bytes = (json.dumps(request_payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        req_sha = hashlib.sha256(raw_bytes).hexdigest()
+        req_path = preview_dir / "request_preview.json"
+        req_path.write_bytes(raw_bytes)
+
+        return DesignPromptResult(
+            status="ok",
+            project_dir=safe_dir,
+            preview_dir=preview_dir.resolve(),
+            request_sha256=req_sha,
+            model=model,
+            message="无人机离线选型设计预览包已生成（0 API 费用，红线排除出 LLM 可改白名单）。",
+            details={"request_path": str(req_path.resolve()), "preflight_status": pf.status},
+        )
+
+    # --- Stage 4: derive_parameters ---
+
+    def derive_parameters(self, project_dir: Path, **kwargs: Any) -> DerivationResult:
+        pdir = Path(project_dir)
+        cat = load_catalog()
+        sysml_path = pdir / "model.sysml"
+        if sysml_path.is_file():
+            ensure_parser_warmed(announce=False)
+            ir = extract_generic_ir(parse_sysml(sysml_path.read_text(encoding="utf-8-sig")))
+            derived = derive_from_sysml_ir(ir, catalog=cat)
+            return DerivationResult(
+                status="ok",
+                derived_fields=derived,
+                summary=(
+                    f"由唯一正本 {ir.package_name} 推导：{derived['rotor_config']} / {derived['kit_id']} / "
+                    f"{derived['battery_id']}，总重 {derived['mass_breakdown_kg']['total_takeoff']:.3f} kg，"
+                    f"静态推重比 {derived['twr_static']:.2f}，桨尖间隙 {derived['tip_clearance_m']*1000:.1f} mm。"
+                ),
+            )
+        rec = load_spec_record(pdir)
+        if rec and isinstance(rec.get("spec"), dict):
+            derived = derive_from_spec(rec["spec"], catalog=cat)
+            return DerivationResult(
+                status="ok",
+                derived_fields=derived,
+                summary=(
+                    f"由任务简表推导：{derived['rotor_config']} / {derived['kit_id']} / {derived['battery_id']}，"
+                    f"总重 {derived['mass_breakdown_kg']['total_takeoff']:.3f} kg，静态推重比 {derived['twr_static']:.2f}。"
+                ),
+            )
+        return DerivationResult(
+            status="error",
+            derived_fields={},
+            warnings=("缺少 model.sysml 与 spec_record.json，无法推导参数。",),
+            summary="缺少输入文件，参数推导失败。",
+        )
+
+    # --- Stage 5: build_sysml ---
+
+    def build_sysml(
+        self,
+        project_dir: Path,
+        *,
+        package_name: str | None = None,
+        render: bool = False,
+        **kwargs: Any,
+    ) -> SysmlBuildResult:
+        safe_dir = assert_writable_project_dir(project_dir)
+        cat = load_catalog()
+        rec = load_spec_record(safe_dir)
+        if rec is None:
+            sr = self.read_spec(safe_dir)
+            if sr.status != "ok":
+                return SysmlBuildResult(
+                    status="error",
+                    sysml_path=safe_dir / "model.sysml",
+                    parse_mode="NOT_PARSED",
+                    ir_kind="generic_v15",
+                    errors=sr.warnings or ("无法读取任务简表。",),
+                )
+            rec = load_spec_record(safe_dir)
+        assert rec is not None
+        spec = rec["spec"]
+
+        pkg = package_name or f"MultirotorUAV_{safe_dir.name}"
+        sysml_text, parse_mode, ir, errors = build_and_validate_sysml(
+            spec,
+            catalog=cat,
+            package_name=pkg,
+        )
+        sysml_out = safe_dir / "model.sysml"
+        if errors:
+            return SysmlBuildResult(
+                status="error",
+                sysml_path=sysml_out,
+                parse_mode=parse_mode,
+                ir_kind="generic_v15",
+                package_name=ir.package_name,
+                errors=tuple(errors),
+            )
+
+        sysml_out.write_text(sysml_text, encoding="utf-8", newline="\n")
+        if not list_versions(safe_dir):
+            snapshot_version(safe_dir, reason="initial_build_sysml", version_id="v1")
+
+        rendered_ok = False
+        layout_report: dict[str, Any] | None = None
+        if render:
+            rv = self.render_views(safe_dir)
+            rendered_ok = rv.all_views_passed
+            layout_report = (rv.details or {}).get("layout_report")
+            if not rv.all_views_passed:
+                return SysmlBuildResult(
+                    status="geometry_failed",
+                    sysml_path=sysml_out.resolve(),
+                    parse_mode=parse_mode,
+                    ir_kind="generic_v15",
+                    package_name=ir.package_name,
+                    rendered=True,
+                    errors=rv.errors,
+                    details={"layout_report": layout_report},
+                )
+
+        return SysmlBuildResult(
+            status="ok",
+            sysml_path=sysml_out.resolve(),
+            parse_mode=parse_mode,
+            ir_kind="generic_v15",
+            package_name=ir.package_name,
+            rendered=rendered_ok,
+            errors=(),
+            details={
+                "backend_hint": ir.backend_hint,
+                "sysml_sha256": _sha256_file(sysml_out),
+                "layout_report": layout_report,
+            },
+        )
+
+    # --- Stage 6: build_eids ---
+
+    def build_eids(
+        self,
+        project_dir: Path,
+        *,
+        write_json: bool = True,
+        out_json: Path | None = None,
+        **kwargs: Any,
+    ) -> EidsResult:
+        res, _view, _summary = project_and_check_uav_eids(
+            project_dir,
+            write_json=write_json,
+            out_json=out_json,
+        )
+        return res
+
+    # --- Optional Protocol: ConfirmablePack ---
+
+    def confirm_design(
+        self,
+        project_dir: Path,
+        *,
+        actor: str = "user",
+        note: str = "",
+        **kwargs: Any,
+    ) -> ConfirmResult:
+        safe_dir = assert_writable_project_dir(project_dir)
+        sysml_path = safe_dir / "model.sysml"
+        if not sysml_path.is_file():
+            return ConfirmResult(
+                status="FAIL",
+                project_dir=safe_dir,
+                actor=actor,
+                issues=(f"缺少规范源模型：{sysml_path}",),
+            )
+
+        ensure_parser_warmed(announce=False)
+        raw_bytes = sysml_path.read_bytes()
+        sysml_sha = hashlib.sha256(raw_bytes).hexdigest()
+        parsed = parse_sysml(raw_bytes.decode("utf-8-sig"))
+        ir = extract_generic_ir(parsed)
+        val = validate_generic_ir(ir)
+        if not val.ok:
+            return ConfirmResult(
+                status="FAIL",
+                project_dir=safe_dir,
+                sysml_sha256=sysml_sha,
+                actor=actor,
+                issues=tuple(f"{e.code}: {e.message}" for e in val.errors),
+            )
+
+        eids_res, _view, _chk = project_and_check_uav_eids(safe_dir, write_json=True)
+        if eids_res.error_count > 0:
+            findings = ((eids_res.details or {}).get("check") or {}).get("findings") or []
+            err_msgs = tuple(
+                f"[{f['rule_id']}] {f['message']}"
+                for f in findings
+                if str(f.get("severity", "")).upper() == "ERROR"
+            )
+            return ConfirmResult(
+                status="BLOCKED",
+                project_dir=safe_dir,
+                sysml_sha256=sysml_sha,
+                actor=actor,
+                issues=err_msgs or (eids_res.summary,),
+                details={"eids": eids_res.to_dict()},
+            )
+
+        receipt = {
+            "schema_version": "v15-uav-confirm-receipt-1.0",
+            "domain": self.domain_id,
+            "version_id": current_version_id(safe_dir),
+            "confirmed_at": _utc_now(),
+            "actor": actor,
+            "note": note,
+            "sysml_sha256": sysml_sha,
+            "parse_mode": parsed.mode,
+            "eids_status": eids_res.status,
+        }
+        receipt_path = safe_dir / "confirm_receipt.json"
+        receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return ConfirmResult(
+            status="CONFIRMED",
+            project_dir=safe_dir,
+            receipt_path=receipt_path.resolve(),
+            sysml_sha256=sysml_sha,
+            actor=actor,
+            details=receipt,
+        )
+
+    # --- Optional Protocol: RenderablePack ---
+
+    def render_views(
+        self,
+        project_dir: Path,
+        *,
+        out_dir: Path | None = None,
+        layout_overrides_path: Path | None = None,
+        judge_path: Path | None = None,
+        **kwargs: Any,
+    ) -> RenderViewsResult:
+        pdir = Path(project_dir).resolve()
+        target_out = assert_writable_project_dir(out_dir if out_dir is not None else pdir)
+        sysml_path = pdir / "model.sysml"
+        if not sysml_path.is_file():
+            return RenderViewsResult(
+                status="error",
+                out_dir=target_out,
+                all_views_passed=False,
+                errors=(f"缺少规范源模型：{sysml_path}",),
+            )
+        eff_layout = (
+            Path(layout_overrides_path)
+            if layout_overrides_path is not None
+            else (pdir / "layout.json" if (pdir / "layout.json").is_file() else None)
+        )
+        eff_judge = (
+            Path(judge_path)
+            if judge_path is not None
+            else (pdir / JUDGE_JSON_FILENAME if (pdir / JUDGE_JSON_FILENAME).is_file() else None)
+        )
+        rep = render_generic_sysml_artifacts(
+            sysml_path,
+            target_out,
+            layout_overrides_path=eff_layout,
+            judge_path=eff_judge,
+            include_requirements=True,
+            include_grid=True,
+            eids_policy=self._eids_policy,
+            domain=self.domain_id,
+        )
+        if rep["status"] == "validation_failed":
+            return RenderViewsResult(
+                status="error",
+                out_dir=target_out,
+                all_views_passed=False,
+                errors=tuple(rep.get("errors") or ()),
+                details=rep,
+            )
+        files = rep.get("files") or {}
+        svg_paths = {k: Path(v) for k, v in (files.get("views") or {}).items()}
+        lr = rep.get("layout_report") or {}
+        all_ok = bool(rep["status"] == "ok" and lr.get("all_views_passed", False))
+        return RenderViewsResult(
+            status="ok" if all_ok else "geometry_failed",
+            out_dir=target_out,
+            views=tuple(rep.get("views") or ()),
+            all_views_passed=all_ok,
+            svg_paths=svg_paths,
+            drawio_path=Path(files["drawio"]) if files.get("drawio") else None,
+            preview_html_path=Path(files["preview_html"]) if files.get("preview_html") else None,
+            layout_report_path=Path(files["layout_report"]) if files.get("layout_report") else None,
+            errors=(),
+            details=rep,
+        )
+
+    # --- Stage 7: assemble_modelica ---
+
+    def assemble_modelica(
+        self,
+        project_dir: Path,
+        *,
+        require_confirmed: bool = True,
+        **kwargs: Any,
+    ) -> ModelicaAssembleResult:
+        res = assemble_uav_modelica(project_dir, require_confirmed=require_confirmed)
+        return ModelicaAssembleResult(
+            status=str(res["status"]),
+            modelica_path=Path(res["modelica_path"]) if res.get("modelica_path") else None,
+            manifest_path=Path(res["manifest_path"]) if res.get("manifest_path") else None,
+            backend=str(res.get("backend") or "V15MultirotorOMC"),
+            version_id=current_version_id(Path(project_dir)),
+            sysml_untouched=bool(res.get("sysml_untouched", True)),
+            issues=tuple(str(x) for x in (res.get("issues") or ())),
+            details=res,
+        )
+
+    # --- Optional Protocol: SimulatablePack (explicit args, NO overrides!) ---
+
+    def run_simulation(
+        self,
+        project_dir: Path,
+        *,
+        backend: str | None = None,
+        recompile: bool = False,
+        compile_timeout_s: float = 180.0,
+        sim_timeout_s: float = 120.0,
+    ) -> SimulationResult:
+        res = run_uav_simulation(
+            project_dir,
+            backend=backend,
+            recompile=recompile,
+            compile_timeout_s=compile_timeout_s,
+            sim_timeout_s=sim_timeout_s,
+        )
+        return SimulationResult(
+            status=str(res.get("status") or "ERROR"),
+            project_dir=Path(project_dir).resolve(),
+            work_dir=res.get("work_dir"),
+            csv_paths=dict(res.get("csv_paths") or {}),
+            scenario_count=int(res.get("scenario_count", 0)),
+            passed_count=int(res.get("passed_count", 0)),
+            elapsed_s=float(res.get("elapsed_s", 0.0)),
+            issues=tuple(str(x) for x in (res.get("issues") or ())),
+            details=dict(res.get("details") or res),
+        )
+
+    # --- Stage 8: judge ---
+
+    def judge(
+        self,
+        project_dir: Path,
+        *,
+        recompute: bool = False,
+        backend: str | None = None,
+        **kwargs: Any,
+    ) -> JudgeResult:
+        pdir = assert_writable_project_dir(project_dir) if recompute else Path(project_dir)
+        judge_path = pdir / JUDGE_JSON_FILENAME
+        if recompute:
+            sim = self.run_simulation(pdir, backend=backend)
+            if sim.status not in ("PASS", "FAIL"):
+                return JudgeResult(
+                    status="ERROR" if sim.status != "CONFIRMATION_REQUIRED" else "NOT_RUN",
+                    task_conclusion="; ".join(sim.issues),
+                    details=sim.to_dict(),
+                )
+        if not judge_path.is_file():
+            return JudgeResult(
+                status="NOT_RUN",
+                metrics_by_key={},
+                task_conclusion="项目尚未执行动态仿真（缺少 judge.json）。",
+            )
+        data = json.loads(judge_path.read_text(encoding="utf-8-sig"))
+        return JudgeResult(
+            status=str(data.get("verdict") or "ERROR"),
+            metrics_by_key=dict(data.get("metrics_by_key") or {}),
+            task_conclusion=str(data.get("task_conclusion") or ""),
+            judge_json_path=judge_path.resolve(),
+            credibility_status=str((data.get("credibility") or {}).get("status") or ""),
+            details=data,
+        )
+
+    # --- Stage 9: diagnose (100% read-only when save=False) ---
+
+    def diagnose(
+        self,
+        project_dir: Path,
+        *,
+        save: bool = False,
+        **kwargs: Any,
+    ) -> DiagnoseResult:
+        res = diagnose_uav_project(project_dir, save=save)
+        ev = res.get("evidence_path")
+        return DiagnoseResult(
+            status=str(res.get("status") or "ok"),
+            root_cause_code=str(res.get("root_cause_code") or ""),
+            backend=str(res.get("backend") or "V15MultirotorOMC"),
+            read_only_verified=bool(res.get("read_only_verified", not save)),
+            brief_text=str(res.get("brief_text") or ""),
+            evidence_path=Path(ev) if ev else None,
+            details={k: v for k, v in res.items() if k not in ("brief_text", "evidence_path")},
+        )
+
+    # --- Optional Protocol: StudioExtensionPack (0 UAV logic in mbse_core/Studio!) ---
+
+    def list_studio_actions(self, project_dir: Path) -> list[dict[str, Any]]:
+        pdir = Path(project_dir)
+        sysml_path = pdir / "model.sysml"
+        cat = load_catalog()
+        cur_kit = ""
+        cur_bat = ""
+        cur_cfg = "X4"
+        if sysml_path.is_file():
+            try:
+                st = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
+                cur_kit = str(st["spec"]["kit_id"])
+                cur_bat = str(st["spec"]["battery_id"])
+                cur_cfg = str(st["spec"]["rotor_config"])
+            except Exception:
+                pass
+
+        kit_options = [{"value": kid, "label": k["label"]} for kid, k in cat.kits_by_id.items()]
+        bat_options = [{"value": bid, "label": b["label"]} for bid, b in cat.batteries_by_id.items()]
+
+        return [
+            {
+                "id": "switch_kit",
+                "label": "切换动力套件 / 电池",
+                "description": "从 model.sysml 唯一正本读回并派生新版本（自动联动 R4 电调红线并保留未换单机覆写）",
+                "button_label": "应用换档",
+                "params": [
+                    {
+                        "name": "kit_id",
+                        "label": "动力套件",
+                        "type": "select",
+                        "options": kit_options,
+                        "current_value": cur_kit,
+                    },
+                    {
+                        "name": "battery_id",
+                        "label": "LiPo 电池",
+                        "type": "select",
+                        "options": [{"value": "", "label": "（随套件自动匹配）"}] + bat_options,
+                        "current_value": cur_bat,
+                    },
+                ],
+            },
+            {
+                "id": "switch_rotor_config",
+                "label": "切换四旋翼 / 六旋翼",
+                "description": "修改 @Equivalent(count) 并按 L0 机架族重算安全轴距与机架质量，派生新版本",
+                "button_label": "切换构型",
+                "params": [
+                    {
+                        "name": "rotor_config",
+                        "label": "旋翼构型",
+                        "type": "select",
+                        "options": [
+                            {"value": "X4", "label": "X4 四旋翼"},
+                            {"value": "X6", "label": "X6 六旋翼"},
+                        ],
+                        "current_value": cur_cfg,
+                    },
+                ],
+            },
+            {
+                "id": "confirm_design",
+                "label": "人工确认当前正本",
+                "description": "执行 eIDS 体检并锁存当前 model.sysml SHA-256 确认收据",
+                "button_label": "确认正本",
+                "hidden": False,
+                "params": [],
+            },
+        ]
+
+    def run_studio_action(
+        self,
+        project_dir: Path,
+        action_id: str,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        safe_dir = assert_writable_project_dir(project_dir)
+        p = dict(params or {})
+        if action_id == "switch_kit":
+            kid = str(p.get("kit_id") or "").strip() or None
+            bid = str(p.get("battery_id") or "").strip() or None
+            wb_raw = p.get("wheelbase_m")
+            wb = float(wb_raw) if wb_raw not in (None, "") else None
+            return switch_kit(safe_dir, kit_id=kid, battery_id=bid, wheelbase_m=wb)
+        if action_id == "switch_rotor_config":
+            rcfg = str(p.get("rotor_config") or "").strip()
+            wb_raw = p.get("wheelbase_m")
+            wb = float(wb_raw) if wb_raw not in (None, "") else None
+            return switch_rotor_config(safe_dir, rotor_config=rcfg, wheelbase_m=wb)
+        if action_id == "confirm_design":
+            actor = str(p.get("actor") or "studio_user").strip() or "studio_user"
+            note = str(p.get("note") or "confirmed_in_studio").strip()
+            conf = self.confirm_design(safe_dir, actor=actor, note=note)
+            if conf.status != "CONFIRMED":
+                raise ValueError("设计确认未通过：" + "; ".join(conf.issues))
+            return {
+                "status": "CONFIRMED",
+                "sysml_sha256": conf.sysml_sha256,
+                "actor": conf.actor,
+                "receipt_path": str(conf.receipt_path) if conf.receipt_path else None,
+                "message": f"已由 {conf.actor} 确认当前 model.sysml（SHA {conf.sysml_sha256[:12]}）。",
+            }
+        raise ValueError(f"不支持的受控操作 ID：{action_id!r}")
+
+    def list_studio_artifacts(self, project_dir: Path) -> list[dict[str, Any]]:
+        svg_path = Path(project_dir) / FLIGHT_SVG_FILENAME
+        if not svg_path.is_file():
+            return []
+        return [
+            {
+                "id": "flight_profile",
+                "label": "离线飞行动态曲线（高度 / 单节端压 / SOC / 电调电流）",
+                "kind": "image",
+                "mime_type": "image/svg+xml; charset=utf-8",
+                "sha256": _sha256_file(svg_path),
+                "available": True,
+            }
+        ]
+
+    def read_studio_artifact(
+        self,
+        project_dir: Path,
+        artifact_id: str,
+    ) -> tuple[bytes, str] | None:
+        if artifact_id != "flight_profile":
+            return None
+        svg_path = Path(project_dir) / FLIGHT_SVG_FILENAME
+        if not svg_path.is_file():
+            return None
+        return svg_path.read_bytes(), "image/svg+xml; charset=utf-8"
+
+    # --- Entrypoint 2: dispatch_cli ---
+
+    def dispatch_cli(
+        self,
+        command: str,
+        argv: list[str],
+        *,
+        project_dir: Path | None = None,
+    ) -> int:
+        if command == "eids-check":
+            from mbse_core.eids.cli import run_eids_check_cli
+
+            return int(run_eids_check_cli(argv, pack=self))
+        if command == "export-eids-db":
+            from mbse_core.eids.cli import run_export_eids_db_cli
+
+            return int(run_export_eids_db_cli(argv, pack=self))
+
+        pdir = project_dir
+        if pdir is None and argv:
+            first_pos = next((a for a in argv if not a.startswith("-")), None)
+            if first_pos:
+                pdir = Path(first_pos).resolve()
+
+        if command == "status":
+            parser = argparse.ArgumentParser(prog="v15 status")
+            parser.add_argument("project", nargs="?")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            target = pdir or (Path(args.project).resolve() if args.project else None)
+            if target is None or not target.is_dir():
+                print("错误：缺少有效项目目录。", file=sys.stderr)
+                return 1
+            info: dict[str, Any] = {
+                "domain": self.domain_id,
+                "pack_version": self.pack_version,
+                "project_dir": str(target),
+                "current_version": current_version_id(target),
+                "versions": list_versions(target),
+                "has_spec_xlsx": (target / SPEC_XLSX_FILENAME).is_file(),
+                "has_sysml": (target / "model.sysml").is_file(),
+                "has_confirm_receipt": (target / "confirm_receipt.json").is_file(),
+                "has_modelica": (target / "model.mo").is_file(),
+                "has_judge": (target / JUDGE_JSON_FILENAME).is_file(),
+                "has_flight_svg": (target / FLIGHT_SVG_FILENAME).is_file(),
+            }
+            if info["has_sysml"]:
+                dr = self.derive_parameters(target)
+                if dr.status == "ok":
+                    info["summary"] = dr.summary
+            if args.as_json:
+                print(json.dumps(info, ensure_ascii=False, indent=2))
+            else:
+                print(f"[UAV状态] {target.name} | 版本={info['current_version']} | SysML={info['has_sysml']} | Judge={info['has_judge']}")
+                if info.get("summary"):
+                    print(f"  {info['summary']}")
+            return 0
+
+        if command == "read":
+            parser = argparse.ArgumentParser(prog="v15 read")
+            parser.add_argument("project")
+            parser.add_argument("--spec", type=Path, default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            sr = self.read_spec(pdir or Path(args.project), spec_path=args.spec)
+            if args.as_json:
+                print(json.dumps(sr.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[read] {sr.status} ({sr.filled_fields}/{sr.total_fields})")
+            return 0 if sr.status == "ok" else 1
+
+        if command == "preflight":
+            parser = argparse.ArgumentParser(prog="v15 preflight")
+            parser.add_argument("project")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            pf = self.preflight(pdir or Path(args.project))
+            if args.as_json:
+                print(json.dumps(pf.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[preflight] {pf.status} (blocking={pf.blocking_count}, warning={pf.warning_count})")
+                for iss in pf.issues:
+                    print(f"  - {iss}")
+            return 0 if pf.status in ("PASS", "WARN") else 1
+
+        if command == "preview":
+            parser = argparse.ArgumentParser(prog="v15 preview")
+            parser.add_argument("project")
+            parser.add_argument("--model", default="offline-m2-preview")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            dp = self.build_design_prompt(pdir or Path(args.project), model=args.model)
+            if args.as_json:
+                print(json.dumps(dp.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[preview] {dp.status} sha={dp.request_sha256[:12]} {dp.message}")
+            return 0 if dp.status == "ok" else 1
+
+        if command == "build-sysml":
+            parser = argparse.ArgumentParser(prog="v15 build-sysml")
+            parser.add_argument("project")
+            parser.add_argument("--package-name", dest="package_name", default=None)
+            parser.add_argument("--render", action="store_true")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            sb = self.build_sysml(pdir or Path(args.project), package_name=args.package_name, render=args.render)
+            if args.as_json:
+                print(json.dumps(sb.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[build-sysml] {sb.status} pkg={sb.package_name} mode={sb.parse_mode}")
+            return 0 if sb.status == "ok" else 1
+
+        if command == "derive":
+            parser = argparse.ArgumentParser(prog="v15 derive")
+            parser.add_argument("project")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            dr = self.derive_parameters(pdir or Path(args.project))
+            if args.as_json:
+                print(json.dumps(dr.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(dr.summary)
+            return 0 if dr.status == "ok" else 1
+
+        if command == "confirm":
+            parser = argparse.ArgumentParser(prog="v15 confirm")
+            parser.add_argument("project")
+            parser.add_argument("--actor", default="cli_user")
+            parser.add_argument("--note", default="")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            cf = self.confirm_design(pdir or Path(args.project), actor=args.actor, note=args.note)
+            if args.as_json:
+                print(json.dumps(cf.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[confirm] {cf.status} sha={cf.sysml_sha256[:12]}")
+            return 0 if cf.status == "CONFIRMED" else 1
+
+        if command in ("assemble", "generate"):
+            parser = argparse.ArgumentParser(prog=f"v15 {command}")
+            parser.add_argument("project")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            ma = self.assemble_modelica(pdir or Path(args.project))
+            if args.as_json:
+                print(json.dumps(ma.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[{command}] {ma.status} backend={ma.backend}")
+            return 0 if ma.status == "PASS" else 1
+
+        if command in ("simulate", "omc-run"):
+            parser = argparse.ArgumentParser(prog=f"v15 {command}")
+            parser.add_argument("project")
+            parser.add_argument("--backend", default=("omc" if command == "omc-run" else None))
+            parser.add_argument("--recompile", action="store_true")
+            parser.add_argument("--compile-timeout", dest="compile_timeout", type=float, default=180.0)
+            parser.add_argument("--sim-timeout", dest="sim_timeout", type=float, default=120.0)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            sim = self.run_simulation(
+                pdir or Path(args.project),
+                backend=args.backend,
+                recompile=args.recompile,
+                compile_timeout_s=args.compile_timeout,
+                sim_timeout_s=args.sim_timeout,
+            )
+            if args.as_json:
+                print(json.dumps(sim.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[{command}] {sim.status} ({sim.passed_count}/{sim.scenario_count} scenarios PASS, {sim.elapsed_s:.2f}s)")
+            return 0 if sim.status in ("PASS", "FAIL") else 1
+
+        if command == "judge":
+            parser = argparse.ArgumentParser(prog="v15 judge")
+            parser.add_argument("project")
+            parser.add_argument("--recompute", action="store_true")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            jr = self.judge(pdir or Path(args.project), recompute=args.recompute)
+            if args.as_json:
+                print(json.dumps(jr.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(f"[judge] {jr.status}: {jr.task_conclusion}")
+            return 0 if jr.status in ("PASS", "FAIL", "NOT_RUN") else 1
+
+        if command == "diagnose":
+            parser = argparse.ArgumentParser(prog="v15 diagnose")
+            parser.add_argument("project")
+            parser.add_argument("--save", action="store_true")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            dg = self.diagnose(pdir or Path(args.project), save=args.save)
+            if args.as_json:
+                print(json.dumps(dg.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(dg.brief_text)
+            return 0 if dg.status == "ok" else 1
+
+        if command == "patch":
+            parser = argparse.ArgumentParser(prog="v15 patch")
+            parser.add_argument("project")
+            parser.add_argument("--set", dest="sets", action="append", required=True)
+            parser.add_argument("--unlock", action="store_true")
+            parser.add_argument("--expected-sha256", dest="expected_sha", default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            target = assert_writable_project_dir(pdir or Path(args.project))
+            sysml_path = target / "model.sysml"
+            raw_bytes = sysml_path.read_bytes()
+            cur_sha = hashlib.sha256(raw_bytes).hexdigest()
+            if args.expected_sha and args.expected_sha != cur_sha:
+                print(f"错误：SHA-256 冲突（期望 {args.expected_sha[:12]}，当前 {cur_sha[:12]}）。", file=sys.stderr)
+                return 2
+            edits: list[GenericPatchEdit] = []
+            for item in args.sets:
+                if "=" not in item:
+                    print(f"错误：--set 参数必须为 path=value 格式：{item!r}", file=sys.stderr)
+                    return 2
+                k, v = item.split("=", 1)
+                edits.append(GenericPatchEdit(path=k.strip(), new_value=v.strip()))
+            ensure_parser_warmed(announce=False)
+            res = patch_generic_scalars(raw_bytes.decode("utf-8-sig"), edits, unlock_confirmed=args.unlock, validate=True)
+            if res.status == "ok" and res.patched_source is not None:
+                sysml_path.write_text(res.patched_source, encoding="utf-8", newline="\n")
+            if args.as_json:
+                print(json.dumps({"status": res.status, "applied": res.applied, "errors": res.errors, "locked_items": res.locked_items}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[patch] {res.status}")
+            return 0 if res.status == "ok" else 1
+
+        if command == "switch-kit":
+            parser = argparse.ArgumentParser(prog="v15 switch-kit")
+            parser.add_argument("project")
+            parser.add_argument("--kit", default=None)
+            parser.add_argument("--battery", default=None)
+            parser.add_argument("--wheelbase", type=float, default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            res = switch_kit(
+                pdir or Path(args.project),
+                kit_id=args.kit,
+                battery_id=args.battery,
+                wheelbase_m=args.wheelbase,
+            )
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(res["message"])
+            return 0
+
+        if command == "switch-rotor":
+            parser = argparse.ArgumentParser(prog="v15 switch-rotor")
+            parser.add_argument("project")
+            parser.add_argument("--config", required=True)
+            parser.add_argument("--wheelbase", type=float, default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            res = switch_rotor_config(
+                pdir or Path(args.project),
+                rotor_config=args.config,
+                wheelbase_m=args.wheelbase,
+            )
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(res["message"])
+            return 0
+
+        if command == "import-ids":
+            parser = argparse.ArgumentParser(prog="v15 import-ids")
+            parser.add_argument("project")
+            parser.add_argument("--file", dest="override_file", type=Path, required=True)
+            parser.add_argument("--confirm", action="store_true")
+            parser.add_argument("--preview", action="store_true")
+            parser.add_argument("--actor", default="cli_user")
+            parser.add_argument("--note", default="")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            res = apply_ids_override(
+                pdir or Path(args.project),
+                args.override_file,
+                confirm=bool(args.confirm and not args.preview),
+                actor=args.actor,
+                note=args.note,
+            )
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(f"[import-ids] {res['status']}: {res.get('message') or res.get('errors')}")
+            return 0 if res["status"] in ("ok", "CONFIRMATION_REQUIRED") else 1
+
+        if command == "eids-xlsx":
+            parser = argparse.ArgumentParser(prog="v15 eids-xlsx")
+            parser.add_argument("project")
+            parser.add_argument("--out", type=Path, default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            target = Path(pdir or args.project).resolve()
+            out_xlsx = args.out if args.out is not None else (target / "单机IDS交付表.xlsx")
+            assert_writable_project_dir(out_xlsx.parent)
+            res, view, _chk = project_and_check_uav_eids(target, write_json=False)
+            if view is None:
+                print(f"错误：{res.summary}", file=sys.stderr)
+                return 1
+            written = export_eids_xlsx(view, out_xlsx)
+            if args.as_json:
+                print(json.dumps({"status": "ok", "xlsx_path": str(written), "eids_status": res.status}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[eids-xlsx] 已导出 5-Sheet 单机 IDS 交付表：{written}")
+            return 0
+
+        print(f"错误：multirotor_uav 不支持的子命令：{command!r}", file=sys.stderr)
+        return 2
+
+    # --- Entrypoint 3: launch_chat ---
+
+    def launch_chat(
+        self,
+        project_dir: Path | None = None,
+        argv: list[str] | None = None,
+    ) -> int:
+        target = project_dir
+        if target is None and argv:
+            target = Path(argv[0])
+        if target is None:
+            print("错误：请指定多旋翼无人机项目目录。", file=sys.stderr)
+            return 1
+        shell = MultirotorChatShell(self, target)
+        return shell.run()
+
+
+__all__ = [
+    "MULTIROTOR_UAV_COMMANDS",
+    "MULTIROTOR_UAV_COMMAND_SPECS",
+    "MultirotorUavPack",
+]

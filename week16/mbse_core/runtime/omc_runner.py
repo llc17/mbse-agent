@@ -453,6 +453,63 @@ def compile_modelica_once(
     )
 
 
+def _extract_bat_path_dirs(exe: Path) -> list[Path]:
+    """Extract existing OpenModelica runtime directories declared in sibling ``<Model>.bat``."""
+    bat_path = exe.with_suffix(".bat")
+    if not bat_path.is_file():
+        return []
+    dirs: list[Path] = []
+    try:
+        text = bat_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    for line in text.splitlines():
+        m = re.match(r"^\s*set\s+path\s*=\s*(.+)$", line.strip(), flags=re.IGNORECASE)
+        if not m:
+            continue
+        for token in m.group(1).split(";"):
+            cleaned = token.strip().strip('"')
+            if not cleaned or "%" in cleaned:
+                continue
+            cand = Path(cleaned)
+            if cand.is_dir():
+                dirs.append(cand.resolve())
+    return dirs
+
+
+def _build_omc_runtime_env(
+    exe: Path,
+    *,
+    omc_exe: Path | str | None = None,
+) -> dict[str, str]:
+    """Ensure compiled OMC executables can locate OpenModelica runtime DLLs on Windows/POSIX."""
+    env = dict(os.environ)
+    extra_dirs: list[Path] = []
+    extra_dirs.extend(_extract_bat_path_dirs(exe))
+    try:
+        omc_bin = find_omc_executable(omc_exe, must_exist=False).parent
+        if omc_bin.is_dir():
+            extra_dirs.append(omc_bin.resolve())
+    except OmcRunnerError:
+        pass
+    if exe.parent.is_dir():
+        extra_dirs.append(exe.parent.resolve())
+
+    path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    cur_entries = [p for p in env.get(path_key, "").split(os.pathsep) if p]
+    seen_norm = {os.path.normcase(os.path.normpath(p)) for p in cur_entries}
+    prefix: list[str] = []
+    for d in extra_dirs:
+        d_str = str(d)
+        norm = os.path.normcase(os.path.normpath(d_str))
+        if norm not in seen_norm:
+            seen_norm.add(norm)
+            prefix.append(d_str)
+    if prefix:
+        env[path_key] = os.pathsep.join(prefix + cur_entries)
+    return env
+
+
 def run_override_batch(
     exe_path: Path | str,
     scenarios: Sequence[OmcScenarioSpec],
@@ -462,6 +519,7 @@ def run_override_batch(
     use_override_file_threshold: int = 12,
     timeout_per_case_s: float = 120.0,
     stop_on_error: bool = False,
+    omc_exe: Path | str | None = None,
 ) -> OmcBatchResult:
     """Run a batch of override scenarios against a single compiled Modelica executable.
 
@@ -469,6 +527,8 @@ def run_override_batch(
     - Validates *work_dir* is pure ASCII and not inside read-only ``week14``/``week15``.
     - Deletes stale target CSV before each run when *clean_stale_csv* is True.
     - Uses ``-overrideFile=<ascii_file>`` whenever ``len(spec.overrides) > use_override_file_threshold``.
+    - Automatically injects OpenModelica runtime DLL directory into child ``PATH`` and passes
+      ``-f=<exe_dir>/<stem>_init.xml`` when running in a separate isolated *work_dir*.
     - Decodes stdout/stderr with ``encoding="utf-8", errors="replace"``.
     - Requires BOTH ``returncode == 0`` AND a non-empty CSV file to report ``status="ok"``.
     - Encapsulates ``subprocess.TimeoutExpired`` and ``OSError`` per scenario.
@@ -480,6 +540,9 @@ def run_override_batch(
         raise OmcRunnerError(f"编译后的仿真可执行文件不存在：{exe}")
     if not str(exe).isascii():
         raise OmcPathError(f"仿真可执行文件路径必须为纯 ASCII：{exe}")
+
+    run_env = _build_omc_runtime_env(exe, omc_exe=omc_exe)
+    use_cross_dir_paths = exe.parent != wdir
 
     batch_t0 = time.monotonic()
     results: list[OmcScenarioResult] = []
@@ -524,12 +587,18 @@ def run_override_batch(
             continue
 
         cmd = [str(exe)]
+        if use_cross_dir_paths:
+            if not any(str(flag).startswith("-inputPath=") for flag in spec.extra_flags):
+                cmd.append(f"-inputPath={exe.parent.as_posix()}")
+            if not any(str(flag).startswith("-outputPath=") for flag in spec.extra_flags):
+                cmd.append(f"-outputPath={wdir.as_posix()}")
         if pairs:
             if len(pairs) > int(use_override_file_threshold):
                 override_file_path = wdir / f"override_{sid}.txt"
                 override_file_path.write_text("\n".join(pairs) + "\n", encoding="ascii")
                 used_override_file = True
-                cmd.append(f"-overrideFile={override_file_path.name}")
+                ov_arg = override_file_path.as_posix() if use_cross_dir_paths else override_file_path.name
+                cmd.append(f"-overrideFile={ov_arg}")
             else:
                 cmd.append(f"-override={','.join(pairs)}")
         cmd.append(f"-r={csv_name}")
@@ -543,6 +612,7 @@ def run_override_batch(
             proc = subprocess.run(
                 cmd,
                 cwd=str(wdir),
+                env=run_env,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
