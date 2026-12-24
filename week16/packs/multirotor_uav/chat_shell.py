@@ -35,6 +35,9 @@ class MultirotorChatShell:
             "  [7] 人工确认并运行动态仿真 (confirm + simulate)",
             "  [8] 查看定量判读与只读诊断 (judge + diagnose)",
             "  [9] 导出交付件（5-Sheet Excel / SQLite / 离线四视图）",
+            "  [10] 预算授权与状态查看 (authorize / budget-status)",
+            "  [11] LLM 选型设计与有限轮自主修复闭环 (design / auto-design)",
+            "  [12] 人工保守结算未明预算槽位 (settle-budget-slot)",
             "  [0 / q] 退出",
         ])
 
@@ -114,8 +117,43 @@ class MultirotorChatShell:
                 f"[9] 导出完成：eids-xlsx rc={rc1}，export-eids-db rc={rc2}，"
                 f"render_views={rv.status}（{len(rv.svg_paths)} 视图）"
             )
+        if choice == "10":
+            sub = self.input_fn("输入预算操作 [status / authorize]（默认 status）：").strip().lower() or "status"
+            if sub == "authorize":
+                max_cost = self.input_fn("最大预算金额 USD（默认 2.00）：").strip() or "2.00"
+                note = self.input_fn("批准说明（默认 chat_user_authorized）：").strip() or "chat_user_authorized"
+                rc = self.pack.dispatch_cli(
+                    "authorize",
+                    [str(self.project_dir), "--max-cost", max_cost, "--approval-note", note],
+                    project_dir=self.project_dir,
+                )
+                return True, f"[10] authorize 完成（rc={rc}）"
+            rc = self.pack.dispatch_cli("budget-status", [str(self.project_dir)], project_dir=self.project_dir)
+            return True, f"[10] budget-status 完成（rc={rc}）"
+        if choice == "11":
+            sub = self.input_fn("输入模式 [auto-design / design]（默认 auto-design）：").strip().lower() or "auto-design"
+            cmd = "design" if sub == "design" else "auto-design"
+            backend = self.input_fn("仿真后端 [rk4 / omc]（默认 rk4）：").strip().lower() or "rk4"
+            rc = self.pack.dispatch_cli(
+                cmd,
+                [str(self.project_dir), "--backend", backend],
+                project_dir=self.project_dir,
+            )
+            return True, f"[11] {cmd} 完成（rc={rc}）"
+        if choice == "12":
+            slot = self.input_fn("待保守结算的槽位路径（相对项目目录或绝对路径）：").strip()
+            if not slot:
+                return True, "[12] 已取消保守结算。"
+            actor = self.input_fn("操作人 actor（默认 chat_operator）：").strip() or "chat_operator"
+            note = self.input_fn("结算原因说明：").strip()
+            rc = self.pack.dispatch_cli(
+                "settle-budget-slot",
+                [str(self.project_dir), "--slot", slot, "--actor", actor, "--note", note],
+                project_dir=self.project_dir,
+            )
+            return True, f"[12] settle-budget-slot 完成（rc={rc}）"
 
-        return True, f"未识别选项：{choice!r}（请输入 1-9 或 q）"
+        return True, f"未识别选项：{choice!r}（请输入 1-12 或 q）"
 
     def run(self) -> int:
         print(self.render_menu(), flush=True)

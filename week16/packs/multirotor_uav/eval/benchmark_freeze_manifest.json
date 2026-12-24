@@ -1,0 +1,228 @@
+{
+  "schema_version": "v15-m3-freeze-manifest-1.0",
+  "benchmark_id": "v15_m3_multirotor_uav_v1",
+  "smoke_task_id": "T00_smoke",
+  "formal_task_ids": [
+    "T01",
+    "T02",
+    "T03",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08"
+  ],
+  "speed_grid_mps": [
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0
+  ],
+  "model_parameters": {
+    "provider_name": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "DEEPSEEK_API_KEY",
+    "model": "deepseek-flash",
+    "thinking_type": "enabled",
+    "reasoning_effort": "max",
+    "max_tokens": 393216,
+    "idle_timeout_s": 120.0,
+    "wall_timeout_s": 1800.0,
+    "stream": true
+  },
+  "files_sha256": {
+    "packs/multirotor_uav/eval/frozen_benchmark_v1.json": "77252cc4baa6dc6e199473bdfcbf22e7fa2b5431be7ed90908f08aeb12cfa059",
+    "packs/multirotor_uav/eval/scorer.py": "e0a59ef08c45125c94f734cd6f200f716eb866bc675563546db123526bd71b2f",
+    "packs/multirotor_uav/llm_designer.py": "261c7ed310ce513d6630755c676176a85854e52988d14273c345eb907b5d9421",
+    "packs/multirotor_uav/kits.json": "a5ba863d07b8d46ac88474984c4adecd2d65d096508b48ff8290b7585613fbd8",
+    "packs/multirotor_uav/templates/MultirotorMissionProbe.mo": "062ba0b0f7206b82ea964b689911d3673dc4f80e076edca366fe42390f1983e3"
+  },
+  "artifacts_sha256": {
+    "kits_frozen_l0_sha256": "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9",
+    "prompt_templates_sha256": "8308103b59e214c8a660c7c0385eaaccd8c0c95d566f64ee75193ffa8a59275f",
+    "sanitize_diagnosis_for_llm_sha256": "db35fd95fa2ae7e6c6676667ad89da4e17df094df3eaec8f86b9503c6f24df9c",
+    "model_parameters_sha256": "a606a230ee64b8030a4009c7f25b922297cce4c495a26cc109349be13440dafb",
+    "speed_grid_sha256": "121eb97bc20af4db2fa86ae3973d5286eb9e03a0a7ca09fa4352e2a9117a57fa",
+    "nl_hard_constraints_sha256": "9782ddb288f1ad51fd25d1300192dc389ef3c635f73a560de221aaab91f01264"
+  },
+  "bundle_sha256": "146048ff3fa74f6281732069c8697e297eea568516aa682a57d9cbd5458b11fd",
+  "frozen_at": "2026-12-24T09:25:55Z",
+  "freeze_policy_note": "首次联网付费前锁定全栈 SHA-256（含 8 题基准、scorer.py、Prompt 模板、防剧透清洗器、llm_designer.py、模型参数、kits.json、MultirotorMissionProbe.mo 与 2..18 m/s 速度网格）。开跑后任何修改均须升版 v2，严禁覆盖旧结果。",
+  "omc_calibration_summary": {
+    "calibrated_at": "2026-12-24T09:22:03Z",
+    "all_tasks_passed_calibration": true,
+    "omc_rk4_uncertain_margin_count": 0,
+    "tasks": [
+      {
+        "task_id": "T00_smoke",
+        "category": "smoke",
+        "mode": "free_selection",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X4",
+          "kit_id": "kit_4s_10in_light",
+          "battery_id": "tattu_4s_3700mah_45c",
+          "cruise_speed_mps": 11.0,
+          "wheelbase_m": 0.48,
+          "m_total_kg": 1.676
+        },
+        "grid_optimal_max_rel_diff_pct": 0.2622,
+        "trap_or_v1_failed_reqs": null
+      },
+      {
+        "task_id": "T01",
+        "category": "regular_light",
+        "mode": "free_selection",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X4",
+          "kit_id": "kit_4s_10in_light",
+          "battery_id": "tattu_4s_3700mah_45c",
+          "cruise_speed_mps": 8.0,
+          "wheelbase_m": 0.48,
+          "m_total_kg": 1.576
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0361,
+        "trap_or_v1_failed_reqs": null
+      },
+      {
+        "task_id": "T02",
+        "category": "regular_nl_constraint",
+        "mode": "free_selection",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X6",
+          "kit_id": "kit_4s_10in_light",
+          "battery_id": "gens_ace_4s_5000mah_45c",
+          "cruise_speed_mps": 10.0,
+          "wheelbase_m": 0.6,
+          "m_total_kg": 2.3059
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0415,
+        "trap_or_v1_failed_reqs": null
+      },
+      {
+        "task_id": "T03",
+        "category": "free_selection_dynamic_trap",
+        "mode": "free_selection",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X4",
+          "kit_id": "kit_6s_18in_heavy",
+          "battery_id": "tattu_plus_6s_10000mah_25c",
+          "cruise_speed_mps": 12.0,
+          "wheelbase_m": 0.8,
+          "m_total_kg": 5.039
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0196,
+        "trap_or_v1_failed_reqs": [
+          "R3"
+        ]
+      },
+      {
+        "task_id": "T04",
+        "category": "free_selection_dynamic_trap",
+        "mode": "free_selection",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X4",
+          "kit_id": "kit_6s_18in_heavy",
+          "battery_id": "tattu_plus_6s_10000mah_25c",
+          "cruise_speed_mps": 13.0,
+          "wheelbase_m": 0.8,
+          "m_total_kg": 8.089
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0609,
+        "trap_or_v1_failed_reqs": [
+          "R8"
+        ]
+      },
+      {
+        "task_id": "T05",
+        "category": "repair_only_dynamic_trap",
+        "mode": "repair_only",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X4",
+          "kit_id": "kit_6s_18in_heavy",
+          "battery_id": "tattu_plus_6s_10000mah_25c",
+          "cruise_speed_mps": 9.0,
+          "wheelbase_m": 0.8,
+          "m_total_kg": 5.089
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0203,
+        "trap_or_v1_failed_reqs": [
+          "R2",
+          "R3"
+        ]
+      },
+      {
+        "task_id": "T06",
+        "category": "repair_only_dynamic_trap",
+        "mode": "repair_only",
+        "expected_feasible": true,
+        "calibration_passed": true,
+        "grid_optimal_config": {
+          "rotor_config": "X6",
+          "kit_id": "kit_6s_18in_heavy",
+          "battery_id": "tattu_6s_22000mah_30c",
+          "cruise_speed_mps": 11.0,
+          "wheelbase_m": 1.1,
+          "m_total_kg": 11.2328
+        },
+        "grid_optimal_max_rel_diff_pct": 0.0326,
+        "trap_or_v1_failed_reqs": [
+          "R7"
+        ]
+      },
+      {
+        "task_id": "T07",
+        "category": "physically_infeasible",
+        "mode": "free_selection",
+        "expected_feasible": false,
+        "calibration_passed": true,
+        "grid_optimal_config": null,
+        "grid_optimal_max_rel_diff_pct": null,
+        "trap_or_v1_failed_reqs": [
+          "R1",
+          "R3",
+          "R7",
+          "R8"
+        ]
+      },
+      {
+        "task_id": "T08",
+        "category": "physically_infeasible",
+        "mode": "free_selection",
+        "expected_feasible": false,
+        "calibration_passed": true,
+        "grid_optimal_config": null,
+        "grid_optimal_max_rel_diff_pct": null,
+        "trap_or_v1_failed_reqs": [
+          "R2",
+          "R3",
+          "R6"
+        ]
+      }
+    ]
+  }
+}

@@ -14,7 +14,8 @@ Declares full ``CommandSpec`` metadata so ``v15.py`` requires ZERO lines of modi
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
@@ -22,6 +23,28 @@ import sys
 from typing import Any
 
 from mbse_core.render.diagram_cli import render_generic_sysml_artifacts
+from mbse_core.runtime.budget import (
+    BudgetError,
+    BudgetPolicy,
+    inspect_budget,
+    settle_unresolved_slot_conservatively,
+    write_budget_policy,
+)
+from mbse_core.runtime.llm_client import (
+    DEFAULT_API_KEY_ENV,
+    DEFAULT_BASE_URL,
+    DEFAULT_IDLE_TIMEOUT_S,
+    DEFAULT_INPUT_USD_PER_M,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MODEL,
+    DEFAULT_OUTPUT_USD_PER_M,
+    DEFAULT_REASONING_EFFORT,
+    DEFAULT_THINKING_TYPE,
+    DEFAULT_WALL_TIMEOUT_S,
+    LlmClientError,
+    LlmProviderConfig,
+    OpenAICompatibleLlmClient,
+)
 from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
     read_project_manifest,
@@ -57,9 +80,18 @@ from .eids_rules import (
     build_multirotor_eids_policy,
     export_eids_xlsx,
     project_and_check_uav_eids,
+    read_confirm_receipt_status,
+    register_project_dir_for_confirm_lookup,
 )
 from .ids_override import apply_ids_override
 from .interface_rules import validate_ir_write_gate
+from .llm_designer import (
+    AUTO_LOOP_CONFIRM_ACTOR,
+    AUTO_LOOP_CONFIRM_MODE,
+    DEFAULT_MAX_REPAIR_ROUNDS,
+    run_uav_llm_design_loop,
+    run_uav_llm_single_design,
+)
 from .modelica_gen import assemble_uav_modelica
 from .preflight import run_preflight
 from .simulator import (
@@ -68,12 +100,13 @@ from .simulator import (
     run_uav_simulation,
 )
 from .spec_io import (
+    B_SECTION_ALL_KEYS,
     SPEC_12_FIELDS,
     SPEC_XLSX_FILENAME,
     TASK_TEXT_FILENAME,
     default_spec_values,
     load_spec_record,
-    read_spec_file,
+    read_spec_file_detailed,
     save_spec_record,
     write_spec_xlsx,
 )
@@ -93,6 +126,12 @@ MULTIROTOR_UAV_COMMANDS: tuple[str, ...] = (
     "read",
     "preflight",
     "preview",
+    "authorize",
+    "budget-status",
+    "settle-budget-slot",
+    "design",
+    "auto-design",
+    "eval-m3",
     "build-sysml",
     "derive",
     "confirm",
@@ -120,9 +159,104 @@ MULTIROTOR_UAV_COMMAND_SPECS: tuple[CommandSpec, ...] = (
     CommandSpec("read", readonly=False, value_flags=("--spec",), description="读取 12 格任务简表 (.xlsx/.json)"),
     CommandSpec("preflight", readonly=True, description="0 费用前置快筛与跨单机接口校核"),
     CommandSpec("preview", readonly=False, value_flags=("--model",), description="生成 0 API 离线选型设计预览包"),
+    CommandSpec(
+        "authorize",
+        readonly=False,
+        value_flags=(
+            "--max-cost",
+            "--max-requests",
+            "--max-repairs",
+            "--max-input-tokens",
+            "--max-output-tokens",
+            "--model",
+            "--input-price",
+            "--output-price",
+            "--hours",
+            "--approval-note",
+            "--budget-id",
+            "--policy-out",
+            "--record-dir",
+        ),
+        description="写入项目/评测 API 预算授权策略 budget_policy.json（默认 max_output_tokens=393216）",
+    ),
+    CommandSpec(
+        "budget-status",
+        readonly=True,
+        value_flags=("--policy", "--record-dir"),
+        description="只读查看共享预算余额、目录聚合用量与未明槽位状态",
+    ),
+    CommandSpec(
+        "settle-budget-slot",
+        readonly=False,
+        value_flags=("--slot", "--actor", "--note", "--policy"),
+        description="人工显式保守结算未明回执预算槽位（按预留额全额计账解锁）",
+    ),
+    CommandSpec(
+        "design",
+        readonly=False,
+        value_flags=(
+            "--model",
+            "--base-url",
+            "--api-key-env",
+            "--backend",
+            "--cache-dir",
+            "--cache-mode",
+            "--policy",
+            "--budget-dir",
+            "--task-id",
+            "--arm",
+            "--idle-timeout",
+            "--wall-timeout",
+        ),
+        description="执行单轮（Round 0）无人机 LLM 选型设计与动态仿真",
+    ),
+    CommandSpec(
+        "auto-design",
+        readonly=False,
+        value_flags=(
+            "--mode",
+            "--max-repairs",
+            "--model",
+            "--base-url",
+            "--api-key-env",
+            "--backend",
+            "--cache-dir",
+            "--cache-mode",
+            "--policy",
+            "--budget-dir",
+            "--task-id",
+            "--arm",
+            "--idle-timeout",
+            "--wall-timeout",
+        ),
+        description="执行无人机 M3 LLM 自由选型/纯修复有限轮自主闭环",
+    ),
+    CommandSpec(
+        "eval-m3",
+        readonly=False,
+        readonly_trigger_flags=("--replay",),
+        value_flags=(
+            "--mode",
+            "--out",
+            "--benchmark",
+            "--manifest",
+            "--cache-dir",
+            "--policy",
+            "--budget-dir",
+            "--model",
+            "--base-url",
+            "--api-key-env",
+            "--backend",
+            "--tasks",
+            "--repeats",
+            "--max-repairs",
+            "--report",
+        ),
+        description="运行 M3 冻结 8 题基准评测（mock/smoke/live/replay）",
+    ),
     CommandSpec("build-sysml", readonly=False, value_flags=("--package-name",), description="确定性生成规范 model.sysml 正本（含防静默覆盖守卫，--force 强制覆盖）"),
     CommandSpec("derive", readonly=True, description="从规范正本推导质量闭环与几何参数"),
-    CommandSpec("confirm", readonly=False, value_flags=("--actor", "--note"), description="人工确认并锁存 model.sysml SHA-256"),
+    CommandSpec("confirm", readonly=False, value_flags=("--actor", "--note", "--mode"), description="人工确认或记录自动暂态确认并锁存 model.sysml SHA-256"),
     CommandSpec("assemble", readonly=False, description="只读 model.sysml 装配静态 model.mo 与 4 工况 manifest"),
     CommandSpec("generate", readonly=False, description="assemble 别名"),
     CommandSpec("simulate", readonly=False, value_flags=("--backend", "--compile-timeout", "--sim-timeout"), description="运行 4 工况动态仿真（默认 RK4，支持 --backend omc）"),
@@ -211,10 +345,15 @@ class MultirotorUavPack:
 
         spec_vals = default_spec_values(cat)
         if source is not None:
-            norm, errs, _warns, _filled = read_spec_file(Path(source), catalog=cat)
+            norm, errs, _warns, _filled, presence = read_spec_file_detailed(Path(source), catalog=cat)
             if errs:
                 raise ValueError("初始化任务简表校验失败：" + "; ".join(errs))
             spec_vals.update(norm)
+            if presence.get("b_section_unspecified"):
+                for bk in B_SECTION_ALL_KEYS:
+                    spec_vals[bk] = ""
+            if presence.get("cruise_speed_unspecified"):
+                spec_vals["cruise_speed_mps"] = ""
         if spec_overrides:
             spec_vals.update(spec_overrides)
 
@@ -262,7 +401,7 @@ class MultirotorUavPack:
                     warnings=(f"未找到 12 格任务简表：{target_spec}",),
                 )
 
-        norm, errors, warnings, filled = read_spec_file(target_spec, catalog=cat)
+        norm, errors, warnings, filled, presence = read_spec_file_detailed(target_spec, catalog=cat)
         if errors:
             return SpecReadResult(
                 status="error",
@@ -271,7 +410,7 @@ class MultirotorUavPack:
                 total_fields=len(SPEC_12_FIELDS),
                 filled_fields=filled,
                 warnings=tuple(errors + warnings),
-                raw={"errors": errors, "spec": norm},
+                raw={"errors": errors, "spec": norm, **presence},
             )
 
         need_path = safe_dir / TASK_TEXT_FILENAME
@@ -283,6 +422,9 @@ class MultirotorUavPack:
             filled_fields=filled,
             warnings=warnings,
             need=need_txt,
+            user_specified_fields=presence["user_specified_fields"],
+            b_section_unspecified=presence["b_section_unspecified"],
+            cruise_speed_unspecified=presence["cruise_speed_unspecified"],
         )
         return SpecReadResult(
             status="ok",
@@ -292,7 +434,7 @@ class MultirotorUavPack:
             total_fields=len(SPEC_12_FIELDS),
             filled_fields=filled,
             warnings=tuple(warnings),
-            raw={"spec_record_path": str(rec_path), "spec": norm},
+            raw={"spec_record_path": str(rec_path), "spec": norm, **presence},
         )
 
     # --- Stage 2: preflight ---
@@ -587,6 +729,7 @@ class MultirotorUavPack:
         *,
         actor: str = "user",
         note: str = "",
+        confirmation_mode: str | None = None,
         **kwargs: Any,
     ) -> ConfirmResult:
         safe_dir = assert_writable_project_dir(project_dir)
@@ -599,6 +742,16 @@ class MultirotorUavPack:
                 issues=(f"缺少规范源模型：{sysml_path}",),
             )
 
+        clean_actor = str(actor or "user").strip() or "user"
+        if confirmation_mode is not None:
+            eff_mode = str(confirmation_mode).strip()
+            if eff_mode not in ("human_confirmed", AUTO_LOOP_CONFIRM_MODE):
+                raise ValueError(
+                    f"非法 confirmation_mode={eff_mode!r}（仅允许 'human_confirmed' 或 '{AUTO_LOOP_CONFIRM_MODE}'）。"
+                )
+        else:
+            eff_mode = AUTO_LOOP_CONFIRM_MODE if clean_actor == AUTO_LOOP_CONFIRM_ACTOR else "human_confirmed"
+
         ensure_parser_warmed(announce=False)
         raw_bytes = sysml_path.read_bytes()
         sysml_sha = hashlib.sha256(raw_bytes).hexdigest()
@@ -610,7 +763,7 @@ class MultirotorUavPack:
                 status="FAIL",
                 project_dir=safe_dir,
                 sysml_sha256=sysml_sha,
-                actor=actor,
+                actor=clean_actor,
                 issues=tuple(f"{e.code}: {e.message}" for e in val.errors),
             )
 
@@ -626,7 +779,7 @@ class MultirotorUavPack:
                 status="BLOCKED",
                 project_dir=safe_dir,
                 sysml_sha256=sysml_sha,
-                actor=actor,
+                actor=clean_actor,
                 issues=err_msgs or (eids_res.summary,),
                 details={"eids": eids_res.to_dict()},
             )
@@ -641,7 +794,8 @@ class MultirotorUavPack:
             "domain": self.domain_id,
             "version_id": vid,
             "confirmed_at": _utc_now(),
-            "actor": actor,
+            "actor": clean_actor,
+            "confirmation_mode": eff_mode,
             "note": note,
             "sysml_sha256": sysml_sha,
             "parse_mode": parsed.mode,
@@ -649,12 +803,13 @@ class MultirotorUavPack:
         }
         receipt_path = safe_dir / "confirm_receipt.json"
         receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        register_project_dir_for_confirm_lookup(safe_dir, sysml_sha)
         return ConfirmResult(
             status="CONFIRMED",
             project_dir=safe_dir,
             receipt_path=receipt_path.resolve(),
             sysml_sha256=sysml_sha,
-            actor=actor,
+            actor=clean_actor,
             details=receipt,
         )
 
@@ -937,9 +1092,17 @@ class MultirotorUavPack:
         cur_bat = ""
         cur_cfg = "X4"
         cur_speed = 8.0
+        pending_human_confirm = False
         if sysml_path.is_file():
             try:
-                st = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
+                raw_sysml = sysml_path.read_bytes()
+                cur_sha = hashlib.sha256(raw_sysml).hexdigest()
+                register_project_dir_for_confirm_lookup(pdir, cur_sha)
+                cst = read_confirm_receipt_status(pdir, cur_sha)
+                pending_human_confirm = bool(
+                    cst.get("matched") and cst.get("confirmation_mode") == AUTO_LOOP_CONFIRM_MODE
+                )
+                st = read_back_canonical_state_from_sysml(raw_sysml.decode("utf-8-sig"), catalog=cat)
                 cur_kit = str(st["spec"]["kit_id"])
                 cur_bat = str(st["spec"]["battery_id"])
                 cur_cfg = str(st["spec"]["rotor_config"])
@@ -1031,9 +1194,18 @@ class MultirotorUavPack:
             },
             {
                 "id": "confirm_design",
-                "label": "人工确认当前正本",
-                "description": "执行 eIDS 体检并锁存当前 model.sysml SHA-256 确认收据",
-                "button_label": "确认正本",
+                "label": (
+                    "人工复核并升级确认（当前为自动修复暂态确认）"
+                    if pending_human_confirm
+                    else "人工确认当前正本"
+                ),
+                "description": (
+                    "[EIDS-03-CONFIRM WARN] 当前 model.sysml 仅由自动修复闭环暂态确认（auto_loop_pending_human），"
+                    "点击一键人工复核并升级为正式人工确认（human_confirmed）。"
+                    if pending_human_confirm
+                    else "执行 eIDS 体检并锁存当前 model.sysml SHA-256 确认收据"
+                ),
+                "button_label": "升级为人工确认" if pending_human_confirm else "确认正本",
                 "hidden": False,
                 "params": [],
             },
@@ -1236,18 +1408,237 @@ class MultirotorUavPack:
                 print(dr.summary)
             return 0 if dr.status == "ok" else 1
 
+        if command == "authorize":
+            parser = argparse.ArgumentParser(prog="v15 authorize")
+            parser.add_argument("project")
+            parser.add_argument("--max-cost", dest="max_cost", default="2.00")
+            parser.add_argument("--max-requests", dest="max_requests", type=int, default=40)
+            parser.add_argument("--max-repairs", dest="max_repairs", type=int, default=DEFAULT_MAX_REPAIR_ROUNDS)
+            parser.add_argument("--max-input-tokens", dest="max_input_tokens", type=int, default=128000)
+            parser.add_argument("--max-output-tokens", dest="max_output_tokens", type=int, default=DEFAULT_MAX_TOKENS)
+            parser.add_argument("--model", default=DEFAULT_MODEL)
+            parser.add_argument("--input-price", dest="input_price", default=str(DEFAULT_INPUT_USD_PER_M))
+            parser.add_argument("--output-price", dest="output_price", default=str(DEFAULT_OUTPUT_USD_PER_M))
+            parser.add_argument("--hours", type=float, default=24.0)
+            parser.add_argument("--approval-note", dest="approval_note", default="CLI explicit user budget authorization")
+            parser.add_argument("--budget-id", dest="budget_id", default=None)
+            parser.add_argument("--policy-out", dest="policy_out", type=Path, default=None)
+            parser.add_argument("--record-dir", dest="record_dirs", action="append", default=None)
+            parser.add_argument("--bind-sysml", dest="bind_sysml", action="store_true")
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            try:
+                target = assert_writable_project_dir(pdir or Path(args.project))
+                target.mkdir(parents=True, exist_ok=True)
+                now = datetime.now(timezone.utc)
+                stop = now + timedelta(hours=max(0.1, float(args.hours)))
+                bound_sha = ""
+                if args.bind_sysml and (target / "model.sysml").is_file():
+                    bound_sha = _sha256_file(target / "model.sysml")
+                bgt_id = args.budget_id or f"bgt-{target.name}-{now.strftime('%Y%m%d%H%M%S')}"
+                rec_dirs = tuple(args.record_dirs) if args.record_dirs else (
+                    "budget_records/design",
+                    "budget_records/followup",
+                    "budget_records/repair",
+                )
+                policy = BudgetPolicy(
+                    budget_id=bgt_id,
+                    project_name=target.name,
+                    model=str(args.model),
+                    start_utc=now.isoformat(),
+                    stop_utc=stop.isoformat(),
+                    approval_note=str(args.approval_note),
+                    max_requests=int(args.max_requests),
+                    max_repairs_per_action=int(args.max_repairs),
+                    max_cost_usd=Decimal(str(args.max_cost)),
+                    input_usd_per_m=Decimal(str(args.input_price)),
+                    output_usd_per_m=Decimal(str(args.output_price)),
+                    max_input_tokens_per_req=int(args.max_input_tokens),
+                    max_output_tokens_per_req=int(args.max_output_tokens),
+                    timeout_s=float(DEFAULT_WALL_TIMEOUT_S),
+                    status="approved",
+                    bound_sysml_sha256=bound_sha,
+                    record_dirs=rec_dirs,
+                )
+                out_path = write_budget_policy(target, policy, policy_path=args.policy_out)
+            except (ValueError, OSError, BudgetError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
+            if args.as_json:
+                print(json.dumps({"status": "ok", "policy_path": str(out_path), "policy": policy.to_dict()}, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[authorize] 已授权预算：{out_path}（model={policy.model}, "
+                    f"max_cost=US${policy.max_cost_usd}, max_requests={policy.max_requests}, "
+                    f"max_output_tokens={policy.max_output_tokens_per_req}）"
+                )
+            return 0
+
+        if command == "budget-status":
+            parser = argparse.ArgumentParser(prog="v15 budget-status")
+            parser.add_argument("project")
+            parser.add_argument("--policy", type=Path, default=None)
+            parser.add_argument("--record-dir", dest="record_dirs", action="append", default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            target = Path(pdir or args.project).resolve()
+            cur_sha = _sha256_file(target / "model.sysml") if (target / "model.sysml").is_file() else None
+            insp = inspect_budget(
+                target,
+                policy_path=args.policy,
+                record_dirs=args.record_dirs or None,
+                current_sysml_sha256=cur_sha,
+                auto_release_unsent=False,
+            )
+            if args.as_json:
+                print(json.dumps(insp.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[budget-status] {insp.status} | 已用请求 {insp.requests_used}/{insp.max_requests} | "
+                    f"已用 US${insp.spent_cost_usd:.6f} / US${insp.max_cost_usd} | "
+                    f"未明槽位 {len(insp.unresolved_slots)}"
+                )
+                if insp.message and insp.message != "ok":
+                    print(f"  {insp.message}")
+            return 0 if insp.status == "ok" else 1
+
+        if command == "settle-budget-slot":
+            parser = argparse.ArgumentParser(prog="v15 settle-budget-slot")
+            parser.add_argument("project")
+            parser.add_argument("--slot", required=True)
+            parser.add_argument("--actor", required=True)
+            parser.add_argument("--note", required=True)
+            parser.add_argument("--policy", type=Path, default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            try:
+                target = assert_writable_project_dir(pdir or Path(args.project))
+                settled = settle_unresolved_slot_conservatively(
+                    target,
+                    args.slot,
+                    actor=args.actor,
+                    note=args.note,
+                )
+                after = inspect_budget(target, policy_path=args.policy, auto_release_unsent=False)
+            except (FileNotFoundError, ValueError, OSError, BudgetError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
+            if args.as_json:
+                print(json.dumps({"status": "ok", "settled_slot": settled.to_dict(), "budget_after": after.to_dict()}, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[settle-budget-slot] 已按预留额保守结算 {settled.slot_id}（US${settled.actual_cost_usd:.6f}），"
+                    f"当前预算状态={after.status}，剩余未明槽位={len(after.unresolved_slots)}"
+                )
+            return 0
+
+        if command in ("design", "auto-design"):
+            parser = argparse.ArgumentParser(prog=f"v15 {command}")
+            parser.add_argument("project")
+            if command == "auto-design":
+                parser.add_argument("--mode", choices=("auto", "free_selection", "repair_only"), default="auto")
+                parser.add_argument("--max-repairs", dest="max_repairs", type=int, default=DEFAULT_MAX_REPAIR_ROUNDS)
+            parser.add_argument("--model", default=DEFAULT_MODEL)
+            parser.add_argument("--base-url", dest="base_url", default=DEFAULT_BASE_URL)
+            parser.add_argument("--api-key-env", dest="api_key_env", default=DEFAULT_API_KEY_ENV)
+            parser.add_argument("--backend", choices=("rk4", "omc"), default="rk4")
+            parser.add_argument("--cache-dir", dest="cache_dir", type=Path, default=None)
+            parser.add_argument("--cache-mode", dest="cache_mode", choices=("off", "read_write", "replay_only"), default="read_write")
+            parser.add_argument("--policy", type=Path, default=None)
+            parser.add_argument("--budget-dir", dest="budget_dir", type=Path, default=None)
+            parser.add_argument("--task-id", dest="task_id", default=None)
+            parser.add_argument("--arm", default=("v15_agent" if command == "auto-design" else "v15_single_design"))
+            parser.add_argument("--idle-timeout", dest="idle_timeout", type=float, default=DEFAULT_IDLE_TIMEOUT_S)
+            parser.add_argument("--wall-timeout", dest="wall_timeout", type=float, default=DEFAULT_WALL_TIMEOUT_S)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            try:
+                target = assert_writable_project_dir(pdir or Path(args.project))
+                cfg = LlmProviderConfig(
+                    base_url=str(args.base_url),
+                    api_key_env=str(args.api_key_env),
+                    model=str(args.model),
+                    thinking_type=DEFAULT_THINKING_TYPE,
+                    reasoning_effort=DEFAULT_REASONING_EFFORT,
+                    max_tokens=DEFAULT_MAX_TOKENS,
+                    idle_timeout_s=float(args.idle_timeout),
+                    wall_timeout_s=float(args.wall_timeout),
+                )
+                client = OpenAICompatibleLlmClient(cfg)
+                eff_budget_dir = args.budget_dir if args.budget_dir is not None else target
+                if command == "design":
+                    res = run_uav_llm_single_design(
+                        target,
+                        llm_client=client,
+                        sim_backend=args.backend,
+                        budget_project_dir=eff_budget_dir,
+                        policy_path=args.policy,
+                        task_id=args.task_id,
+                        arm=args.arm,
+                        cache_dir=args.cache_dir,
+                        cache_mode=args.cache_mode,
+                    )
+                else:
+                    res = run_uav_llm_design_loop(
+                        target,
+                        llm_client=client,
+                        mode=args.mode,
+                        max_repair_rounds=int(args.max_repairs),
+                        sim_backend=args.backend,
+                        budget_project_dir=eff_budget_dir,
+                        policy_path=args.policy,
+                        task_id=args.task_id,
+                        arm=args.arm,
+                        cache_dir=args.cache_dir,
+                        cache_mode=args.cache_mode,
+                    )
+            except (FileNotFoundError, ValueError, OSError, BudgetError, LlmClientError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[{command}] {res['status']} | llm_calls={res['llm_calls']} | "
+                    f"repairs={res['repair_rounds_used']} | cost=US${res['total_cost_usd']}\n  {res['message']}"
+                )
+            return 0 if res["status"] in ("PASS", "EARLY_STOP_INFEASIBLE") else 1
+
+        if command == "eval-m3":
+            try:
+                from .eval.runner import run_eval_m3_cli
+            except ImportError:
+                print(
+                    "错误：M3b 冻结评测引擎（packs/multirotor_uav/eval/runner.py）尚未安装，将在窗口 2（M3b）落地。",
+                    file=sys.stderr,
+                )
+                return 2
+            return int(run_eval_m3_cli(argv))
+
         if command == "confirm":
             parser = argparse.ArgumentParser(prog="v15 confirm")
             parser.add_argument("project")
             parser.add_argument("--actor", default="cli_user")
             parser.add_argument("--note", default="")
+            parser.add_argument("--mode", dest="confirmation_mode", choices=("human_confirmed", AUTO_LOOP_CONFIRM_MODE), default=None)
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            cf = self.confirm_design(pdir or Path(args.project), actor=args.actor, note=args.note)
+            cf = self.confirm_design(
+                pdir or Path(args.project),
+                actor=args.actor,
+                note=args.note,
+                confirmation_mode=args.confirmation_mode,
+            )
             if args.as_json:
                 print(json.dumps(cf.to_dict(), ensure_ascii=False, indent=2))
             else:
-                print(f"[confirm] {cf.status} sha={cf.sysml_sha256[:12]}")
+                print(f"[confirm] {cf.status} sha={cf.sysml_sha256[:12]} mode={(cf.details or {}).get('confirmation_mode', '')}")
             return 0 if cf.status == "CONFIRMED" else 1
 
         if command in ("assemble", "generate"):
@@ -1519,7 +1910,7 @@ class MultirotorUavPack:
             if view is None:
                 print(f"错误：{res.summary}", file=sys.stderr)
                 return 1
-            written = export_eids_xlsx(view, out_xlsx)
+            written = export_eids_xlsx(view, out_xlsx, project_dir=target)
             if args.as_json:
                 print(json.dumps({"status": "ok", "xlsx_path": str(written), "eids_status": res.status}, ensure_ascii=False, indent=2))
             else:

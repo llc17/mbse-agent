@@ -23,10 +23,13 @@ from mbse_core.sysml.parser import SysMLSyntaxError, ensure_parser_warmed, parse
 from packs.protocol import PreflightResult
 
 from .catalog import (
+    FULL_SPEED_GRID_MPS,
     LoadedCatalog,
     load_catalog,
+    prove_task_infeasible_across_catalog,
     rotor_count_from_config,
     scan_discrete_feasible_space,
+    scan_full_speed_feasible_space,
 )
 from .derivation import derive_from_spec, derive_from_sysml_ir
 from .interface_rules import (
@@ -36,7 +39,7 @@ from .interface_rules import (
 from .spec_io import (
     SPEC_XLSX_FILENAME,
     load_spec_record,
-    read_spec_file,
+    read_spec_file_detailed,
     validate_and_normalize_spec,
 )
 from .sysml_builder import read_back_canonical_state_from_sysml
@@ -55,6 +58,7 @@ def _classify_static_block(
     current_kit_id: str | None = None,
     current_battery_id: str | None = None,
     current_rotor_config: str | None = None,
+    cruise_speed_unspecified: bool = False,
 ) -> tuple[str | None, list[str], list[str], list[dict[str, Any]]]:
     """Return ``(block_code_or_none, errors, warnings, feasible_candidates)``."""
     errors: list[str] = []
@@ -79,22 +83,40 @@ def _classify_static_block(
     if ideal_soc_end <= 0.0:
         reasons.append(f"理想无压降落地电量 SOC={ideal_soc_end*100:.1f}% <= 0%（能量根本不足）")
 
-    cands = scan_discrete_feasible_space(
-        catalog,
-        payload_mass_kg=float(mission["payload_mass_kg"]),
-        range_oneway_m=float(mission["range_oneway_m"]),
-        cruise_alt_m=float(mission["cruise_alt_m"]),
-        target_hover_s=float(mission["target_hover_s"]),
-        cruise_speed_mps=float(mission["cruise_speed_mps"]),
-        min_twr=float(redlines["min_twr"]),
-        min_soc_end=float(redlines["min_soc_end"]),
-        v_cutoff_cell_v=float(redlines["v_cutoff_cell_v"]),
-        use_dynamic_rk4=True,
-        unit_overrides=unit_overrides,
-        current_kit_id=current_kit_id,
-        current_battery_id=current_battery_id,
-        current_rotor_config=current_rotor_config,
-    )
+    if cruise_speed_unspecified:
+        cands = scan_full_speed_feasible_space(
+            catalog,
+            payload_mass_kg=float(mission["payload_mass_kg"]),
+            range_oneway_m=float(mission["range_oneway_m"]),
+            cruise_alt_m=float(mission["cruise_alt_m"]),
+            target_hover_s=float(mission["target_hover_s"]),
+            min_twr=float(redlines["min_twr"]),
+            min_soc_end=float(redlines["min_soc_end"]),
+            v_cutoff_cell_v=float(redlines["v_cutoff_cell_v"]),
+            speed_grid=FULL_SPEED_GRID_MPS,
+            use_dynamic_rk4=True,
+            unit_overrides=unit_overrides,
+            current_kit_id=current_kit_id,
+            current_battery_id=current_battery_id,
+            current_rotor_config=current_rotor_config,
+        )
+    else:
+        cands = scan_discrete_feasible_space(
+            catalog,
+            payload_mass_kg=float(mission["payload_mass_kg"]),
+            range_oneway_m=float(mission["range_oneway_m"]),
+            cruise_alt_m=float(mission["cruise_alt_m"]),
+            target_hover_s=float(mission["target_hover_s"]),
+            cruise_speed_mps=float(mission["cruise_speed_mps"]),
+            min_twr=float(redlines["min_twr"]),
+            min_soc_end=float(redlines["min_soc_end"]),
+            v_cutoff_cell_v=float(redlines["v_cutoff_cell_v"]),
+            use_dynamic_rk4=True,
+            unit_overrides=unit_overrides,
+            current_kit_id=current_kit_id,
+            current_battery_id=current_battery_id,
+            current_rotor_config=current_rotor_config,
+        )
     if not cands:
         errors.append(
             f"[BLOCKED_TASK_INFEASIBLE] 当前任务超出全菜单可行域（{'；'.join(reasons)}），"
@@ -114,8 +136,16 @@ def run_preflight_on_spec(
     spec: dict[str, Any],
     *,
     catalog: LoadedCatalog | None = None,
+    b_section_unspecified: bool = False,
+    cruise_speed_unspecified: bool = False,
 ) -> PreflightResult:
-    """Pre-model 0-cost preflight directly on 12-grid *spec*."""
+    """Pre-model 0-cost preflight directly on 12-grid *spec*.
+
+    When ``b_section_unspecified=True`` (user left Section B blank for LLM free-selection),
+    evaluates feasibility across the full catalog (and full ``2..18 m/s`` speed grid when
+    ``cruise_speed_unspecified=True``) instead of falsely blocking auto-filled 4S defaults
+    as ``BLOCKED_CONFIG_INFEASIBLE``.
+    """
     cat = catalog or load_catalog()
     norm, spec_errors, spec_warns = validate_and_normalize_spec(spec, catalog=cat)
     if spec_errors:
@@ -127,6 +157,56 @@ def run_preflight_on_spec(
             details={
                 "mode": "pre_model_spec",
                 "block_code": "BLOCKED_SPEC_INVALID",
+                "b_section_unspecified": bool(b_section_unspecified),
+                "cruise_speed_unspecified": bool(cruise_speed_unspecified),
+                "spec": norm,
+            },
+        )
+
+    if b_section_unspecified:
+        proof = prove_task_infeasible_across_catalog(
+            cat,
+            payload_mass_kg=float(norm["payload_mass_kg"]),
+            range_oneway_m=float(norm["range_oneway_m"]),
+            cruise_alt_m=float(norm["cruise_alt_m"]),
+            target_hover_s=float(norm["target_hover_s"]),
+            min_twr=float(norm["min_twr"]),
+            min_soc_end=float(norm["min_soc_end"]),
+            v_cutoff_cell_v=float(norm["v_cutoff_cell_v"]),
+            fixed_cruise_speed_mps=None if cruise_speed_unspecified else float(norm["cruise_speed_mps"]),
+            speed_grid=FULL_SPEED_GRID_MPS,
+            stop_on_first_feasible=True,
+        )
+        if proof["infeasible"]:
+            err_msg = f"[BLOCKED_TASK_INFEASIBLE] {proof['summary']}"
+            return PreflightResult(
+                status="BLOCKED",
+                issues=tuple([err_msg] + spec_warns),
+                blocking_count=1,
+                warning_count=len(spec_warns),
+                details={
+                    "mode": "pre_model_unspecified_b_section",
+                    "block_code": "BLOCKED_TASK_INFEASIBLE",
+                    "b_section_unspecified": True,
+                    "cruise_speed_unspecified": bool(cruise_speed_unspecified),
+                    "infeasibility_proof": {
+                        k: v for k, v in proof.items() if k != "best_candidate"
+                    },
+                    "spec": norm,
+                },
+            )
+        return PreflightResult(
+            status="WARN" if spec_warns else "PASS",
+            issues=tuple(spec_warns),
+            blocking_count=0,
+            warning_count=len(spec_warns),
+            details={
+                "mode": "pre_model_unspecified_b_section",
+                "block_code": None,
+                "b_section_unspecified": True,
+                "cruise_speed_unspecified": bool(cruise_speed_unspecified),
+                "catalog_has_feasible_design": True,
+                "speeds_checked": proof["speeds_checked"],
                 "spec": norm,
             },
         )
@@ -193,6 +273,7 @@ def run_preflight_on_spec(
         redlines=derived["redlines"],
         twr_static=float(derived["twr_static"]),
         ideal_soc_end=float(static_u["soc_end"]),
+        cruise_speed_unspecified=bool(cruise_speed_unspecified),
     )
     all_errs = stat_errs
     all_warns = iface_warns + spec_warns + stat_warns
@@ -267,6 +348,7 @@ def run_preflight(
             )
 
         canon_state = read_back_canonical_state_from_sysml(sysml_text, catalog=cat)
+        rec_meta = load_spec_record(pdir) or {}
         static_u = derived["static_baseline_upper"]
         block_code, stat_errs, stat_warns, feasible_cands = _classify_static_block(
             catalog=cat,
@@ -278,6 +360,7 @@ def run_preflight(
             current_kit_id=derived["kit_id"],
             current_battery_id=derived["battery_id"],
             current_rotor_config=derived["rotor_config"],
+            cruise_speed_unspecified=bool(rec_meta.get("cruise_speed_unspecified", False)),
         )
         all_errs = stat_errs
         all_warns = iface_warns + stat_warns
@@ -300,10 +383,15 @@ def run_preflight(
     # Pre-model state: load spec_record.json or Excel form
     rec = load_spec_record(pdir)
     if rec and isinstance(rec.get("spec"), dict):
-        return run_preflight_on_spec(rec["spec"], catalog=cat)
+        return run_preflight_on_spec(
+            rec["spec"],
+            catalog=cat,
+            b_section_unspecified=bool(rec.get("b_section_unspecified", False)),
+            cruise_speed_unspecified=bool(rec.get("cruise_speed_unspecified", False)),
+        )
     xlsx_path = pdir / SPEC_XLSX_FILENAME
     if xlsx_path.is_file():
-        norm, errs, warns, _ = read_spec_file(xlsx_path, catalog=cat)
+        norm, errs, warns, _filled, presence = read_spec_file_detailed(xlsx_path, catalog=cat)
         if errs:
             return PreflightResult(
                 status="BLOCKED",
@@ -312,7 +400,12 @@ def run_preflight(
                 warning_count=len(warns),
                 details={"mode": "pre_model_xlsx", "block_code": "BLOCKED_SPEC_INVALID"},
             )
-        return run_preflight_on_spec(norm, catalog=cat)
+        return run_preflight_on_spec(
+            norm,
+            catalog=cat,
+            b_section_unspecified=bool(presence.get("b_section_unspecified", False)),
+            cruise_speed_unspecified=bool(presence.get("cruise_speed_unspecified", False)),
+        )
 
     return PreflightResult(
         status="BLOCKED",

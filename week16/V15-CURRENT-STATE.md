@@ -1,30 +1,29 @@
 # V15 当前热状态（单屏覆写）
 
-更新时间：2026-12-24（M2.2-fix 全绿待本地提交；Phase M3 实施方案定稿并拆为 **M3a → M3b → M3c → M3d 四窗轻量化执行**，就绪启动窗口 1 **M3a**）
+更新时间：2026-12-24（**窗口 2 · M3b 8 题真 OMC 标定 + 4 组评测引擎 + 全栈冻结 + 全量离线回归已完成全绿**，停在 **硬停点 ①：M3c 首次付费前审批**）
 总纲锚点：规划或启动任一阶段前先只读 [V15-总体规划.md](V15-总体规划.md) 与 [V15-M3-实施方案.md](V15-M3-实施方案.md)。
 
 ## 1. 当前目标与阶段
-- **阶段**：**Phase M2.2-fix 全绿待提交（`173/173` 离线 + `7/7` 真 OMC PASS）**；**Phase M3 实施方案已定稿批准**，拆为 4 个轻量窗口执行，代码尚未开工：
-  - **M3a**：核心 LLM 客户端 + 无人机防剧透修复闭环 + 定向离线单测（`US\$0.00`）
-  - **M3b**：8 题真 OMC 标定 + 4 组评测引擎 + 全栈冻结 SHA-256 + 全量离线回归（`US\$0.00`）
-  - **M3c**：受控联网评测（烟雾测试停点 → 8 题正式跑分 → `replay` 复核 + `M3评测报告.md`，上限 `US\$10.00`）
-  - **M3d**：脱敏离线归档 + `README.md` / `V15结项总结.md` + 终审收口（`US\$0.00`）
-- **目标**：先在新窗口确认锁定 M2.2-fix 本地基线，再以 `US\$0.00` 专注完成 **窗口 1：M3a** 后干净交接。
+- **阶段**：**Phase M3b 已完成全绿（工作区未提交，0 API 费用）**；停在 **【硬停点 ①：M3c 首次付费前审批】**，获批后开新窗口执行 **窗口 3 · M3c（受控联网评测与成绩单）**：
+  - [x] **M2.2-fix 本地基线锁定**：commit `acf558c`（未推送）。
+  - [x] **M3a（已完成）**：底座 `budget.py` 保守结算解锁阀 + `llm_client.py` + 无人机闭环与防剧透引擎（`US\$0.00`）。
+  - [x] **M3b（已完成）**：`packs/multirotor_uav/eval/{__init__.py, frozen_benchmark_v1.json, scorer.py, runner.py, benchmark_freeze_manifest.json}` + `tests/test_m3_eval.py` + 8 题与 `T00_smoke` 真 OMC 标定 + 全栈 SHA-256 冻结 + 全量离线回归全绿（`US\$0.00`）。
+  - [ ] **M3c（下一窗唯一目标）**：核对 DeepSeek 官方定价 → 写入 `results/m3_eval/budget_policy.json` → 独立 `T00_smoke` 烟雾测试（硬停点 ②）→ 8 题 × 4 组 `--mode live` 正式评测 → `--mode replay` 离线复核并产出 `week16/M3评测报告.md`（硬上限 `US\$10.00`）。
+  - [ ] **M3d**：脱敏归档 `outputs/v15_demo_archive/` + `README.md` / `V15结项总结.md` + 终审收口（`US\$0.00`）。
 
 ## 2. 已完成里程碑与单测基线
-- [x] **已提交基线**：M0 (`8b33779`) → R2-fix (`e784f87`) → M2 (`c398bc6`) → M2.1-fix (`bd93113`)。
-- [x] **M2.2-fix 已验全绿（12 个已跟踪文件待本地 `git commit`）**：
-  - 默认离线全量回归：`173 / 173 PASS`（7 项 OMC 跳过，共 180 项）；真实 OMC 门控：`7 / 7 PASS`（RK4 vs OMC 最大偏差 `0.165906%` < 0.5%）；`node --check` PASS；红线与隐私扫描 0 命中。
-- [x] **Phase M3 方案定稿**（[V15-M3-实施方案.md](V15-M3-实施方案.md)）：锁定 `deepseek-flash` 官方 `max_tokens = 393216`、单总账本 `US\$10.00` + 保守结算解锁阀、流式空闲超时、巡航速留空/填写规则、禁传 `wheelbase_m`、防剧透白名单、8 题 × 4 组对照（含自然语言硬约束题 + 2 纯修复题 + 规则基线）、防伪重缓存键与全栈冻结 SHA-256。
+- [x] **真 OMC 物理标定（`US\$0.00`，无外网）**：本地 `omc.exe` 对 `T00_smoke` + `T01`–`T08` 全量标定完成，`9 / 9 PASS`，`UNCERTAIN_MARGIN = 0`，OMC vs RK4 最大相对偏差 `0.2622%`（`< 0.5%`），完整证据留存 `results/m3_omc_calibration_report.json`。
+- [x] **全栈冻结 SHA-256 锁定**：`packs/multirotor_uav/eval/benchmark_freeze_manifest.json` 锁定 `5` 份核心文件 + `6` 项运行时产物（Prompt、防剧透清洗器、模型参数、速度网格、NL 硬约束、`kits` L0），总摘要 `bundle_sha256 = 146048ff3fa74f6281732069c8697e297eea568516aa682a57d9cbd5458b11fd`（开跑后绝不改题改 Prompt）。
+- [x] **全量离线回归全绿**：`python -X utf8 -B -m unittest discover -s tests -p "test_*.py"` → **`187 / 187 PASS`**（`Ran 194 tests in 1388.7s, OK (skipped=7)`，仅 `test_m2_multirotor_uav_omc.py` 7 项按 `V15_RUN_OMC=1` 设计跳过；含 `test_m3_eval.py` `5 / 5 PASS`、`test_m3_llm_loop.py` `9 / 9 PASS`）；`node --check` 全部通过；隐私/密钥扫描 `0` 命中。
+- [x] **底座与红线量化**：`M3b` 对 `mbse_core/` 新增改动 **0 行**（维持 M3a 通用增量 `+175 / -2` + `llm_client.py` `980` 行，无人机专属逻辑 **0 行**）；`v15.py`、`v14_sysml/`、`week15/`、`week14/`、`studio_assets/studio.{html,js}` 全程 **0 改动**。
 
-## 3. 阻塞与待确认（硬停靠点）
-- **前置提交确认**：M3a 修改源码前，须先经用户确认执行 M2.2-fix 12 个文件的本地 `git commit`（不 `git push`）。
-- **M3c 联网硬停点**：M3a 与 M3b 严禁发起任何真实付费 API 调用；首次付费前与独立烟雾测试后均须停下向用户确认。
+## 3. 阻塞与待确认（硬停点 ①）
+- **硬停点 ①（M3c 首次付费前审批）**：M3b 未发起任何联网/付费 API 请求；启动 M3c 前需用户确认：① 授权在 `results/m3_eval/budget_policy.json` 启用评测总预算硬上限 `US\$10.00`（`max_requests = 60`，`max_output_tokens_per_req = 393216`）；② 核对官网最新 `deepseek-flash` 定价后先单跑独立 `T00_smoke` 并在 **硬停点 ②** 汇报实测单次耗时与费用再放行 8 题全量；③ 确认本地 `.env` 或环境变量已配置 `DEEPSEEK_API_KEY`。
 
 ## 4. 预算与已用额度
-- **M3a / M3b / M3d 阶段预算**：US\$0.00。
-- **M3c 授权预算硬上限**：US\$10.00（`max_requests = 60`，`max_output_tokens_per_req = 393216`，尚未动用）。
-- **累计已用额度**：US\$0.00（M0 → M2.2-fix 全程 0 费用）。
+- **M3a / M3b / M3d 阶段预算**：`US\$0.00`。
+- **M3c 拟申请评测总预算硬上限**：`US\$10.00`（`max_requests = 60`，`max_output_tokens_per_req = 393216`，尚未动用）。
+- **累计已用额度**：`US\$0.00`（M0 → M3b 全程 0 API 费用）。
 
 ## 5. 下一步唯一动作
-- 开新窗口读取 [V15-总体规划.md](V15-总体规划.md)、[V15-CURRENT-STATE.md](V15-CURRENT-STATE.md) 与 [V15-M3-实施方案.md](V15-M3-实施方案.md)，**只执行窗口 1：M3a**（确认提交 M2.2-fix → 落地核心 LLM 客户端与防剧透闭环 → 跑通定向离线单测 → 更新热状态并交接 M3b）。
+- 等待用户批准 **硬停点 ①** 后，开新窗口执行 **窗口 3：M3c（受控联网评测与成绩单）**：核对 DeepSeek 官网定价 → 授权单总账本 → 跑独立 `T00_smoke` 停在硬停点 ② 汇报费用估算 → 获批后跑 8 题 × 4 组 `--mode live` → 跑 `--mode replay` 离线复核并产出 `week16/M3评测报告.md`。

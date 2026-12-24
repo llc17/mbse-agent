@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -13,13 +14,18 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from mbse_core.eids import (
     EidsCheckSummary,
     EidsProjectionPolicy,
+    EidsValidationFinding,
     EidsView,
     FieldCatalogEntry,
     check_eids_view,
     load_judge_input,
     project_generic_ir_to_eids,
 )
-from mbse_core.runtime.project_store import assert_writable_project_dir
+from mbse_core.runtime.project_store import (
+    PROJECTS_ROOT,
+    WEEK16_ROOT,
+    assert_writable_project_dir,
+)
 from mbse_core.sysml.generic_extractor import extract_generic_ir
 from mbse_core.sysml.generic_ir import UnitNode
 from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
@@ -82,11 +88,198 @@ def _categorize_uav_unit(unit: UnitNode) -> str:
     return _UNIT_CATEGORY_MAP.get(unit.def_name, "uav_unit")
 
 
+_RECENT_PROJECT_DIRS_BY_SHA: OrderedDict[str, Path] = OrderedDict()
+_MAX_RECENT_CONFIRM_HINTS = 64
+
+
+def register_project_dir_for_confirm_lookup(project_dir: Path, sysml_sha256: str) -> None:
+    """Remember a bounded mapping ``sysml_sha256 -> project_dir`` for Studio zero-change eIDS lookup."""
+    sha = str(sysml_sha256 or "").strip()
+    if not sha:
+        return
+    pdir = Path(project_dir).resolve()
+    _RECENT_PROJECT_DIRS_BY_SHA[sha] = pdir
+    _RECENT_PROJECT_DIRS_BY_SHA.move_to_end(sha)
+    while len(_RECENT_PROJECT_DIRS_BY_SHA) > _MAX_RECENT_CONFIRM_HINTS:
+        _RECENT_PROJECT_DIRS_BY_SHA.popitem(last=False)
+
+
+def read_confirm_receipt_status(
+    project_dir: Path,
+    expected_sysml_sha256: str,
+) -> dict[str, Any]:
+    """Read and verify ``confirm_receipt.json`` against ``expected_sysml_sha256``."""
+    rpath = Path(project_dir) / "confirm_receipt.json"
+    if not rpath.is_file():
+        return {"present": False, "matched": False, "confirmation_mode": "none", "actor": "", "confirmed_at": ""}
+    try:
+        raw = json.loads(rpath.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"present": True, "matched": False, "confirmation_mode": "invalid", "actor": "", "confirmed_at": ""}
+    if not isinstance(raw, dict):
+        return {"present": True, "matched": False, "confirmation_mode": "invalid", "actor": "", "confirmed_at": ""}
+    sha = str(raw.get("sysml_sha256") or "").strip()
+    exp = str(expected_sysml_sha256 or "").strip()
+    if not sha or (exp and sha != exp):
+        return {"present": True, "matched": False, "confirmation_mode": "stale", "actor": str(raw.get("actor") or ""), "confirmed_at": str(raw.get("confirmed_at") or "")}
+    actor = str(raw.get("actor") or "").strip()
+    mode = str(raw.get("confirmation_mode") or "").strip()
+    if not mode:
+        mode = "auto_loop_pending_human" if actor == "m3_auto_loop" else "human_confirmed"
+    return {
+        "present": True,
+        "matched": True,
+        "confirmation_mode": mode,
+        "actor": actor,
+        "confirmed_at": str(raw.get("confirmed_at") or ""),
+        "note": str(raw.get("note") or ""),
+    }
+
+
+def _resolve_confirm_status_for_view(view: EidsView) -> tuple[str, str, str]:
+    meta = view.meta or {}
+    if "confirmation_mode" in meta:
+        return (
+            str(meta.get("confirmation_mode") or "").strip(),
+            str(meta.get("confirmation_actor") or "").strip(),
+            str(meta.get("confirmed_at") or "").strip(),
+        )
+    src_sha = str(meta.get("source_sha256") or "").strip()
+    if not src_sha:
+        return "", "", ""
+
+    candidates: list[Path] = []
+    hinted = _RECENT_PROJECT_DIRS_BY_SHA.get(src_sha)
+    if hinted is not None:
+        candidates.append(hinted)
+    pkg = str(meta.get("package_name") or "").strip()
+    if pkg.startswith("MultirotorUAV_"):
+        slug = pkg[len("MultirotorUAV_"):].strip()
+        if slug and "/" not in slug and "\\" not in slug and ".." not in slug:
+            candidates.append(PROJECTS_ROOT / slug)
+            candidates.append(WEEK16_ROOT / "outputs" / "v15_demo_archive" / slug)
+
+    seen: set[str] = set()
+    for cdir in candidates:
+        key = str(cdir)
+        if key in seen or not cdir.is_dir():
+            continue
+        seen.add(key)
+        st = read_confirm_receipt_status(cdir, src_sha)
+        if st.get("matched"):
+            return (
+                str(st.get("confirmation_mode") or ""),
+                str(st.get("actor") or ""),
+                str(st.get("confirmed_at") or ""),
+            )
+    return "", "", ""
+
+
+def evaluate_uav_confirm_eids_hook(view: EidsView) -> list[EidsValidationFinding]:
+    """Emit ``EIDS-03-CONFIRM (WARN)`` when current model is only auto-loop confirmed pending human review."""
+    mode, actor, confirmed_at = _resolve_confirm_status_for_view(view)
+    if mode != "auto_loop_pending_human":
+        return []
+    eff_actor = actor or "m3_auto_loop"
+    return [
+        EidsValidationFinding(
+            rule_id="EIDS-03-CONFIRM",
+            severity="WARN",
+            target="confirm_receipt.json",
+            message=(
+                f"待人工复核确认：当前 model.sysml 仅由自动修复闭环（actor={eff_actor}）暂态确认"
+                "（confirmation_mode=auto_loop_pending_human），请人工复核后在 Studio 或 CLI 执行 confirm_design 升级为正式人工确认。"
+            ),
+            detail=f"confirmation_mode=auto_loop_pending_human, actor={eff_actor}, confirmed_at={confirmed_at}",
+        )
+    ]
+
+
+def _collect_decision_rationales(
+    project_dir: Path | None,
+    *,
+    view: EidsView | None = None,
+    decision_records: Sequence[dict[str, Any]] | None = None,
+) -> list[dict[str, str]]:
+    """Collect version/LLM decision rationale entries for formula-safe Excel export."""
+    items: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _add(target: str, action: str, rationale: str) -> None:
+        rtxt = str(rationale or "").strip()
+        if not rtxt:
+            return
+        tgt = str(target or "decision").strip()
+        act = str(action or "apply_design_decision").strip()
+        sig = (tgt, act, rtxt)
+        if sig in seen:
+            return
+        seen.add(sig)
+        items.append({"target": tgt, "action": act, "rationale": rtxt})
+
+    if decision_records:
+        for rec in decision_records:
+            if isinstance(rec, dict):
+                _add(
+                    str(rec.get("version_id") or rec.get("round") or rec.get("target") or "decision"),
+                    str(rec.get("action") or "decision"),
+                    str(rec.get("rationale") or ""),
+                )
+
+    if view is not None and isinstance((view.meta or {}).get("decision_rationales"), list):
+        for rec in view.meta["decision_rationales"]:
+            if isinstance(rec, dict):
+                _add(
+                    str(rec.get("target") or rec.get("version_id") or "decision"),
+                    str(rec.get("action") or "decision"),
+                    str(rec.get("rationale") or ""),
+                )
+
+    if project_dir is not None:
+        pdir = Path(project_dir)
+        vroot = pdir / "versions"
+        if vroot.is_dir():
+            for vdir in sorted((p for p in vroot.iterdir() if p.is_dir()), key=lambda p: p.name):
+                vm_path = vdir / "version_meta.json"
+                if not vm_path.is_file():
+                    continue
+                try:
+                    vm = json.loads(vm_path.read_text(encoding="utf-8-sig"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(vm, dict) and vm.get("rationale"):
+                    _add(
+                        str(vm.get("version_id") or vdir.name),
+                        str(vm.get("action") or vm.get("reason") or "version"),
+                        str(vm.get("rationale") or ""),
+                    )
+        trace_path = pdir / "m3_design_trace.json"
+        if trace_path.is_file():
+            try:
+                trace = json.loads(trace_path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                trace = None
+            if isinstance(trace, dict) and isinstance(trace.get("rounds"), list):
+                for rd in trace["rounds"]:
+                    if not isinstance(rd, dict):
+                        continue
+                    dec = rd.get("decision") if isinstance(rd.get("decision"), dict) else {}
+                    rat = dec.get("rationale") or rd.get("rationale") or ""
+                    if rat:
+                        _add(
+                            f"round_{rd.get('round_idx', '')}",
+                            str(dec.get("action") or rd.get("outcome") or "m3_round"),
+                            str(rat),
+                        )
+
+    return items
+
+
 def build_multirotor_eids_policy() -> EidsProjectionPolicy:
     return EidsProjectionPolicy(
         field_catalog=dict(UAV_FIELD_CATALOG),
         unit_categorizer=_categorize_uav_unit,
-        domain_hooks=(evaluate_eids_view_interface_rules,),
+        domain_hooks=(evaluate_eids_view_interface_rules, evaluate_uav_confirm_eids_hook),
     )
 
 
@@ -155,6 +348,17 @@ def project_and_check_uav_eids(
         view.meta["judge_stale"] = True
     if cda_plus20_sensitive:
         view.meta["cda_plus20_sensitive"] = True
+
+    conf_st = read_confirm_receipt_status(pdir, source_sha)
+    view.meta["confirmation_mode"] = conf_st["confirmation_mode"]
+    view.meta["confirmation_actor"] = conf_st["actor"]
+    view.meta["confirmed_at"] = conf_st["confirmed_at"]
+    register_project_dir_for_confirm_lookup(pdir, source_sha)
+
+    rationales = _collect_decision_rationales(pdir)
+    if rationales:
+        view.meta["decision_rationales"] = rationales
+
     summary = check_eids_view(
         view,
         domain_hooks=policy.domain_hooks,
@@ -202,6 +406,9 @@ def project_and_check_uav_eids(
 def export_eids_xlsx(
     view: EidsView,
     out_path: Path,
+    *,
+    project_dir: Path | None = None,
+    decision_records: Sequence[dict[str, Any]] | None = None,
 ) -> Path:
     """Export single-unit IDS delivery workbook with 5 structured sheets (formula-injection safe)."""
     target = Path(out_path).resolve()
@@ -324,6 +531,15 @@ def export_eids_xlsx(
         for f in view.validations:
             ws5.append(_safe_row([f.rule_id, f.severity, f.target, f.message, f.detail]))
 
+    for item in _collect_decision_rationales(project_dir, view=view, decision_records=decision_records):
+        ws5.append(_safe_row([
+            "DECISION_RATIONALE",
+            "INFO",
+            item["target"],
+            item["rationale"],
+            f"action={item['action']}",
+        ]))
+
     for ws in wb.worksheets:
         for col in ws.columns:
             col_letter = col[0].column_letter
@@ -337,6 +553,9 @@ def export_eids_xlsx(
 __all__ = [
     "UAV_FIELD_CATALOG",
     "build_multirotor_eids_policy",
+    "evaluate_uav_confirm_eids_hook",
     "export_eids_xlsx",
     "project_and_check_uav_eids",
+    "read_confirm_receipt_status",
+    "register_project_dir_for_confirm_lookup",
 ]

@@ -24,7 +24,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -47,7 +47,10 @@ HARD_FLOOR_MIN_TWR = 1.5
 HARD_FLOOR_MIN_SOC_END = 0.10
 HARD_FLOOR_V_CUTOFF_CELL_V = 3.20
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@")
+B_SECTION_CHOICE_KEYS: tuple[str, ...] = ("rotor_config", "kit_id", "battery_id")
+B_SECTION_ALL_KEYS: tuple[str, ...] = ("rotor_config", "kit_id", "battery_id", "wheelbase_m")
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 @dataclass(frozen=True)
@@ -294,15 +297,32 @@ def write_spec_xlsx(
     return target
 
 
-def read_spec_file(
+def compute_spec_field_presence(raw_values: Mapping[str, Any]) -> dict[str, Any]:
+    """Track explicitly filled 12-grid fields, B-section omission, and cruise-speed omission."""
+    specified: list[str] = []
+    for fdef in SPEC_12_FIELDS:
+        if fdef.key not in raw_values:
+            continue
+        val = raw_values[fdef.key]
+        if val is None:
+            continue
+        if isinstance(val, str) and not val.strip():
+            continue
+        specified.append(fdef.key)
+    specified_set = set(specified)
+    return {
+        "user_specified_fields": specified,
+        "b_section_unspecified": not any(k in specified_set for k in B_SECTION_CHOICE_KEYS),
+        "cruise_speed_unspecified": "cruise_speed_mps" not in specified_set,
+    }
+
+
+def read_spec_file_detailed(
     spec_path: Path,
     *,
     catalog: LoadedCatalog | None = None,
-) -> tuple[dict[str, Any], list[str], list[str], int]:
-    """Read a 12-grid ``.xlsx`` (``data_only=True``) or ``.json`` spec file.
-
-    Returns ``(normalized_spec, errors, warnings, filled_count)``.
-    """
+) -> tuple[dict[str, Any], list[str], list[str], int, dict[str, Any]]:
+    """Read a 12-grid ``.xlsx`` or ``.json`` spec file and also return field-presence metadata."""
     p = Path(spec_path).resolve()
     if not p.is_file():
         raise FileNotFoundError(f"找不到任务简表文件：{p}")
@@ -340,7 +360,21 @@ def read_spec_file(
     else:
         raise ValueError(f"不支持的任务简表格式 {suf!r}（仅支持 .xlsx 与 .json）。")
 
+    presence = compute_spec_field_presence(raw_values)
     norm, errors, warnings = validate_and_normalize_spec(raw_values, catalog=catalog)
+    return norm, errors, warnings, filled, presence
+
+
+def read_spec_file(
+    spec_path: Path,
+    *,
+    catalog: LoadedCatalog | None = None,
+) -> tuple[dict[str, Any], list[str], list[str], int]:
+    """Read a 12-grid ``.xlsx`` (``data_only=True``) or ``.json`` spec file.
+
+    Returns ``(normalized_spec, errors, warnings, filled_count)``.
+    """
+    norm, errors, warnings, filled, _presence = read_spec_file_detailed(spec_path, catalog=catalog)
     return norm, errors, warnings, filled
 
 
@@ -352,11 +386,33 @@ def save_spec_record(
     filled_fields: int = 12,
     warnings: list[str] | tuple[str, ...] = (),
     need: str = "",
+    user_specified_fields: Sequence[str] | None = None,
+    b_section_unspecified: bool | None = None,
+    cruise_speed_unspecified: bool | None = None,
 ) -> Path:
     safe_dir = assert_writable_project_dir(project_dir)
     safe_dir.mkdir(parents=True, exist_ok=True)
     record_path = safe_dir / SPEC_JSON_FILENAME
     source_sha = hashlib.sha256(source_path.read_bytes()).hexdigest() if (source_path and source_path.is_file()) else ""
+    if user_specified_fields is not None:
+        specified_list = [str(k) for k in user_specified_fields if str(k) in SPEC_FIELD_MAP]
+    else:
+        specified_list = [
+            fdef.key
+            for fdef in SPEC_12_FIELDS
+            if spec_values.get(fdef.key) is not None and str(spec_values.get(fdef.key)).strip() != ""
+        ]
+    specified_set = set(specified_list)
+    eff_b_unspec = (
+        bool(b_section_unspecified)
+        if b_section_unspecified is not None
+        else (not any(k in specified_set for k in B_SECTION_CHOICE_KEYS))
+    )
+    eff_speed_unspec = (
+        bool(cruise_speed_unspecified)
+        if cruise_speed_unspecified is not None
+        else ("cruise_speed_mps" not in specified_set)
+    )
     payload = {
         "schema_version": "v15-uav-spec-record-1.0",
         "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -364,6 +420,9 @@ def save_spec_record(
         "source_sha256": source_sha,
         "total_fields": len(SPEC_12_FIELDS),
         "filled_fields": int(filled_fields),
+        "user_specified_fields": specified_list,
+        "b_section_unspecified": eff_b_unspec,
+        "cruise_speed_unspecified": eff_speed_unspec,
         "warnings": list(warnings),
         "need": str(need or ""),
         "spec": dict(spec_values),
@@ -381,6 +440,8 @@ def load_spec_record(project_dir: Path) -> dict[str, Any] | None:
 
 
 __all__ = [
+    "B_SECTION_ALL_KEYS",
+    "B_SECTION_CHOICE_KEYS",
     "HARD_FLOOR_MIN_SOC_END",
     "HARD_FLOOR_MIN_TWR",
     "HARD_FLOOR_V_CUTOFF_CELL_V",
@@ -391,10 +452,12 @@ __all__ = [
     "SPEC_ZH_TO_KEY",
     "SpecFieldDef",
     "TASK_TEXT_FILENAME",
+    "compute_spec_field_presence",
     "default_spec_values",
     "escape_excel_string",
     "load_spec_record",
     "read_spec_file",
+    "read_spec_file_detailed",
     "save_spec_record",
     "unescape_excel_string",
     "validate_and_normalize_spec",

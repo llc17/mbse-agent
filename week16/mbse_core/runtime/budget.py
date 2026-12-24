@@ -36,7 +36,7 @@ BudgetStatus = Literal[
     "unresolved_slots_blocked",
 ]
 
-SlotStatus = Literal["claimed", "finalized", "confirmed_unsent", "unresolved"]
+SlotStatus = Literal["claimed", "finalized", "confirmed_unsent", "unresolved", "settled_conservative"]
 
 DEFAULT_BUDGET_FILENAME = "budget_policy.json"
 DEFAULT_RECORD_DIRS: tuple[str, ...] = (
@@ -420,6 +420,7 @@ def _collect_merged_usage(
             category = str((meta or {}).get("category") or label)
 
             receipt_valid = False
+            is_conservative = False
             if meta is not None and receipt is not None:
                 http_st = receipt.get("http_status")
                 req_match = (
@@ -427,7 +428,14 @@ def _collect_merged_usage(
                     and bool(meta.get("request_sha256"))
                 )
                 has_resp_sha = isinstance(receipt.get("response_sha256"), str) and bool(receipt["response_sha256"].strip())
-                if type(http_st) is int and 100 <= http_st <= 599 and req_match and has_resp_sha:
+                is_conservative = (
+                    receipt.get("settlement") == "conservative_reserved"
+                    and req_match
+                    and has_resp_sha
+                    and bool(str(receipt.get("settled_by") or "").strip())
+                    and bool(str(receipt.get("settlement_note") or "").strip())
+                )
+                if (type(http_st) is int and 100 <= http_st <= 599 and req_match and has_resp_sha) or is_conservative:
                     receipt_valid = True
 
             if not receipt_valid:
@@ -476,6 +484,14 @@ def _collect_merged_usage(
                 in_tok = int(receipt.get("input_tokens", 0))
                 out_tok = int(receipt.get("output_tokens", 0))
                 slot_cost = compute_cost_usd(in_tok, out_tok, in_rate, out_rate)
+                if is_conservative:
+                    res_raw = (meta or {}).get("reserved_cost_usd")
+                    res_cost = (
+                        _parse_decimal(res_raw, "reserved_cost_usd")
+                        if res_raw is not None
+                        else slot_cost
+                    )
+                    slot_cost = max(slot_cost, res_cost)
             else:
                 in_tok = int((meta or {}).get("reserved_input_tokens", 0))
                 out_tok = int((meta or {}).get("reserved_output_tokens", 0))
@@ -1010,6 +1026,118 @@ def finalize_slot(
     )
 
 
+def settle_unresolved_slot_conservatively(
+    project_dir: Path | str,
+    slot_dir: Path | str,
+    *,
+    actor: str,
+    note: str,
+) -> SlotUsageRecord:
+    """Explicit operator-only unlock: settle an unresolved slot at full reserved cost."""
+    clean_actor = str(actor or "").strip()
+    clean_note = str(note or "").strip()
+    if not clean_actor:
+        raise ValueError("人工保守结算必须提供非空 actor。")
+    if not clean_note:
+        raise ValueError("人工保守结算必须提供非空 note 说明原因。")
+
+    safe_proj = assert_writable_project_dir(project_dir)
+    raw_sdir = Path(slot_dir)
+    if not raw_sdir.is_absolute():
+        if ".." in raw_sdir.parts:
+            raise ValueError(f"slot_dir 禁止包含路径穿越成分：{slot_dir!r}")
+        resolved_sdir = (safe_proj / raw_sdir).resolve()
+    else:
+        resolved_sdir = raw_sdir.resolve()
+    if not resolved_sdir.is_relative_to(safe_proj):
+        raise ValueError(f"slot_dir 必须位于项目目录 {safe_proj} 之内：{resolved_sdir}")
+    sdir = assert_writable_project_dir(resolved_sdir)
+    if not sdir.is_dir():
+        raise FileNotFoundError(f"槽位目录不存在：{sdir}")
+
+    with _exclusive_budget_lock(safe_proj):
+        meta_path = sdir / SLOT_META_FILENAME
+        meta = _read_json_safe(meta_path)
+        if meta is None:
+            raise FileNotFoundError(f"槽位缺少 {SLOT_META_FILENAME}：{sdir}")
+        req_sha = str(meta.get("request_sha256") or "").strip()
+        if not req_sha:
+            raise BudgetError(f"槽位缺少 request_sha256，无法保守结算：{sdir}")
+
+        existing_receipt = _read_json_safe(sdir / SLOT_RECEIPT_FILENAME)
+        if existing_receipt is not None:
+            ex_http = existing_receipt.get("http_status")
+            ex_req_ok = str(existing_receipt.get("request_sha256") or "") == req_sha
+            ex_resp_ok = isinstance(existing_receipt.get("response_sha256"), str) and bool(
+                existing_receipt["response_sha256"].strip()
+            )
+            ex_cons = (
+                existing_receipt.get("settlement") == "conservative_reserved"
+                and ex_req_ok
+                and ex_resp_ok
+                and bool(str(existing_receipt.get("settled_by") or "").strip())
+            )
+            if (type(ex_http) is int and 100 <= ex_http <= 599 and ex_req_ok and ex_resp_ok) or ex_cons:
+                raise BudgetError(f"槽位 {sdir.name} 已存在有效回执，拒绝重复覆盖结算。")
+
+        res_in = int(meta.get("reserved_input_tokens", 0))
+        res_out = int(meta.get("reserved_output_tokens", 0))
+        in_rate = _parse_decimal(meta.get("input_usd_per_m", "0"), "input_usd_per_m")
+        out_rate = _parse_decimal(meta.get("output_usd_per_m", "0"), "output_usd_per_m")
+        calc_cost = compute_cost_usd(res_in, res_out, in_rate, out_rate)
+        res_raw = meta.get("reserved_cost_usd")
+        res_cost = _parse_decimal(res_raw, "reserved_cost_usd") if res_raw is not None else calc_cost
+        settled_cost = max(calc_cost, res_cost)
+        finished_utc = datetime.now(timezone.utc).isoformat()
+        resp_sha = f"conservative_reserved:{req_sha[:16]}"
+
+        receipt_payload = {
+            "slot_id": str(meta.get("slot_id", sdir.name)),
+            "settlement": "conservative_reserved",
+            "http_status": None,
+            "request_sha256": req_sha,
+            "response_sha256": resp_sha,
+            "input_tokens": res_in,
+            "output_tokens": res_out,
+            "reserved_cost_usd": str(settled_cost),
+            "actual_cost_usd": str(settled_cost),
+            "settled_by": clean_actor,
+            "settlement_note": clean_note,
+            "finished_utc": finished_utc,
+        }
+        _atomic_write_json(sdir / SLOT_RECEIPT_FILENAME, receipt_payload)
+
+        meta["status"] = "settled_conservative"
+        meta["settlement"] = "conservative_reserved"
+        meta["settled_by"] = clean_actor
+        meta["settlement_note"] = clean_note
+        meta["finished_utc"] = finished_utc
+        meta["actual_cost_usd"] = str(settled_cost)
+        _atomic_write_json(meta_path, meta)
+
+        return SlotUsageRecord(
+            slot_id=str(meta.get("slot_id", sdir.name)),
+            category=str(meta.get("category", "")),
+            slot_dir=sdir.resolve(),
+            action=str(meta.get("action", "")),
+            status="settled_conservative",
+            started_utc=str(meta.get("started_utc", "")),
+            finished_utc=finished_utc,
+            request_sha256=req_sha,
+            response_sha256=resp_sha,
+            http_status=None,
+            input_tokens=res_in,
+            output_tokens=res_out,
+            input_usd_per_m=in_rate,
+            output_usd_per_m=out_rate,
+            reserved_cost_usd=settled_cost,
+            actual_cost_usd=settled_cost,
+            is_repair=bool(meta.get("is_repair", False)),
+            outbound_sent=True,
+            error_summary=f"conservative_reserved by {clean_actor}: {clean_note}",
+        )
+
+
 __all__ = [
     "BudgetBlockedError",
     "BudgetError",
@@ -1030,5 +1158,6 @@ __all__ = [
     "load_budget_policy",
     "record_slot_transport_error",
     "release_confirmed_unsent_slot",
+    "settle_unresolved_slot_conservatively",
     "write_budget_policy",
 ]
