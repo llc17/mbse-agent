@@ -123,15 +123,25 @@ def project_and_check_uav_eids(
     ir = extract_generic_ir(parsed)
 
     judge_path = pdir / "judge.json"
-    judge_input = load_judge_input(judge_path) if judge_path.is_file() else None
+    judge_input = None
     cda_plus20_sensitive = False
+    judge_stale = False
     if judge_path.is_file():
         try:
             raw_j = json.loads(judge_path.read_text(encoding="utf-8-sig"))
-            if isinstance(raw_j, dict):
-                cda_plus20_sensitive = bool((raw_j.get("cda_sensitivity") or {}).get("cda_plus20_sensitive", False))
         except (OSError, ValueError):
-            pass
+            raw_j = None
+        if isinstance(raw_j, dict):
+            j_sha = str(
+                raw_j.get("model_sha256")
+                or (raw_j.get("details") or {}).get("model_sha256")
+                or ""
+            ).strip()
+            if j_sha and j_sha == source_sha:
+                judge_input = load_judge_input(raw_j)
+                cda_plus20_sensitive = bool((raw_j.get("cda_sensitivity") or {}).get("cda_plus20_sensitive", False))
+            else:
+                judge_stale = True
     policy = build_multirotor_eids_policy()
 
     view = project_generic_ir_to_eids(
@@ -141,6 +151,8 @@ def project_and_check_uav_eids(
         source_sha256=source_sha,
         policy=policy,
     )
+    if judge_stale:
+        view.meta["judge_stale"] = True
     if cda_plus20_sensitive:
         view.meta["cda_plus20_sensitive"] = True
     summary = check_eids_view(

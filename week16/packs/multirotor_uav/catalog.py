@@ -242,6 +242,23 @@ def load_catalog(path: Path = CATALOG_PATH) -> LoadedCatalog:
     return validate_catalog_data(raw, verify_hash=True)
 
 
+def _extract_override_val(
+    unit_overrides: dict[str, dict[str, Any]] | None,
+    unit_name: str,
+    attr_name: str,
+    default: Any,
+) -> Any:
+    if not unit_overrides or unit_name not in unit_overrides:
+        return default
+    unit_map = unit_overrides[unit_name]
+    if not isinstance(unit_map, dict) or attr_name not in unit_map:
+        return default
+    entry = unit_map[attr_name]
+    if isinstance(entry, dict) and "value" in entry:
+        return entry["value"]
+    return entry
+
+
 def build_sim_params_for_combo(
     catalog: LoadedCatalog,
     *,
@@ -258,8 +275,14 @@ def build_sim_params_for_combo(
     wheelbase_m: float | None = None,
     forward_power_bound: int = 1,
     cd_a_multiplier: float = 1.0,
+    unit_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Build complete simulation parameter dict & derived summary for a discrete combo."""
+    """Build complete simulation parameter dict & derived summary for a discrete combo.
+
+    Optional *unit_overrides* passes through canonical single-unit overrides (such as
+    ``fc.avionicsPowerW``, ``fc.massKg``, or unchanged unit parameters) so feasibility
+    scanning matches post-switch simulation behavior.
+    """
     kit = catalog.get_kit(kit_id)
     bat = catalog.get_battery(battery_id)
     fit = catalog.kit_fits[kit_id]
@@ -270,24 +293,42 @@ def build_sim_params_for_combo(
     af_fam = l0["airframe_l0_family"]
     mp = l0["mission_kinematics"]
 
-    wb = float(wheelbase_m) if wheelbase_m is not None else recommend_wheelbase_m(kit, n_rotors)
+    ov_wb = _extract_override_val(unit_overrides, "airframe", "wheelbaseM", None)
+    if wheelbase_m is not None:
+        wb = float(wheelbase_m)
+    elif ov_wb is not None:
+        wb = float(ov_wb)
+    else:
+        wb = recommend_wheelbase_m(kit, n_rotors)
     af = compute_parametric_airframe_l0(wb, n_rotors, af_fam)
+    af_dry_mass = float(_extract_override_val(unit_overrides, "airframe", "dryMassKg", af["dry_mass_kg"]))
+    af_cd_a = float(_extract_override_val(unit_overrides, "airframe", "cdAreaM2", af["cd_a_m2"]))
 
-    prop_unit_mass = (
-        float(kit["esc"]["mass_kg"])
-        + float(kit["motor"]["mass_kg"])
-        + float(kit["propeller"]["mass_kg"])
-    )
-    pdb_mass = float(kit["pdb"]["mass_kg"])
-    fc_mass = float(av["fc_mass_kg"])
-    bat_mass = float(bat["mass_kg"])
-    m_empty = af["dry_mass_kg"] + pdb_mass + fc_mass + n_rotors * prop_unit_mass
+    esc_mass = float(_extract_override_val(unit_overrides, "escGroup", "massKg", kit["esc"]["mass_kg"]))
+    esc_cont = float(_extract_override_val(unit_overrides, "escGroup", "contCurrentMaxA", kit["esc"]["cont_current_max_a"]))
+    mot_mass = float(_extract_override_val(unit_overrides, "motorGroup", "massKg", kit["motor"]["mass_kg"]))
+    prop_mass = float(_extract_override_val(unit_overrides, "propGroup", "massKg", kit["propeller"]["mass_kg"]))
+    prop_d = float(_extract_override_val(unit_overrides, "propGroup", "diameterM", kit["propeller"]["diameter_m"]))
+    prop_unit_mass = esc_mass + mot_mass + prop_mass
+
+    pdb_mass = float(_extract_override_val(unit_overrides, "pdb", "massKg", kit["pdb"]["mass_kg"]))
+    pdb_cont = float(_extract_override_val(unit_overrides, "pdb", "contCurrentMaxA", kit["pdb"]["cont_current_max_a"]))
+    pdb_burst = float(_extract_override_val(unit_overrides, "pdb", "burstCurrentMaxA", kit["pdb"]["burst_current_max_a"]))
+    fc_mass = float(_extract_override_val(unit_overrides, "fc", "massKg", av["fc_mass_kg"]))
+    p_avionics = float(_extract_override_val(unit_overrides, "fc", "avionicsPowerW", av["avionics_power_w"]))
+
+    bat_cells = int(round(float(_extract_override_val(unit_overrides, "battery", "cells", bat["cells"]))))
+    bat_cap = float(_extract_override_val(unit_overrides, "battery", "capacityAh", bat["capacity_ah"]))
+    bat_crate = float(_extract_override_val(unit_overrides, "battery", "contCRate", bat["cont_c_rate"]))
+    bat_mass = float(_extract_override_val(unit_overrides, "battery", "massKg", bat["mass_kg"]))
+    bat_r_pack = float(_extract_override_val(unit_overrides, "battery", "rPackOhm", bat["r_pack_ohm"]))
+
+    m_empty = af_dry_mass + pdb_mass + fc_mass + n_rotors * prop_unit_mass
     m_total = round(m_empty + bat_mass + float(payload_mass_kg), 6)
 
-    c_eff_ah = float(bat["capacity_ah"]) * float(bat.get("usable_capacity_ratio", l0["battery_defaults"]["usable_capacity_ratio"]))
-    bat_c_limit = float(bat["capacity_ah"]) * float(bat["cont_c_rate"])
+    c_eff_ah = bat_cap * float(bat.get("usable_capacity_ratio", l0["battery_defaults"]["usable_capacity_ratio"]))
+    bat_c_limit = bat_cap * bat_crate
     bat_bms_cont = float(bat.get("max_cont_current_a") or 0.0)
-    pdb_cont = float(kit["pdb"]["cont_current_max_a"])
     i_bat_max = min(pdb_cont, bat_c_limit)
     if bat_bms_cont > 0.0:
         i_bat_max = min(i_bat_max, bat_bms_cont)
@@ -300,8 +341,8 @@ def build_sim_params_for_combo(
         "m_total": m_total,
         "g": float(env["g_mps2"]),
         "rho_air": float(env["rho_air_kg_m3"]),
-        "cd_a": round(af["cd_a_m2"] * float(cd_a_multiplier), 6),
-        "p_avionics": float(av["avionics_power_w"]),
+        "cd_a": round(af_cd_a * float(cd_a_multiplier), 6),
+        "p_avionics": p_avionics,
         "c0_w": float(coeffs["c0_w"]),
         "c1_w_per_n": float(coeffs["c1_w_per_n"]),
         "c2_w_per_n15": float(coeffs["c2_w_per_n15"]),
@@ -309,13 +350,13 @@ def build_sim_params_for_combo(
         "v_ref": float(kit["motor"]["v_ref_v"]),
         "eta_prop_em": float(pr["eta_prop_em_incremental"]),
         "descent_power_min_ratio": float(pr["descent_power_min_ratio"]),
-        "n_cells": int(bat["cells"]),
+        "n_cells": bat_cells,
         "c_eff_ah": round(c_eff_ah, 6),
-        "r_pack": float(bat["r_pack_ohm"]),
+        "r_pack": bat_r_pack,
         "soc_init": float(l0["battery_defaults"]["initial_soc"]),
         "soc_cutoff": float(min_soc_end),
         "v_cutoff_cell": float(v_cutoff_cell_v),
-        "i_esc_max": float(kit["esc"]["cont_current_max_a"]),
+        "i_esc_max": esc_cont,
         "i_bat_max": round(i_bat_max, 4),
         "v_extrap_ratio": float(pr["v_extrap_warn_ratio"]),
         "z_cruise": float(cruise_alt_m),
@@ -333,13 +374,17 @@ def build_sim_params_for_combo(
         "rotor_config": rotor_config_from_count(n_rotors),
         "n_rotors": n_rotors,
         "wheelbase_m": wb,
-        "dry_mass_kg": af["dry_mass_kg"],
-        "cd_a_m2": af["cd_a_m2"],
+        "dry_mass_kg": af_dry_mass,
+        "cd_a_m2": af_cd_a,
         "m_empty_kg": round(m_empty, 4),
         "m_total_kg": round(m_total, 4),
-        "tip_clearance_m": round(compute_tip_clearance_m(wb, float(kit["propeller"]["diameter_m"]), n_rotors), 4),
+        "tip_clearance_m": round(compute_tip_clearance_m(wb, prop_d, n_rotors), 4),
         "i_max_ref_a": float(fit["i_max_ref_a"]),
         "t_max_ref_n": float(fit["t_max_ref_n"]),
+        "i_esc_max_a": esc_cont,
+        "i_bat_max_a": round(i_bat_max, 4),
+        "pdb_burst_current_a": pdb_burst,
+        "bat_c_limit_a": round(bat_c_limit, 4),
     }
     return params, meta
 
@@ -356,31 +401,44 @@ def scan_discrete_feasible_space(
     min_soc_end: float,
     v_cutoff_cell_v: float,
     use_dynamic_rk4: bool = True,
+    unit_overrides: dict[str, dict[str, Any]] | None = None,
+    current_kit_id: str | None = None,
+    current_battery_id: str | None = None,
+    current_rotor_config: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Zero-cost exhaustive scan across all voltage-compatible ``(rotor_config, kit, battery)`` combos."""
+    """Zero-cost exhaustive scan across all voltage-compatible ``(rotor_config, kit, battery)`` combos.
+
+    - Applies coarse dt=0.5 s screening followed by exact dt=0.05 s RK4 confirmation
+      matching the formal simulator (R1..R8 including dynamic thrust margin R7 and pack
+      peak current R8).
+    - Passes through unchanged single-unit overrides (e.g. ``fc.avionicsPowerW``, ``fc.massKg``,
+      and unchanged kit/battery overrides) consistent with ``versions.py`` preservation rules.
+    """
     candidates: list[dict[str, Any]] = []
+    ov_all = unit_overrides or {}
+
     for kit_id, kit in catalog.kits_by_id.items():
         kit_cells = int(kit["rated_cells"])
-        i_max_ref = float(catalog.kit_fits[kit_id]["i_max_ref_n"]) if "i_max_ref_n" in catalog.kit_fits[kit_id] else float(catalog.kit_fits[kit_id]["i_max_ref_a"])
-        esc_cont = float(kit["esc"]["cont_current_max_a"])
-        pdb_burst = float(kit["pdb"]["burst_current_max_a"])
-        pdb_cont = float(kit["pdb"]["cont_current_max_a"])
+        i_max_ref = float(catalog.kit_fits[kit_id]["i_max_ref_a"])
         for bat_id, bat in catalog.batteries_by_id.items():
             if int(bat["cells"]) != kit_cells:
                 continue
-            bat_c_limit = float(bat["capacity_ah"]) * float(bat["cont_c_rate"])
             bat_pulse_limit = float(bat.get("max_pulse_current_a") or 0.0)
-            bat_bms_cont = float(bat.get("max_cont_current_a") or 0.0)
             for n_rotors in ALLOWED_ROTOR_COUNTS:
-                i_peak_total = n_rotors * i_max_ref
-                if i_max_ref > esc_cont + 1e-9:
-                    continue
-                if i_peak_total > bat_c_limit + 1e-9:
-                    continue
-                if i_peak_total > pdb_burst + 1e-9:
-                    continue
-                if bat_pulse_limit > 0.0 and i_peak_total > bat_pulse_limit + 1e-9:
-                    continue
+                rcfg = rotor_config_from_count(n_rotors)
+
+                # Mirror canonical preservation semantics: unchanged units retain their overrides
+                cand_ov: dict[str, dict[str, Any]] = {}
+                if "fc" in ov_all:
+                    cand_ov["fc"] = ov_all["fc"]
+                if current_battery_id and bat_id == current_battery_id and "battery" in ov_all:
+                    cand_ov["battery"] = ov_all["battery"]
+                if current_kit_id and kit_id == current_kit_id:
+                    for uname in ("pdb", "escGroup", "motorGroup", "propGroup"):
+                        if uname in ov_all:
+                            cand_ov[uname] = ov_all[uname]
+                    if current_rotor_config and rcfg == current_rotor_config and "airframe" in ov_all:
+                        cand_ov["airframe"] = ov_all["airframe"]
 
                 params_u, meta = build_sim_params_for_combo(
                     catalog,
@@ -395,17 +453,25 @@ def scan_discrete_feasible_space(
                     min_soc_end=min_soc_end,
                     v_cutoff_cell_v=v_cutoff_cell_v,
                     forward_power_bound=1,
+                    unit_overrides=cand_ov if cand_ov else None,
                 )
-                if meta["tip_clearance_m"] <= 0.0:
-                    continue
 
-                # Check hover current against continuous ratings
-                t_hov = (params_u["m_total"] * params_u["g"]) / n_rotors
-                p_hov_m = params_u["c0_w"] + params_u["c1_w_per_n"] * t_hov + params_u["c2_w_per_n15"] * (t_hov ** 1.5)
-                i_hov_total = (n_rotors * p_hov_m + params_u["p_avionics"]) / (int(bat["cells"]) * 3.7)
-                if i_hov_total > pdb_cont + 1e-9:
+                esc_cont = float(meta["i_esc_max_a"])
+                i_bat_max = float(meta["i_bat_max_a"])
+                pdb_burst = float(meta["pdb_burst_current_a"])
+                bat_c_limit = float(meta["bat_c_limit_a"])
+
+                # Interface peak-current & tip-clearance hard filters (unified with interface_rules.py)
+                i_peak_total = n_rotors * i_max_ref
+                if i_max_ref > esc_cont + 1e-9:
                     continue
-                if bat_bms_cont > 0.0 and i_hov_total > bat_bms_cont + 1e-9:
+                if i_peak_total > bat_c_limit + 1e-9:
+                    continue
+                if i_peak_total > pdb_burst + 1e-9:
+                    continue
+                if bat_pulse_limit > 0.0 and i_peak_total > bat_pulse_limit + 1e-9:
+                    continue
+                if meta["tip_clearance_m"] <= 0.0:
                     continue
 
                 static = evaluate_static_baseline(params_u, twr_min=min_twr, dt=1.0)
@@ -415,14 +481,42 @@ def scan_discrete_feasible_space(
                     continue
 
                 if use_dynamic_rk4:
-                    dyn_u = simulate_mission_rk4(params_u, dt=0.5, record_trajectory=False)
+                    # Stage 1: Coarse dt=0.5 s pre-screen (loose tolerances so sharp peaks are not mis-pruned)
+                    coarse_u = simulate_mission_rk4(params_u, dt=0.5, record_trajectory=False)
+                    if not coarse_u["mission_completed"]:
+                        continue
+                    if float(coarse_u["soc_end"]) < min_soc_end - 0.02:
+                        continue
+                    if float(coarse_u["v_cell_min_v"]) < v_cutoff_cell_v - 0.08:
+                        continue
+                    if float(coarse_u["i_esc_max_a"]) > esc_cont * 1.15:
+                        continue
+                    if float(coarse_u["i_pack_max_a"]) > i_bat_max * 1.15:
+                        continue
+                    if float(coarse_u["dynamic_thrust_ratio"]) < 0.90:
+                        continue
+
+                    # Stage 2: Exact dt=0.05 s RK4 confirmation on BOTH nominal bounds (matches formal simulator)
+                    dyn_u = simulate_mission_rk4(params_u, dt=0.05, record_trajectory=False)
                     params_l = dict(params_u)
                     params_l["forward_power_bound"] = 0
-                    dyn_l = simulate_mission_rk4(params_l, dt=0.5, record_trajectory=False)
+                    dyn_l = simulate_mission_rk4(params_l, dt=0.05, record_trajectory=False)
+
                     completed = bool(dyn_u["mission_completed"] and dyn_l["mission_completed"])
                     soc_end = min(float(dyn_u["soc_end"]), float(dyn_l["soc_end"]))
                     v_cell_min = min(float(dyn_u["v_cell_min_v"]), float(dyn_l["v_cell_min_v"]))
                     i_esc_max = max(float(dyn_u["i_esc_max_a"]), float(dyn_l["i_esc_max_a"]))
+                    i_pack_max = max(float(dyn_u["i_pack_max_a"]), float(dyn_l["i_pack_max_a"]))
+                    dyn_thrust_ratio = min(
+                        float(dyn_u["dynamic_thrust_ratio"]),
+                        float(dyn_l["dynamic_thrust_ratio"]),
+                    )
+                    thrust_sat = bool(
+                        dyn_u["flags"]["thrust_saturated"] or dyn_l["flags"]["thrust_saturated"]
+                    )
+                    pack_oc = bool(
+                        dyn_u["flags"]["c_rate_exceeded"] or dyn_l["flags"]["c_rate_exceeded"]
+                    )
                     twr_val = float(dyn_u["twr_static"])
                     feasible = (
                         completed
@@ -431,26 +525,38 @@ def scan_discrete_feasible_space(
                         and v_cell_min >= v_cutoff_cell_v
                         and i_esc_max <= esc_cont
                         and meta["tip_clearance_m"] > 0.0
+                        and dyn_thrust_ratio >= 1.0
+                        and (not thrust_sat)
+                        and i_pack_max <= i_bat_max
+                        and (not pack_oc)
                     )
                     if not feasible:
                         continue
                     candidates.append({
                         **meta,
                         "twr_static": round(twr_val, 3),
+                        "dynamic_thrust_ratio_worst": round(dyn_thrust_ratio, 4),
                         "soc_end_worst": round(soc_end, 4),
                         "v_cell_min_worst_v": round(v_cell_min, 4),
                         "i_esc_max_worst_a": round(i_esc_max, 3),
+                        "i_pack_max_worst_a": round(i_pack_max, 3),
                         "mission_completed": completed,
                         "tier_rank": int(kit.get("tier_rank", 1)),
                     })
                 else:
-                    if static["soc_end"] >= min_soc_end and static["i_esc_max_a"] <= esc_cont:
+                    if (
+                        static["soc_end"] >= min_soc_end
+                        and static["i_esc_max_a"] <= esc_cont
+                        and static["i_pack_max_a"] <= i_bat_max
+                    ):
                         candidates.append({
                             **meta,
                             "twr_static": static["twr_static"],
+                            "dynamic_thrust_ratio_worst": static["twr_static"],
                             "soc_end_worst": static["soc_end"],
                             "v_cell_min_worst_v": 3.7,
                             "i_esc_max_worst_a": static["i_esc_max_a"],
+                            "i_pack_max_worst_a": static["i_pack_max_a"],
                             "mission_completed": True,
                             "tier_rank": int(kit.get("tier_rank", 1)),
                         })

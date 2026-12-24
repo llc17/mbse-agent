@@ -45,7 +45,12 @@ from packs.multirotor_uav.ids_override import apply_ids_override  # noqa: E402
 from packs.multirotor_uav.modelica_gen import get_template_mo_text_and_sha256  # noqa: E402
 from packs.multirotor_uav.pack import MultirotorUavPack  # noqa: E402
 from packs.multirotor_uav.reference_solver import compute_dynamic_stop_time, simulate_mission_rk4  # noqa: E402
-from packs.multirotor_uav.versions import list_versions, switch_kit, switch_rotor_config  # noqa: E402
+from packs.multirotor_uav.versions import (  # noqa: E402
+    apply_design_decision,
+    list_versions,
+    switch_kit,
+    switch_rotor_config,
+)
 
 EXPECTED_FROZEN_L0_SHA256 = "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9"
 REPORT_OUT_PATH = WEEK16_DIR / "results" / "m2_omc_verification_report.json"
@@ -60,6 +65,7 @@ COMPARED_NUMERIC_KEYS: tuple[str, ...] = (
     "p_load_max_w",
     "twr_static",
     "twr_min_dynamic",
+    "dynamic_thrust_ratio",
     "e_ocv_wh",
 )
 
@@ -312,10 +318,10 @@ class TestM2MultirotorUavRealOmc(unittest.TestCase):
                 }
             )
 
-            # Verify all 6 requirements PASS + OMC vs RK4 < 0.5% across all 4 scenarios
+            # Verify all 8 requirements (R1..R8) PASS + OMC vs RK4 < 0.5% across all 4 scenarios
             self.assertEqual(
                 {rid: r["status"] for rid, r in judge_warm["requirements"].items()},
-                {f"R{i}": "PASS" for i in range(1, 7)},
+                {f"R{i}": "PASS" for i in range(1, 9)},
             )
             self._verify_omc_vs_rk4(
                 case_id="demo_pass_4s_x4",
@@ -379,7 +385,7 @@ class TestM2MultirotorUavRealOmc(unittest.TestCase):
             self.assertTrue(judge_up["details"]["compile_info"]["cache_hit"])
             self.assertEqual(
                 {rid: r["status"] for rid, r in judge_up["requirements"].items()},
-                {f"R{i}": "PASS" for i in range(1, 7)},
+                {f"R{i}": "PASS" for i in range(1, 9)},
             )
 
             self._verify_omc_vs_rk4(
@@ -443,7 +449,7 @@ class TestM2MultirotorUavRealOmc(unittest.TestCase):
             self.assertTrue(judge_v2["details"]["compile_info"]["cache_hit"])
             self.assertEqual(
                 {rid: r["status"] for rid, r in judge_v2["requirements"].items()},
-                {f"R{i}": "PASS" for i in range(1, 7)},
+                {f"R{i}": "PASS" for i in range(1, 9)},
             )
 
             self._verify_omc_vs_rk4(
@@ -543,6 +549,191 @@ class TestM2MultirotorUavRealOmc(unittest.TestCase):
                 case_id="long_range_dynamic_stoptime_gt1800s",
                 project_dir=pdir,
                 omc_sim=sim_long,
+            )
+
+    def test_06_tier3_heavy_kit_and_new_lipo_batteries_omc(self) -> None:
+        """Real OMC cross-check (< 0.5% vs RK4) for Tier-3 kit_6s_18in_heavy + new LiPo batteries (22Ah, 16Ah, 3.7Ah)."""
+        with tempfile.TemporaryDirectory(prefix="v15_m21_omc_tier3_") as td:
+            root = Path(td)
+
+            # 1) Tier-3 kit_6s_18in_heavy (X6) + tattu_6s_22000mah_30c heavy-lift mission
+            p_heavy = self.pack.new_project(
+                root / "uav_tier3_x6_22ah",
+                spec_overrides={
+                    "kit_id": "kit_6s_18in_heavy",
+                    "battery_id": "tattu_6s_22000mah_30c",
+                    "rotor_config": "X6",
+                    "wheelbase_m": 1.10,
+                    "payload_mass_kg": 2.5,
+                    "range_oneway_m": 2000.0,
+                    "cruise_alt_m": 40.0,
+                    "target_hover_s": 300.0,
+                    "cruise_speed_mps": 9.0,
+                },
+            )
+            self.assertEqual(self.pack.read_spec(p_heavy).status, "ok")
+            self.assertEqual(self.pack.build_sysml(p_heavy).status, "ok")
+            self.assertEqual(self.pack.confirm_design(p_heavy, actor="omc_qa").status, "CONFIRMED")
+            sim_heavy = self.pack.run_simulation(p_heavy, backend="omc")
+            self.assertEqual(sim_heavy.status, "PASS", sim_heavy.issues)
+            j_heavy = json.loads((p_heavy / "judge.json").read_text(encoding="utf-8"))
+            self.assertTrue(j_heavy["details"]["compile_info"]["cache_hit"])
+            self.assertEqual(
+                {rid: r["status"] for rid, r in j_heavy["requirements"].items()},
+                {f"R{i}": "PASS" for i in range(1, 9)},
+            )
+            self._verify_omc_vs_rk4(
+                case_id="tier3_kit_6s_18in_heavy_x6_22ah",
+                project_dir=p_heavy,
+                omc_sim=sim_heavy,
+            )
+
+            # 2) Tier-2 failing long-range -> atomic apply_design_decision to Tier-3 kit_6s_18in_heavy (X4) + tattu_6s_16000mah_30c
+            p_lr = self.pack.new_project(
+                root / "uav_tier3_x4_16ah",
+                spec_overrides={
+                    "kit_id": "kit_6s_15in_medium",
+                    "battery_id": "tattu_plus_6s_10000mah_25c",
+                    "rotor_config": "X4",
+                    "wheelbase_m": 0.68,
+                    "payload_mass_kg": 1.5,
+                    "range_oneway_m": 3500.0,
+                    "cruise_alt_m": 40.0,
+                    "target_hover_s": 300.0,
+                    "cruise_speed_mps": 9.0,
+                },
+            )
+            self.assertEqual(self.pack.read_spec(p_lr).status, "ok")
+            self.assertEqual(self.pack.build_sysml(p_lr).status, "ok")
+            dec = apply_design_decision(
+                p_lr,
+                {
+                    "action": "apply_design_decision",
+                    "kit_id": "kit_6s_18in_heavy",
+                    "battery_id": "tattu_6s_16000mah_30c",
+                    "rotor_config": "X4",
+                    "cruise_speed_mps": 9.0,
+                    "rationale": "Atomic upgrade to Tier-3 heavy kit + 16Ah LiPo for 3.5 km mission",
+                },
+            )
+            self.assertEqual(dec["version_id"], "v2")
+            self.assertEqual(list_versions(p_lr), ["v1", "v2"])
+            self.assertEqual(self.pack.confirm_design(p_lr, actor="omc_qa").status, "CONFIRMED")
+            sim_lr = self.pack.run_simulation(p_lr, backend="omc")
+            self.assertEqual(sim_lr.status, "PASS", sim_lr.issues)
+            j_lr = json.loads((p_lr / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                {rid: r["status"] for rid, r in j_lr["requirements"].items()},
+                {f"R{i}": "PASS" for i in range(1, 9)},
+            )
+            self._verify_omc_vs_rk4(
+                case_id="tier3_kit_6s_18in_heavy_x4_16ah_atomic_v2",
+                project_dir=p_lr,
+                omc_sim=sim_lr,
+            )
+
+            # 3) New light 4S 3700mAh LiPo battery real OMC cross-check
+            p_light = self.pack.new_project(
+                root / "uav_4s_3700mah",
+                spec_overrides={
+                    "kit_id": "kit_4s_10in_light",
+                    "battery_id": "tattu_4s_3700mah_45c",
+                    "rotor_config": "X4",
+                    "wheelbase_m": 0.48,
+                    "payload_mass_kg": 0.15,
+                    "range_oneway_m": 300.0,
+                    "cruise_alt_m": 25.0,
+                    "target_hover_s": 120.0,
+                    "cruise_speed_mps": 7.0,
+                },
+            )
+            self.assertEqual(self.pack.read_spec(p_light).status, "ok")
+            self.assertEqual(self.pack.build_sysml(p_light).status, "ok")
+            self.assertEqual(self.pack.confirm_design(p_light, actor="omc_qa").status, "CONFIRMED")
+            sim_light = self.pack.run_simulation(p_light, backend="omc")
+            self.assertEqual(sim_light.status, "PASS", sim_light.issues)
+            j_light = json.loads((p_light / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                {rid: r["status"] for rid, r in j_light["requirements"].items()},
+                {f"R{i}": "PASS" for i in range(1, 9)},
+            )
+            self._verify_omc_vs_rk4(
+                case_id="new_battery_4s_3700mah_x4",
+                project_dir=p_light,
+                omc_sim=sim_light,
+            )
+
+    def test_07_p01_r7_thrust_saturation_and_r8_pack_overcurrent_omc(self) -> None:
+        """Real OMC cross-check confirming R7 (THRUST_SATURATED) and R8 (PACK_OVERCURRENT) plug false PASS identically to RK4."""
+        with tempfile.TemporaryDirectory(prefix="v15_m21_omc_p01_") as td:
+            root = Path(td)
+
+            # 1) Pure R7 dynamic thrust saturation under OMC
+            p_sat = self.pack.new_project(
+                root / "uav_omc_r7_sat",
+                spec_overrides={
+                    "kit_id": "kit_6s_18in_heavy",
+                    "battery_id": "tattu_plus_6s_10000mah_25c",
+                    "rotor_config": "X4",
+                    "wheelbase_m": 0.80,
+                    "payload_mass_kg": 4.7,
+                    "range_oneway_m": 1500.0,
+                    "cruise_alt_m": 30.0,
+                    "target_hover_s": 120.0,
+                    "cruise_speed_mps": 10.0,
+                    "min_twr": 1.5,
+                    "min_soc_end": 0.10,
+                    "v_cutoff_cell_v": 3.20,
+                },
+            )
+            self.assertEqual(self.pack.read_spec(p_sat).status, "ok")
+            self.assertEqual(self.pack.build_sysml(p_sat).status, "ok")
+            self.assertEqual(self.pack.confirm_design(p_sat, actor="omc_qa").status, "CONFIRMED")
+            sim_sat = self.pack.run_simulation(p_sat, backend="omc")
+            self.assertEqual(sim_sat.status, "FAIL")
+            j_sat = json.loads((p_sat / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(j_sat["requirements"]["R7"]["status"], "FAIL")
+            for ok_rid in ("R1", "R2", "R3", "R4", "R5", "R6", "R8"):
+                self.assertEqual(j_sat["requirements"][ok_rid]["status"], "PASS")
+            self.assertEqual(self.pack.diagnose(p_sat, save=False).root_cause_code, "THRUST_SATURATED")
+            self._verify_omc_vs_rk4(
+                case_id="p01_r7_thrust_saturated_tier3_x4",
+                project_dir=p_sat,
+                omc_sim=sim_sat,
+            )
+
+            # 2) Pure R8 pack continuous overcurrent under OMC
+            p_oc = self.pack.new_project(
+                root / "uav_omc_r8_oc",
+                spec_overrides={
+                    "kit_id": "kit_6s_18in_heavy",
+                    "battery_id": "tattu_6s_16000mah_30c",
+                    "rotor_config": "X4",
+                    "wheelbase_m": 0.80,
+                    "payload_mass_kg": 4.2,
+                    "range_oneway_m": 600.0,
+                    "cruise_alt_m": 30.0,
+                    "target_hover_s": 60.0,
+                    "cruise_speed_mps": 12.0,
+                    "min_twr": 1.5,
+                    "min_soc_end": 0.10,
+                    "v_cutoff_cell_v": 3.20,
+                },
+            )
+            self.assertEqual(self.pack.read_spec(p_oc).status, "ok")
+            self.assertEqual(self.pack.build_sysml(p_oc).status, "ok")
+            self.assertEqual(self.pack.confirm_design(p_oc, actor="omc_qa").status, "CONFIRMED")
+            sim_oc = self.pack.run_simulation(p_oc, backend="omc")
+            self.assertEqual(sim_oc.status, "FAIL")
+            j_oc = json.loads((p_oc / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(j_oc["requirements"]["R8"]["status"], "FAIL")
+            for ok_rid in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+                self.assertEqual(j_oc["requirements"][ok_rid]["status"], "PASS")
+            self.assertEqual(self.pack.diagnose(p_oc, save=False).root_cause_code, "PACK_OVERCURRENT")
+            self._verify_omc_vs_rk4(
+                case_id="p01_r8_pack_overcurrent_tier3_x4_16ah",
+                project_dir=p_oc,
+                omc_sim=sim_oc,
             )
 
 

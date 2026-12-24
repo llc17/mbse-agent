@@ -9,9 +9,11 @@ Key design invariants (V15-M2-实施方案):
   automatically reusing ``mbse_core``'s ``is_default=True`` read-only protection in Studio.
 - Every instance/mission scalar carries explicit ``@Origin`` (plus ``@Locked`` where appropriate)
   so ``generic_patcher`` replaces existing ``@Origin`` spans cleanly with zero insertion conflicts.
-- Requirements R1..R6 include R3 per-cell voltage ``vCellMin >= v_cutoff_cell_v``, R4 auto-synced
-  ``iEscMax <= esc_cont_a``, R5 explicitly documented as analytical geometry verification, and
-  R6 ``completed == true`` blocking false PASS on early voltage collapse.
+- Requirements R1..R8 include R3 per-cell voltage ``vCellMin >= v_cutoff_cell_v``, R4 auto-synced
+  ``iEscMax <= esc_cont_a``, R5 explicitly documented as analytical geometry verification,
+  R6 ``completed == true`` blocking false PASS on early voltage collapse, R7 ``dynThrustRatio >= 1.0``
+  blocking dynamic thrust saturation / voltage-sag TWR drop, and R8 auto-synced
+  ``iPackMax <= i_bat_max`` blocking pack/PDB continuous overcurrent.
 - Guaranteed SLL fast-path parsing and ``validate_generic_ir`` 0 ERROR.
 """
 
@@ -169,8 +171,12 @@ def render_uav_sysml(
     l0 = cat.frozen_l0
     coeffs = fit["coeffs"]
 
-    defaults_map = _catalog_default_unit_values(spec, cat)
     ov_map = unit_overrides or {}
+    eff_spec = dict(spec)
+    if "airframe" in ov_map and "wheelbaseM" in ov_map["airframe"]:
+        eff_spec["wheelbase_m"] = float(ov_map["airframe"]["wheelbaseM"]["value"])
+        eff_spec["wheelbase_auto_derived"] = False
+    defaults_map = _catalog_default_unit_values(eff_spec, cat)
 
     def _get_val(unit: str, attr: str) -> tuple[Any, str, str]:
         if unit in ov_map and attr in ov_map[unit]:
@@ -182,7 +188,7 @@ def render_uav_sysml(
             )
         return defaults_map[unit][attr]
 
-    # Resolve key values needed for Library defaults & Requirements R1-R6
+    # Resolve key values needed for Library defaults & Requirements R1-R8
     af_dry, af_dry_lvl, af_dry_ref = _get_val("airframe", "dryMassKg")
     af_wb, af_wb_lvl, af_wb_ref = _get_val("airframe", "wheelbaseM")
     af_cda, af_cda_lvl, af_cda_ref = _get_val("airframe", "cdAreaM2")
@@ -217,6 +223,11 @@ def render_uav_sysml(
     usable_ratio = float(bat.get("usable_capacity_ratio", l0["battery_defaults"]["usable_capacity_ratio"]))
     bat_max_cont = float(bat.get("max_cont_current_a") or 0.0)
     bat_max_pulse = float(bat.get("max_pulse_current_a") or 0.0)
+    bat_c_limit = float(bat_cap) * float(bat_crate)
+    i_bat_max = min(float(pdb_cont), bat_c_limit)
+    if bat_max_cont > 0.0:
+        i_bat_max = min(i_bat_max, bat_max_cont)
+    i_bat_max = round(i_bat_max, 4)
 
     eq_note = f"{'四旋翼' if n_rotors == 4 else '六旋翼'}对称等效 ({rotor_cfg})"
     esc_members = f"ESC1..{n_rotors}"
@@ -511,6 +522,20 @@ def render_uav_sysml(
         "            attribute completed : Boolean;",
         "            require constraint { completed == true }",
         "        }",
+        "        requirement def <R7> DynamicThrustMarginReq {",
+        "            doc /* 全程动态可用推重比及瞬时可用/需求推力裕度不低于 1.0（堵死动态推力饱和伪 PASS） */",
+        '            @JudgeBinding { metricKey = "propulsion.dynamic_thrust_ratio"; unitScale = 1.0; autoVerifiable = true; }',
+        f"            subject uav : {sys_def_name};",
+        "            attribute dynThrustRatio : Real;",
+        "            require constraint { dynThrustRatio >= 1.0 }",
+        "        }",
+        "        requirement def <R8> MaxPackCurrentReq {",
+        f"            doc /* 全程整包/分电板母线峰值电流不超过 {_fmt_real(i_bat_max)} A（PDB/电池C倍率/BMS持续上限最小值，自动联动） */",
+        '            @JudgeBinding { metricKey = "battery.i_pack_max_a"; unitScale = 1.0; autoVerifiable = true; }',
+        f"            subject uav : {sys_def_name};",
+        "            attribute iPackMax : Real;",
+        f"            require constraint {{ iPackMax <= {_fmt_real(i_bat_max)} }}",
+        "        }",
         "",
         f"        part uav : {sys_def_name};",
         "        requirement r1 : ThrustWeightRatioReq;",
@@ -519,12 +544,16 @@ def render_uav_sysml(
         "        requirement r4 : MaxEscCurrentReq;",
         "        requirement r5 : TipClearanceReq;",
         "        requirement r6 : MissionCompletionReq;",
+        "        requirement r7 : DynamicThrustMarginReq;",
+        "        requirement r8 : MaxPackCurrentReq;",
         "        satisfy r1 by uav;",
         "        satisfy r2 by uav;",
         "        satisfy r3 by uav;",
         "        satisfy r4 by uav;",
         "        satisfy r5 by uav;",
         "        satisfy r6 by uav;",
+        "        satisfy r7 by uav;",
+        "        satisfy r8 by uav;",
         "",
         "        verification def SimulationJudge {",
         f"            subject uav : {sys_def_name};",
@@ -535,6 +564,8 @@ def render_uav_sysml(
         "                verify r4;",
         "                verify r5;",
         "                verify r6;",
+        "                verify r7;",
+        "                verify r8;",
         "            }",
         "        }",
         "    }",

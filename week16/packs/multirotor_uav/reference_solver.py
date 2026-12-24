@@ -335,6 +335,10 @@ def simulate_battery_step(
     bp_v: Sequence[float] = LIPO_OCV_VOLT_BP,
 ) -> tuple[float, float, float, float, bool]:
     """Closed-form Step-2 battery equivalent circuit. Matches OMC ``delta <= 1e-3`` collapse threshold."""
+    if int(n_cells) <= 0:
+        raise ValueError(f"电池串数 n_cells 必须为正整数：{n_cells!r}")
+    if not math.isfinite(float(r_pack)) or float(r_pack) <= 0.0:
+        raise ValueError(f"整回路等效内阻 r_pack 必须严格大于 0（防除零）：{r_pack!r}")
     v_oc = n_cells * ocv_cell_lipo(soc, bp_s, bp_v)
     delta = v_oc * v_oc - 4.0 * r_pack * p_load
     if delta <= 1.0e-3:
@@ -387,6 +391,17 @@ def simulate_mission_rk4(
     m_total = float(params["m_total"])
     g = float(params["g"])
 
+    if n_cells <= 0 or n_rotors <= 0:
+        raise ValueError(f"非法离散参数：n_cells={n_cells}, n_rotors={n_rotors}")
+    if not (math.isfinite(r_pack) and r_pack > 0.0):
+        raise ValueError(f"整回路内阻 r_pack 必须严格大于 0：{r_pack!r}")
+    if not (math.isfinite(c_eff) and c_eff > 0.0):
+        raise ValueError(f"有效电池容量 c_eff_ah 必须严格大于 0：{c_eff!r}")
+    if not (math.isfinite(m_total) and m_total > 0.0):
+        raise ValueError(f"起飞总重 m_total 必须严格大于 0：{m_total!r}")
+    if not (math.isfinite(v_ref) and v_ref > 0.0):
+        raise ValueError(f"参考标定电压 v_ref 必须严格大于 0：{v_ref!r}")
+
     t_mission_end = mission_duration(params)
     t_end_target = float(t_max) if t_max is not None else (1800.0 if mode == 0 else t_mission_end)
 
@@ -400,6 +415,7 @@ def simulate_mission_rk4(
     p_load_max = 0.0
     t_motor_max = 0.0
     t_avail_min = 1e9
+    thrust_margin_min = 1e9
     voltage_collapsed = False
     thrust_saturated = False
     esc_overcurrent = False
@@ -437,6 +453,9 @@ def simulate_mission_rk4(
             t_motor_max = step["t_motor"]
         if t_avail < t_avail_min:
             t_avail_min = t_avail
+        t_margin = t_avail / max(step["t_motor"], 1e-9)
+        if t_margin < thrust_margin_min:
+            thrust_margin_min = t_margin
 
         if step["t_motor"] > t_avail:
             thrust_saturated = True
@@ -523,6 +542,18 @@ def simulate_mission_rk4(
                 })
             if v_bus_n < v_bus_min:
                 v_bus_min = v_bus_n
+            t_avail_n = t_max_ref * ((v_bus_n / v_ref) ** 2)
+            if t_avail_n < t_avail_min:
+                t_avail_min = t_avail_n
+            t_margin_n = t_avail_n / max(step_next["t_motor"], 1e-9)
+            if t_margin_n < thrust_margin_min:
+                thrust_margin_min = t_margin_n
+            if step_next["t_motor"] > t_avail_n:
+                thrust_saturated = True
+            if i_pack_n > i_pack_max:
+                i_pack_max = i_pack_n
+            if i_pack_n > i_bat_max:
+                c_rate_exceeded = True
             if v_bus_n < v_cut:
                 undervoltage = True
             if v_bus_n < v_extrap_lim:
@@ -531,6 +562,9 @@ def simulate_mission_rk4(
 
     twr_static = (n_rotors * t_max_ref) / max(m_total * g, 1e-9)
     twr_min_dyn = (n_rotors * t_avail_min) / max(m_total * g, 1e-9)
+    dyn_thrust_ratio = min(twr_min_dyn, thrust_margin_min)
+    if thrust_saturated and dyn_thrust_ratio >= 1.0:
+        dyn_thrust_ratio = 0.9999
     v_cell_min = v_bus_min / n_cells
     mission_completed = bool((t >= t_mission_end - 1e-3) and (not voltage_collapsed)) if mode == 1 else (not voltage_collapsed)
     soc_low = bool(soc < soc_cut) if mode == 1 else False
@@ -557,6 +591,8 @@ def simulate_mission_rk4(
         "t_max_avail_min_n": round(t_avail_min, 4),
         "twr_static": round(twr_static, 4),
         "twr_min_dynamic": round(twr_min_dyn, 4),
+        "thrust_margin_min": round(thrust_margin_min, 4),
+        "dynamic_thrust_ratio": round(dyn_thrust_ratio, 4),
         "t_soc_cutoff_s": round(t_soc_cut, 4),
         "t_v_cutoff_s": round(t_v_cut, 4),
         "e_ocv_wh": round(e_ocv / 3600.0, 4),
@@ -589,18 +625,22 @@ def evaluate_static_baseline(
     dt: float = 0.5,
 ) -> dict[str, Any]:
     """Ideal zero-sag static estimate (constant 3.7 V/cell, zero R_pack) sharing Step-1 power."""
-    n_cells = int(params["n_cells"])
+    n_cells = max(int(params["n_cells"]), 1)
     v_nom = n_cells * 3.7
     c_eff = float(params["c_eff_ah"])
-    n_rot = int(params["n_rotors"])
-    m = float(params["m_total"])
+    n_rot = max(int(params["n_rotors"]), 1)
+    m = max(float(params["m_total"]), 1e-9)
     g = float(params["g"])
     t_max_ref = float(params["t_max_ref_n"])
     i_esc_max = float(params["i_esc_max"])
     i_bat_max = float(params["i_bat_max"])
     soc_cut = float(params["soc_cutoff"])
 
-    dur = mission_duration(params)
+    safe_params = dict(params)
+    safe_params["m_total"] = m
+    safe_params["n_rotors"] = n_rot
+
+    dur = mission_duration(safe_params)
     steps = max(int(math.ceil(dur / dt)), 1)
     h = dur / steps
 
@@ -611,7 +651,7 @@ def evaluate_static_baseline(
 
     for k in range(steps + 1):
         t = k * h
-        st = eval_trajectory_and_power(t, params)
+        st = eval_trajectory_and_power(t, safe_params)
         weight = 0.5 if (k == 0 or k == steps) else 1.0
         e_total_j += weight * st["p_load"] * h
         i_pack = st["p_load"] / v_nom
@@ -624,7 +664,7 @@ def evaluate_static_baseline(
             t_motor_max = st["t_motor"]
 
     ah_used = (e_total_j / v_nom) / 3600.0
-    soc_end = float(params.get("soc_init", 1.0)) - ah_used / max(c_eff, 1e-9)
+    soc_end = float(params.get("soc_init", 1.0)) - ah_used / max(c_eff, 1e-9) if c_eff > 0.0 else -1.0
     twr_static = (n_rot * t_max_ref) / max(m * g, 1e-9)
 
     return {

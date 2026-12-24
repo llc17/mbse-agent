@@ -21,9 +21,11 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.render.diagram_cli import render_generic_sysml_artifacts
 from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
+    read_project_manifest,
     write_project_manifest,
 )
 from mbse_core.sysml.generic_extractor import extract_generic_ir
@@ -58,6 +60,7 @@ from .eids_rules import (
     project_and_check_uav_eids,
 )
 from .ids_override import apply_ids_override
+from .interface_rules import evaluate_eids_view_interface_rules
 from .modelica_gen import assemble_uav_modelica
 from .preflight import run_preflight
 from .simulator import (
@@ -77,6 +80,7 @@ from .spec_io import (
 )
 from .sysml_builder import build_and_validate_sysml, read_back_canonical_state_from_sysml
 from .versions import (
+    apply_design_decision,
     current_version_id,
     list_versions,
     snapshot_version,
@@ -101,6 +105,7 @@ MULTIROTOR_UAV_COMMANDS: tuple[str, ...] = (
     "patch",
     "switch-kit",
     "switch-rotor",
+    "apply-decision",
     "import-ids",
     "eids-check",
     "export-eids-db",
@@ -115,18 +120,19 @@ MULTIROTOR_UAV_COMMAND_SPECS: tuple[CommandSpec, ...] = (
     CommandSpec("read", readonly=False, value_flags=("--spec",), description="读取 12 格任务简表 (.xlsx/.json)"),
     CommandSpec("preflight", readonly=True, description="0 费用前置快筛与跨单机接口校核"),
     CommandSpec("preview", readonly=False, value_flags=("--model",), description="生成 0 API 离线选型设计预览包"),
-    CommandSpec("build-sysml", readonly=False, value_flags=("--package-name",), description="确定性生成规范 model.sysml 正本"),
+    CommandSpec("build-sysml", readonly=False, value_flags=("--package-name",), description="确定性生成规范 model.sysml 正本（含防静默覆盖守卫，--force 强制覆盖）"),
     CommandSpec("derive", readonly=True, description="从规范正本推导质量闭环与几何参数"),
     CommandSpec("confirm", readonly=False, value_flags=("--actor", "--note"), description="人工确认并锁存 model.sysml SHA-256"),
     CommandSpec("assemble", readonly=False, description="只读 model.sysml 装配静态 model.mo 与 4 工况 manifest"),
     CommandSpec("generate", readonly=False, description="assemble 别名"),
     CommandSpec("simulate", readonly=False, value_flags=("--backend", "--compile-timeout", "--sim-timeout"), description="运行 4 工况动态仿真（默认 RK4，支持 --backend omc）"),
     CommandSpec("omc-run", readonly=False, value_flags=("--compile-timeout", "--sim-timeout"), description="使用真实 OpenModelica 执行 4 工况仿真"),
-    CommandSpec("judge", readonly=True, write_trigger_flags=("--recompute",), description="查看或重算 R1-R6 判读结论"),
+    CommandSpec("judge", readonly=True, write_trigger_flags=("--recompute",), description="查看或重算 R1-R8 判读结论"),
     CommandSpec("diagnose", readonly=True, write_trigger_flags=("--save",), description="100% 只读定量物理根因诊断与候选升级扫描"),
-    CommandSpec("patch", readonly=False, value_flags=("--set", "--expected-sha256"), description="受控外科手术式修改 SysML 标量参数"),
+    CommandSpec("patch", readonly=False, value_flags=("--set", "--expected-sha256"), description="受控外科手术式修改 SysML 标量参数（含物理值域守卫）"),
     CommandSpec("switch-kit", readonly=False, value_flags=("--kit", "--battery", "--wheelbase"), description="从唯一正本读回并换档/换电池派生新版本"),
     CommandSpec("switch-rotor", readonly=False, value_flags=("--config", "--wheelbase"), description="从唯一正本读回并切换 X4/X6 构型派生新版本"),
+    CommandSpec("apply-decision", readonly=False, value_flags=("--file", "--action", "--kit", "--battery", "--config", "--speed", "--wheelbase", "--rationale"), description="原子执行复合设计决策（支持套件/电池/构型/巡航速度一步派生 1 个新版本）"),
     CommandSpec("import-ids", readonly=False, value_flags=("--file", "--actor", "--note"), readonly_trigger_flags=("--preview",), description="导入外部单机 IDS 真件覆写 (.json/.xlsx)"),
     CommandSpec("eids-check", readonly=False, readonly_trigger_flags=("--no-write",), description="轻量 eIDS 投影与 EIDS-01/02/03 接口体检"),
     CommandSpec("export-eids-db", readonly=False, value_flags=("--out",), description="单向导出通用 12 表 + 3 视图 SQLite"),
@@ -416,6 +422,7 @@ class MultirotorUavPack:
         *,
         package_name: str | None = None,
         render: bool = False,
+        force: bool = False,
         **kwargs: Any,
     ) -> SysmlBuildResult:
         safe_dir = assert_writable_project_dir(project_dir)
@@ -452,9 +459,53 @@ class MultirotorUavPack:
                 errors=tuple(errors),
             )
 
+        new_sha = hashlib.sha256(sysml_text.encode("utf-8")).hexdigest()
+        last_built_sha = ""
+        try:
+            man = read_project_manifest(safe_dir, allow_legacy_fallback=False)
+            last_built_sha = str((man.metadata or {}).get("last_built_sysml_sha256") or "").strip()
+        except Exception:
+            man = None
+
+        if sysml_out.is_file() and not force:
+            existing_sha = _sha256_file(sysml_out)
+            # Detect manual patches / studio edits / version derivations relative to spec_record
+            if existing_sha != new_sha and (not last_built_sha or existing_sha != last_built_sha):
+                return SysmlBuildResult(
+                    status="overwrite_blocked",
+                    sysml_path=sysml_out.resolve(),
+                    parse_mode="SKIPPED",
+                    ir_kind="generic_v15",
+                    package_name=ir.package_name,
+                    errors=(
+                        "检测到现有 model.sysml 相对 spec_record 存在手工修改、Studio 改数或版本派生变更，"
+                        "已拦截静默覆盖（如确认按 12 格简表重盖请显式传 --force / force=True）。",
+                    ),
+                    details={
+                        "existing_sysml_sha256": existing_sha,
+                        "expected_spec_sysml_sha256": new_sha,
+                        "last_built_sysml_sha256": last_built_sha,
+                    },
+                )
+
         sysml_out.write_text(sysml_text, encoding="utf-8", newline="\n")
+        written_sha = _sha256_file(sysml_out)
+        if man is not None:
+            try:
+                meta = dict(man.metadata or {})
+                meta["last_built_sysml_sha256"] = written_sha
+                write_project_manifest(
+                    safe_dir,
+                    domain=man.domain,
+                    pack_version=man.pack_version,
+                    created_at=man.created_at,
+                    metadata=meta,
+                    overwrite=True,
+                )
+            except Exception:
+                pass
         if not list_versions(safe_dir):
-            snapshot_version(safe_dir, reason="initial_build_sysml", version_id="v1")
+            snapshot_version(safe_dir, reason="initial_build_sysml", version_id="v1", include_matching_artifacts=False)
 
         rendered_ok = False
         layout_report: dict[str, Any] | None = None
@@ -754,6 +805,33 @@ class MultirotorUavPack:
             details={k: v for k, v in res.items() if k not in ("brief_text", "evidence_path")},
         )
 
+    # --- M3 Precursor Atomic Composite Decision Executor ---
+
+    def apply_design_decision(
+        self,
+        project_dir: Path,
+        decision: dict[str, Any] | None = None,
+        *,
+        action: str | None = None,
+        kit_id: str | None = None,
+        battery_id: str | None = None,
+        rotor_config: str | None = None,
+        cruise_speed_mps: float | None = None,
+        wheelbase_m: float | None = None,
+        rationale: str | None = None,
+    ) -> dict[str, Any]:
+        return apply_design_decision(
+            project_dir,
+            decision,
+            action=action,
+            kit_id=kit_id,
+            battery_id=battery_id,
+            rotor_config=rotor_config,
+            cruise_speed_mps=cruise_speed_mps,
+            wheelbase_m=wheelbase_m,
+            rationale=rationale,
+        )
+
     # --- Optional Protocol: StudioExtensionPack (0 UAV logic in mbse_core/Studio!) ---
 
     def list_studio_actions(self, project_dir: Path) -> list[dict[str, Any]]:
@@ -763,12 +841,14 @@ class MultirotorUavPack:
         cur_kit = ""
         cur_bat = ""
         cur_cfg = "X4"
+        cur_speed = 8.0
         if sysml_path.is_file():
             try:
                 st = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
                 cur_kit = str(st["spec"]["kit_id"])
                 cur_bat = str(st["spec"]["battery_id"])
                 cur_cfg = str(st["spec"]["rotor_config"])
+                cur_speed = float(st["spec"]["cruise_speed_mps"])
             except Exception:
                 pass
 
@@ -817,6 +897,44 @@ class MultirotorUavPack:
                 ],
             },
             {
+                "id": "apply_design_decision",
+                "label": "原子复合设计决策（套件 / 电池 / 构型 / 巡航速度）",
+                "description": "一步原子调整动力套件、电池、旋翼构型与巡航速度并仅派生 1 个新版本（自动联动 R4/R8 与 L0 机架）",
+                "button_label": "原子应用决策",
+                "params": [
+                    {
+                        "name": "kit_id",
+                        "label": "动力套件",
+                        "type": "select",
+                        "options": kit_options,
+                        "current_value": cur_kit,
+                    },
+                    {
+                        "name": "battery_id",
+                        "label": "LiPo 电池",
+                        "type": "select",
+                        "options": [{"value": "", "label": "（随套件自动匹配）"}] + bat_options,
+                        "current_value": cur_bat,
+                    },
+                    {
+                        "name": "rotor_config",
+                        "label": "旋翼构型",
+                        "type": "select",
+                        "options": [
+                            {"value": "X4", "label": "X4 四旋翼"},
+                            {"value": "X6", "label": "X6 六旋翼"},
+                        ],
+                        "current_value": cur_cfg,
+                    },
+                    {
+                        "name": "cruise_speed_mps",
+                        "label": "巡航速度 [m/s] (2~18)",
+                        "type": "number",
+                        "current_value": cur_speed,
+                    },
+                ],
+            },
+            {
                 "id": "confirm_design",
                 "label": "人工确认当前正本",
                 "description": "执行 eIDS 体检并锁存当前 model.sysml SHA-256 确认收据",
@@ -845,6 +963,8 @@ class MultirotorUavPack:
             wb_raw = p.get("wheelbase_m")
             wb = float(wb_raw) if wb_raw not in (None, "") else None
             return switch_rotor_config(safe_dir, rotor_config=rcfg, wheelbase_m=wb)
+        if action_id == "apply_design_decision":
+            return apply_design_decision(safe_dir, p)
         if action_id == "confirm_design":
             actor = str(p.get("actor") or "studio_user").strip() or "studio_user"
             note = str(p.get("note") or "confirmed_in_studio").strip()
@@ -990,9 +1110,15 @@ class MultirotorUavPack:
             parser.add_argument("project")
             parser.add_argument("--package-name", dest="package_name", default=None)
             parser.add_argument("--render", action="store_true")
+            parser.add_argument("--force", action="store_true")
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            sb = self.build_sysml(pdir or Path(args.project), package_name=args.package_name, render=args.render)
+            sb = self.build_sysml(
+                pdir or Path(args.project),
+                package_name=args.package_name,
+                render=args.render,
+                force=args.force,
+            )
             if args.as_json:
                 print(json.dumps(sb.to_dict(), ensure_ascii=False, indent=2))
             else:
@@ -1109,13 +1235,66 @@ class MultirotorUavPack:
                 edits.append(GenericPatchEdit(path=k.strip(), new_value=v.strip()))
             ensure_parser_warmed(announce=False)
             res = patch_generic_scalars(raw_bytes.decode("utf-8-sig"), edits, unlock_confirmed=args.unlock, validate=True)
-            if res.status == "ok" and res.patched_source is not None:
+            guard_errors: list[str] = []
+            if res.status == "ok" and res.patched_source is not None and res.ir is not None:
+                cand_view = project_generic_ir_to_eids(res.ir, domain=self.domain_id)
+                cand_findings = evaluate_eids_view_interface_rules(cand_view)
+                guard_errors = [
+                    f"[{f.rule_id}] {f.message}"
+                    for f in cand_findings
+                    if f.severity == "ERROR" and f.rule_id in ("EIDS-03-BOUNDS", "EIDS-03-CONSIST")
+                ]
+            if res.status == "ok" and not guard_errors and res.patched_source is not None:
                 sysml_path.write_text(res.patched_source, encoding="utf-8", newline="\n")
+            eff_status = "bounds_blocked" if guard_errors else res.status
+            eff_errors = list(res.errors) + guard_errors
             if args.as_json:
-                print(json.dumps({"status": res.status, "applied": res.applied, "errors": res.errors, "locked_items": res.locked_items}, ensure_ascii=False, indent=2))
+                print(json.dumps({"status": eff_status, "applied": res.applied if not guard_errors else [], "errors": eff_errors, "locked_items": res.locked_items}, ensure_ascii=False, indent=2))
             else:
-                print(f"[patch] {res.status}")
-            return 0 if res.status == "ok" else 1
+                print(f"[patch] {eff_status}")
+                for gerr in guard_errors:
+                    print(f"  - {gerr}", file=sys.stderr)
+            return 0 if eff_status == "ok" else 1
+
+        if command == "apply-decision":
+            parser = argparse.ArgumentParser(prog="v15 apply-decision")
+            parser.add_argument("project")
+            parser.add_argument("--file", dest="decision_file", type=Path, default=None)
+            parser.add_argument("--action", default=None)
+            parser.add_argument("--kit", default=None)
+            parser.add_argument("--battery", default=None)
+            parser.add_argument("--config", default=None)
+            parser.add_argument("--speed", type=float, default=None)
+            parser.add_argument("--wheelbase", type=float, default=None)
+            parser.add_argument("--rationale", default=None)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            dec_payload: dict[str, Any] | None = None
+            if args.decision_file is not None:
+                dec_payload = json.loads(Path(args.decision_file).read_text(encoding="utf-8-sig"))
+            try:
+                res = apply_design_decision(
+                    pdir or Path(args.project),
+                    dec_payload,
+                    action=args.action,
+                    kit_id=args.kit,
+                    battery_id=args.battery,
+                    rotor_config=args.config,
+                    cruise_speed_mps=args.speed,
+                    wheelbase_m=args.wheelbase,
+                    rationale=args.rationale,
+                )
+            except (ValueError, FileNotFoundError, KeyError) as exc:
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                else:
+                    print(f"错误：{exc}", file=sys.stderr)
+                return 1
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(res["message"])
+            return 0
 
         if command == "switch-kit":
             parser = argparse.ArgumentParser(prog="v15 switch-kit")

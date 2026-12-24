@@ -120,6 +120,14 @@ def _summarize_omc_csv(
 
     twr_static = (n_rotors * float(params["t_max_ref_n"])) / max(m_total * g, 1e-9)
     twr_min_dyn = min((n_rotors * ta) / max(m_total * g, 1e-9) for ta in t_avail)
+    thrust_margin_min = min(ta / max(tm, 1e-9) for tm, ta in zip(t_motor, t_avail))
+    thrust_sat_flag = bool(
+        any(v > 0.5 for v in cols["thrust_saturated"])
+        or max(tm - ta for tm, ta in zip(t_motor, t_avail)) > 0.0
+    )
+    dyn_thrust_ratio = min(twr_min_dyn, thrust_margin_min)
+    if thrust_sat_flag and dyn_thrust_ratio >= 1.0:
+        dyn_thrust_ratio = 0.9999
 
     e_ocv = cols["e_ocv_j"][-1]
     e_load = cols["e_load_j"][-1]
@@ -162,13 +170,15 @@ def _summarize_omc_csv(
         "t_max_avail_min_n": round(min(t_avail), 4),
         "twr_static": round(twr_static, 4),
         "twr_min_dynamic": round(twr_min_dyn, 4),
+        "thrust_margin_min": round(thrust_margin_min, 4),
+        "dynamic_thrust_ratio": round(dyn_thrust_ratio, 4),
         "tip_clearance_m": round(tip_clearance_m, 5),
         "e_ocv_wh": round(e_ocv / 3600.0, 4),
         "e_load_wh": round(e_load / 3600.0, 4),
         "e_int_wh": round(e_int / 3600.0, 4),
         "flags": {
             "voltage_collapsed": voltage_collapsed,
-            "thrust_saturated": bool(any(v > 0.5 for v in cols["thrust_saturated"]) or max(tm - ta for tm, ta in zip(t_motor, t_avail)) > 0.0),
+            "thrust_saturated": thrust_sat_flag,
             "esc_overcurrent": bool(any(v > 0.5 for v in cols["esc_overcurrent"]) or i_esc_max > float(params["i_esc_max"])),
             "undervoltage": bool(any(v > 0.5 for v in cols["undervoltage"]) or v_bus_min < v_cut),
             "c_rate_exceeded": bool(any(v > 0.5 for v in cols["c_rate_exceeded"]) or i_pack_max > float(params["i_bat_max"])),
@@ -184,6 +194,142 @@ def _summarize_omc_csv(
         },
         "trajectory": downsample_series(traj_raw, max_points=max_traj_points),
     }
+
+
+def _is_pid_alive(pid: int) -> bool:
+    """Cross-platform (Windows + POSIX) PID liveness probe for stale compile-lock detection."""
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        ERROR_ACCESS_DENIED = 5
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            err = ctypes.get_last_error()
+            return err == ERROR_ACCESS_DENIED
+        try:
+            exit_code = ctypes.c_ulong(0)
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+            return bool(ok and exit_code.value == STILL_ACTIVE)
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _read_compile_lock_info(lock_path: Path) -> tuple[int | None, float]:
+    """Read ``(owner_pid_or_none, age_seconds)`` from ``.compile.lock``."""
+    now = time.time()
+    try:
+        st = lock_path.stat()
+        mtime_age = max(0.0, now - st.st_mtime)
+        raw = lock_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None, 0.0
+    if not raw:
+        return None, mtime_age
+    if raw.startswith("{"):
+        try:
+            data = json.loads(raw)
+            pid = int(data.get("pid")) if data.get("pid") is not None else None
+            created = float(data.get("created_at", st.st_mtime))
+            return pid, max(0.0, now - created)
+        except (ValueError, TypeError):
+            return None, mtime_age
+    first_line = raw.splitlines()[0].strip()
+    try:
+        return int(first_line), mtime_age
+    except ValueError:
+        return None, mtime_age
+
+
+def _try_reclaim_stale_compile_lock(
+    lock_path: Path,
+    *,
+    stale_timeout_s: float = 600.0,
+    min_empty_grace_s: float = 2.0,
+) -> bool:
+    """Reclaim ``.compile.lock`` if its owner PID is dead or the lock has exceeded ``stale_timeout_s``."""
+    if not lock_path.exists():
+        return False
+    pid, age_s = _read_compile_lock_info(lock_path)
+    is_stale = False
+    if pid is not None:
+        if not _is_pid_alive(pid):
+            is_stale = True
+        elif age_s > stale_timeout_s:
+            is_stale = True
+    else:
+        if age_s >= min_empty_grace_s:
+            is_stale = True
+
+    if not is_stale:
+        return False
+
+    tmp_stale = lock_path.with_name(f".compile.lock.stale.{os.getpid()}.{time.time_ns()}")
+    try:
+        os.replace(str(lock_path), str(tmp_stale))
+    except FileNotFoundError:
+        return True
+    except OSError:
+        try:
+            lock_path.unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
+    try:
+        tmp_stale.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return True
+
+
+def _acquire_compile_lock(
+    lock_path: Path,
+    *,
+    timeout_s: float = 180.0,
+    stale_timeout_s: float = 600.0,
+    poll_interval_s: float = 0.2,
+    on_wait_check: Any = None,
+) -> tuple[bool, Any]:
+    """Acquire exclusive ``.compile.lock`` with dead-PID & stale-lock recovery.
+
+    Returns ``(acquired, early_result)``. If *on_wait_check* returns a non-None value while
+    waiting, returns ``(False, early_result)``.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            payload = json.dumps({"pid": os.getpid(), "created_at": time.time()}) + "\n"
+            try:
+                os.write(fd, payload.encode("utf-8"))
+            finally:
+                os.close(fd)
+            return True, None
+        except FileExistsError:
+            if _try_reclaim_stale_compile_lock(lock_path, stale_timeout_s=stale_timeout_s):
+                continue
+            if on_wait_check is not None:
+                ready = on_wait_check()
+                if ready is not None:
+                    return False, ready
+            if time.monotonic() >= deadline:
+                return False, None
+            time.sleep(poll_interval_s)
 
 
 def _ensure_cached_omc_template_exe(
@@ -202,44 +348,35 @@ def _ensure_cached_omc_template_exe(
             exe_candidate = exe_alt
 
     meta_file = cache_dir / "cache_meta.json"
-    if not recompile and exe_candidate.is_file() and exe_candidate.stat().st_size > 0 and meta_file.is_file():
-        try:
-            meta = json.loads(meta_file.read_text(encoding="utf-8"))
-            if meta.get("template_sha256") == tpl_sha:
-                return exe_candidate.resolve(), {
-                    "cache_hit": True,
-                    "cache_dir": str(cache_dir),
-                    "template_sha256": tpl_sha,
-                    "exe_path": str(exe_candidate.resolve()),
-                }
-        except (OSError, ValueError):
-            pass
+
+    def _check_ready() -> tuple[Path, dict[str, Any]] | None:
+        if not recompile and exe_candidate.is_file() and exe_candidate.stat().st_size > 0 and meta_file.is_file():
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                if meta.get("template_sha256") == tpl_sha:
+                    return exe_candidate.resolve(), {
+                        "cache_hit": True,
+                        "cache_dir": str(cache_dir),
+                        "template_sha256": tpl_sha,
+                        "exe_path": str(exe_candidate.resolve()),
+                    }
+            except (OSError, ValueError):
+                pass
+        return None
+
+    ready_now = _check_ready()
+    if ready_now is not None:
+        return ready_now
 
     lock_path = cache_dir / ".compile.lock"
-    acquired = False
-    deadline = time.monotonic() + compile_timeout_s
-    while time.monotonic() < deadline:
-        try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
-            os.close(fd)
-            acquired = True
-            break
-        except FileExistsError:
-            time.sleep(0.2)
-            # Re-check if another worker finished compiling while we waited
-            if not recompile and exe_candidate.is_file() and meta_file.is_file():
-                try:
-                    meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                    if meta.get("template_sha256") == tpl_sha:
-                        return exe_candidate.resolve(), {
-                            "cache_hit": True,
-                            "cache_dir": str(cache_dir),
-                            "template_sha256": tpl_sha,
-                            "exe_path": str(exe_candidate.resolve()),
-                        }
-                except (OSError, ValueError):
-                    pass
+    acquired, early_ready = _acquire_compile_lock(
+        lock_path,
+        timeout_s=compile_timeout_s,
+        stale_timeout_s=max(compile_timeout_s * 2.0, 600.0),
+        on_wait_check=_check_ready,
+    )
+    if early_ready is not None:
+        return early_ready
 
     if not acquired:
         return None, {
@@ -296,6 +433,7 @@ def _scenario_to_metrics(res: dict[str, Any], tip_clearance_m: float) -> dict[st
         "propulsion": {
             "twr": float(res["twr_static"]),
             "twr_min_dynamic": float(res["twr_min_dynamic"]),
+            "dynamic_thrust_ratio": float(res.get("dynamic_thrust_ratio", res["twr_min_dynamic"])),
         },
         "battery": {
             "soc_end": float(res["soc_end"]),
@@ -669,9 +807,18 @@ def run_uav_simulation(
     up_m = scenario_results["mission_upper"]
     metrics_by_key = {
         "propulsion.twr": round(min(float(low_m["twr_static"]), float(up_m["twr_static"])), 4),
+        "propulsion.twr_min_dynamic": round(min(float(low_m["twr_min_dynamic"]), float(up_m["twr_min_dynamic"])), 4),
+        "propulsion.dynamic_thrust_ratio": round(
+            min(
+                float(low_m.get("dynamic_thrust_ratio", low_m["twr_min_dynamic"])),
+                float(up_m.get("dynamic_thrust_ratio", up_m["twr_min_dynamic"])),
+            ),
+            4,
+        ),
         "battery.soc_end": round(min(float(low_m["soc_end"]), float(up_m["soc_end"])), 5),
         "battery.v_cell_min": round(min(float(low_m["v_cell_min_v"]), float(up_m["v_cell_min_v"])), 5),
         "battery.v_bus_min": round(min(float(low_m["v_bus_min_v"]), float(up_m["v_bus_min_v"])), 5),
+        "battery.i_pack_max_a": round(max(float(low_m["i_pack_max_a"]), float(up_m["i_pack_max_a"])), 4),
         "esc.i_max_a": round(max(float(low_m["i_esc_max_a"]), float(up_m["i_esc_max_a"])), 4),
         "geometry.tip_clearance_m": round(tip_clear, 5),
         "mission.completed": bool(low_m["mission_completed"] and up_m["mission_completed"]),
@@ -697,7 +844,7 @@ def run_uav_simulation(
         "model_sha256": sysml_sha,
         "verdict": overall_verdict,
         "task_conclusion": (
-            f"标称双口径（下界+上界）全部 6 项需求 PASS"
+            f"标称双口径（下界+上界）全部 {len(nominal_outcomes)} 项需求 PASS"
             + ("（注意：CdA +20% 敏感性踩线）" if cda_plus20_sensitive else "")
             if overall_pass
             else "标称仿真未通过："

@@ -22,12 +22,14 @@ from pathlib import Path
 import re
 from typing import Any
 
+from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.runtime.project_store import assert_writable_project_dir
 from mbse_core.sysml.generic_extractor import extract_generic_ir
 from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
 
 from .catalog import LoadedCatalog, load_catalog
 from .derivation import derive_from_sysml_ir
+from .interface_rules import evaluate_eids_view_interface_rules
 from .reference_solver import compute_dynamic_stop_time
 
 TEMPLATE_MO_PATH = Path(__file__).resolve().parent / "templates" / "MultirotorMissionProbe.mo"
@@ -89,8 +91,74 @@ def get_template_mo_text_and_sha256() -> tuple[str, str]:
     return raw.decode("utf-8"), _sha256_bytes(raw)
 
 
+def validate_sim_params_bounds(params: dict[str, Any]) -> list[str]:
+    """Validate physical positivity & legal bounds on Modelica parameter dicts (anti-div0 / anti-negative)."""
+    issues: list[str] = []
+
+    def _f(key: str) -> float | None:
+        raw = params.get(key)
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            issues.append(f"参数 {key}={raw!r} 无法解析为数值。")
+            return None
+        if not math.isfinite(v):
+            issues.append(f"参数 {key}={raw!r} 必须为有限数值。")
+            return None
+        return v
+
+    for key, label in (
+        ("r_pack", "整回路内阻 r_pack（防除零）"),
+        ("c_eff_ah", "有效电池容量 c_eff_ah"),
+        ("m_total", "起飞总重 m_total"),
+        ("cd_a", "等效阻力面积 cd_a"),
+        ("v_ref", "台架参考电压 v_ref"),
+        ("t_max_ref_n", "单轴满油推力 t_max_ref_n"),
+        ("i_esc_max", "电调持续电流上限 i_esc_max"),
+        ("i_bat_max", "整包母线持续电流上限 i_bat_max"),
+        ("z_cruise", "巡航高度 z_cruise"),
+        ("g", "重力加速度 g"),
+        ("rho_air", "空气密度 rho_air"),
+    ):
+        v = _f(key)
+        if v is not None and v <= 0.0:
+            issues.append(f"物理正性越界：{label}（{key}={v}）必须严格大于 0。")
+
+    for key, label in (
+        ("n_cells", "电池串数 n_cells"),
+        ("n_rotors", "旋翼数 n_rotors"),
+    ):
+        raw = params.get(key)
+        if raw is not None and (isinstance(raw, bool) or int(raw) <= 0):
+            issues.append(f"物理正性越界：{label}（{key}={raw!r}）必须为正整数。")
+
+    rng = _f("range_oneway")
+    thov = _f("t_hover_target")
+    if rng is not None and rng < 0.0:
+        issues.append(f"物理值域越界：单程航程 range_oneway={rng} 不能为负。")
+    if thov is not None and thov < 0.0:
+        issues.append(f"物理值域越界：目标悬停时长 t_hover_target={thov} 不能为负。")
+    if rng is not None and thov is not None and not (rng > 0.0 or thov > 0.0):
+        issues.append("任务剖面非法：range_oneway 与 t_hover_target 至少须有一项大于 0。")
+
+    vc = _f("v_cruise")
+    if vc is not None and not (0.5 <= vc <= 25.0):
+        issues.append(f"物理值域越界：巡航速度 v_cruise={vc} 超出合法区间 [0.5, 25.0] m/s。")
+
+    pav = _f("p_avionics")
+    if pav is not None and pav < 0.0:
+        issues.append(f"物理值域越界：航电功耗 p_avionics={pav} 不能为负。")
+
+    return issues
+
+
 def render_static_modelica_from_params(params: dict[str, Any]) -> str:
     """Bake exact canonical numeric parameters into ``MultirotorMissionProbe.mo`` while preserving ``Evaluate=false``."""
+    bound_issues = validate_sim_params_bounds(params)
+    if bound_issues:
+        raise ValueError("Modelica 参数物理值域校验失败：" + "; ".join(bound_issues))
     tpl_text, _ = get_template_mo_text_and_sha256()
     out_lines: list[str] = []
     seen_keys: set[str] = set()
@@ -218,10 +286,37 @@ def assemble_uav_modelica(
     ensure_parser_warmed(announce=False)
     parsed = parse_sysml(sysml_bytes.decode("utf-8-sig"))
     ir = extract_generic_ir(parsed)
+
+    # Enforce shared physical-bounds & L0 airframe/ESC consistency checks even if require_confirmed=False
+    eids_view = project_generic_ir_to_eids(ir, domain="multirotor_uav")
+    iface_findings = evaluate_eids_view_interface_rules(eids_view)
+    blocking_guard_rules = frozenset({"EIDS-03-BOUNDS", "EIDS-03-CONSIST"})
+    guard_errors = [
+        f"[{f.rule_id}] {f.message}"
+        for f in iface_findings
+        if f.severity == "ERROR" and f.rule_id in blocking_guard_rules
+    ]
+    if guard_errors:
+        return {
+            "status": "FAIL",
+            "issues": guard_errors,
+            "sysml_sha256": sysml_sha,
+            "sysml_untouched": True,
+        }
+
     derived = derive_from_sysml_ir(ir, catalog=catalog or load_catalog())
     base_params = dict(derived["sim_params"])
     base_params["mode"] = 1
     base_params["forward_power_bound"] = 1
+
+    param_issues = validate_sim_params_bounds(base_params)
+    if param_issues:
+        return {
+            "status": "FAIL",
+            "issues": param_issues,
+            "sysml_sha256": sysml_sha,
+            "sysml_untouched": True,
+        }
 
     mo_text = render_static_modelica_from_params(base_params)
     parity_ok, parity_mismatches = verify_mo_override_parity(mo_text, base_params)
@@ -292,5 +387,6 @@ __all__ = [
     "extract_modelica_parameter_literals",
     "get_template_mo_text_and_sha256",
     "render_static_modelica_from_params",
+    "validate_sim_params_bounds",
     "verify_mo_override_parity",
 ]

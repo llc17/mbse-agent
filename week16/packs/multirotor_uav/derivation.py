@@ -191,6 +191,8 @@ def derive_from_spec(
             "min_soc_end": float(spec["min_soc_end"]),
             "v_cutoff_cell_v": float(spec["v_cutoff_cell_v"]),
             "i_esc_max_a": float(kit["esc"]["cont_current_max_a"]),
+            "i_bat_max_a": round(i_bat_max, 4),
+            "min_dynamic_thrust_ratio": 1.0,
         },
         "static_baseline_upper": static_upper,
         "sim_params": sim_params,
@@ -247,6 +249,7 @@ def derive_from_sysml_ir(
 
     m_esc = _unit_attr_float(ir, "escGroup", "massKg", 0.021)
     esc_cont = _unit_attr_float(ir, "escGroup", "contCurrentMaxA", 20.0)
+    esc_burst = _unit_attr_float(ir, "escGroup", "burstCurrentMaxA", 30.0)
     esc_cmin = _unit_attr_int(ir, "escGroup", "cellsMin", 2)
     esc_cmax = _unit_attr_int(ir, "escGroup", "cellsMax", 4)
 
@@ -261,11 +264,13 @@ def derive_from_sysml_ir(
 
     m_prop = _unit_attr_float(ir, "propGroup", "massKg", 0.013)
     prop_d = _unit_attr_float(ir, "propGroup", "diameterM", 0.254)
+    prop_p = _unit_attr_float(ir, "propGroup", "pitchM", 0.1143)
 
     min_twr = _extract_req_threshold(ir, "R1", "propulsion.twr", 2.0)
     min_soc_end = _extract_req_threshold(ir, "R2", "battery.soc_end", 0.20)
     r3_v_cell = _extract_req_threshold(ir, "R3", "battery.v_cell_min", v_cut_cell)
     r4_i_esc = _extract_req_threshold(ir, "R4", "esc.i_max_a", esc_cont)
+    r7_dyn_ratio = _extract_req_threshold(ir, "R7", "propulsion.dynamic_thrust_ratio", 1.0)
 
     m_prop_group = n_rotors * (m_esc + m_mot + m_prop)
     m_empty = round(m_frame + m_pdb + m_fc + m_prop_group, 5)
@@ -273,8 +278,8 @@ def derive_from_sysml_ir(
     tip_clear = compute_tip_clearance_m(wb, prop_d, n_rotors) if n_rotors > 0 else -1.0
 
     g = float(l0["environment"]["g_mps2"])
-    twr_static = (n_rotors * t_max_ref) / max(m_total * g, 1e-9)
-    t_hov_m = (m_total * g) / max(n_rotors, 1)
+    twr_static = (n_rotors * t_max_ref) / max(m_total * g, 1e-9) if m_total > 0.0 else 0.0
+    t_hov_m = max((m_total * g) / max(n_rotors, 1), 0.0)
     p_hov_m = c0_w + c1_w * t_hov_m + c2_w * (t_hov_m ** 1.5)
     p_hov_tot = n_rotors * p_hov_m + p_av
     v_nom = max(n_cells * 3.7, 1.0)
@@ -286,6 +291,7 @@ def derive_from_sysml_ir(
     i_bat_max = min(pdb_cont, bat_c_limit)
     if bat_max_cont > 0.0:
         i_bat_max = min(i_bat_max, bat_max_cont)
+    r8_i_pack = _extract_req_threshold(ir, "R8", "battery.i_pack_max_a", i_bat_max)
 
     mp = l0["mission_kinematics"]
     pr = l0["propulsion_and_redlines"]
@@ -338,6 +344,7 @@ def derive_from_sysml_ir(
         "equiv_counts": eq_counts,
         "wheelbase_m": wb,
         "prop_diameter_m": prop_d,
+        "prop_pitch_m": prop_p,
         "tip_clearance_m": round(tip_clear, 5),
         "airframe_dry_mass_kg": m_frame,
         "cd_a_m2": cd_a,
@@ -361,6 +368,7 @@ def derive_from_sysml_ir(
             "motor_rated_cells": mot_cells,
             "i_max_ref_a": i_max_ref,
             "esc_cont_current_a": esc_cont,
+            "esc_burst_current_a": esc_burst,
             "esc_cells_min": esc_cmin,
             "esc_cells_max": esc_cmax,
             "pdb_cont_current_a": pdb_cont,
@@ -381,6 +389,10 @@ def derive_from_sysml_ir(
             "r3_threshold_v": r3_v_cell,
             "r4_threshold_a": r4_i_esc,
             "i_esc_max_a": esc_cont,
+            "i_bat_max_a": round(i_bat_max, 4),
+            "r7_threshold": r7_dyn_ratio,
+            "r8_threshold_a": r8_i_pack,
+            "min_dynamic_thrust_ratio": r7_dyn_ratio,
         },
         "mission": {
             "payload_mass_kg": m_payload,

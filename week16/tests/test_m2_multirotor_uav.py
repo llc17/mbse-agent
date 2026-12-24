@@ -750,7 +750,7 @@ class TestM2MultirotorUavOffline(unittest.TestCase):
                     ["单机总览", "单机参数字典", "端口与接口矩阵", "需求与验证追踪", "体检与接口校核"],
                 )
                 self.assertGreaterEqual(wb_out["单机总览"].max_row, 8)
-                self.assertEqual(wb_out["需求与验证追踪"].max_row, 7)  # header + R1..R6
+                self.assertEqual(wb_out["需求与验证追踪"].max_row, 9)  # header + R1..R8
             finally:
                 wb_out.close()
 
@@ -977,7 +977,7 @@ class TestM2MultirotorUavOffline(unittest.TestCase):
                 c_s0, r_s0 = _http_json(srv.base_url, "/api/simulate", method="POST", body={})
                 self.assertEqual(c_s0, 200, r_s0)
                 self.assertEqual(r_s0["status"], "PASS")
-                self.assertEqual(r_s0["state"]["judge_overlay"]["counts"]["PASS"], 6)
+                self.assertEqual(r_s0["state"]["judge_overlay"]["counts"]["PASS"], 8)
                 c_svg, hdrs_svg, bytes_svg = _http_req(srv.base_url, "/api/artifact/flight_profile")
                 self.assertEqual(c_svg, 200)
                 self.assertIn("image/svg+xml", hdrs_svg["content-type"])
@@ -1053,7 +1053,7 @@ class TestM2MultirotorUavOffline(unittest.TestCase):
                 self.assertEqual(c_s2, 200, r_s2)
                 self.assertEqual(r_s2["status"], "PASS")
                 self.assertEqual(r_s2["state"]["judge_overlay"]["overall_status"], "PASS")
-                self.assertEqual(r_s2["state"]["judge_overlay"]["counts"]["PASS"], 6)
+                self.assertEqual(r_s2["state"]["judge_overlay"]["counts"]["PASS"], 8)
                 self.assertFalse(r_s2["state"]["judge_stale"])
 
     def test_09_v15_cli_routing_chat_shell_and_zero_leakage_guards(self) -> None:
@@ -1388,6 +1388,643 @@ class TestM2MultirotorUavOffline(unittest.TestCase):
             self.assertEqual(pack.build_eids(p_light).status, "PASS")
             self.assertEqual(pack.confirm_design(p_light, actor="step4_qa").status, "CONFIRMED")
             self.assertEqual(pack.run_simulation(p_light, backend="rk4").status, "PASS")
+
+    # ------------------------------------------------------------------
+    # Phase M2.1-fix P0 / P1 / M3 Precursor Anti-Regression Test Suite
+    # ------------------------------------------------------------------
+
+    def test_11_p01_r7_thrust_saturation_and_r8_pack_overcurrent_block_false_pass(self) -> None:
+        """P0-1: R7 dynamic thrust margin & R8 pack peak current plug false PASS + diagnoser + scanner + REQSYNC."""
+        from packs.multirotor_uav.catalog import scan_discrete_feasible_space
+
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+
+        with tempfile.TemporaryDirectory(prefix="v15_m21_p01_") as td:
+            root = Path(td)
+
+            # 1) Pure R7 dynamic thrust saturation (R1..R6 & R8 all PASS, ONLY R7=FAIL; even twr_min_dynamic > 1.0!)
+            sat_spec = {
+                "kit_id": "kit_6s_18in_heavy",
+                "battery_id": "tattu_plus_6s_10000mah_25c",
+                "rotor_config": "X4",
+                "wheelbase_m": 0.80,
+                "payload_mass_kg": 4.7,
+                "range_oneway_m": 1500.0,
+                "cruise_alt_m": 30.0,
+                "target_hover_s": 120.0,
+                "cruise_speed_mps": 10.0,
+                "min_twr": 1.5,
+                "min_soc_end": 0.10,
+                "v_cutoff_cell_v": 3.20,
+            }
+            p_sat = pack.new_project(root / "uav_r7_sat", spec_overrides=sat_spec)
+            self.assertEqual(pack.read_spec(p_sat).status, "ok")
+            self.assertEqual(pack.build_sysml(p_sat).status, "ok")
+            self.assertEqual(pack.confirm_design(p_sat, actor="qa_p01").status, "CONFIRMED")
+            sim_sat = pack.run_simulation(p_sat, backend="rk4")
+            self.assertEqual(sim_sat.status, "FAIL", "Thrust-saturated mission must NOT false-PASS")
+            j_sat = json.loads((p_sat / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(j_sat["requirements"]["R7"]["status"], "FAIL")
+            for ok_rid in ("R1", "R2", "R3", "R4", "R5", "R6", "R8"):
+                self.assertEqual(j_sat["requirements"][ok_rid]["status"], "PASS", f"{ok_rid} should pass in pure R7 case")
+            self.assertTrue(j_sat["details"]["all_scenarios"]["mission_upper"]["flags"]["thrust_saturated"])
+            self.assertLess(j_sat["metrics_by_key"]["propulsion.dynamic_thrust_ratio"], 1.0)
+            dg_sat = pack.diagnose(p_sat, save=False)
+            self.assertEqual(dg_sat.root_cause_code, "THRUST_SATURATED")
+            self.assertTrue(dg_sat.details["deficits"]["thrust_saturated"])
+            self.assertGreater(dg_sat.details["deficits"]["dynamic_thrust_ratio_gap"], 0.0)
+
+            # Scanner must exclude this thrust-saturated combo
+            sat_cands = scan_discrete_feasible_space(
+                cat,
+                payload_mass_kg=sat_spec["payload_mass_kg"],
+                range_oneway_m=sat_spec["range_oneway_m"],
+                cruise_alt_m=sat_spec["cruise_alt_m"],
+                target_hover_s=sat_spec["target_hover_s"],
+                cruise_speed_mps=sat_spec["cruise_speed_mps"],
+                min_twr=sat_spec["min_twr"],
+                min_soc_end=sat_spec["min_soc_end"],
+                v_cutoff_cell_v=sat_spec["v_cutoff_cell_v"],
+                use_dynamic_rk4=True,
+            )
+            self.assertFalse(
+                any(
+                    c["kit_id"] == "kit_6s_18in_heavy"
+                    and c["battery_id"] == "tattu_plus_6s_10000mah_25c"
+                    and c["rotor_config"] == "X4"
+                    for c in sat_cands
+                ),
+                "Feasible scanner must exclude thrust-saturated combo",
+            )
+
+            # 2) Pure R8 pack/PDB continuous overcurrent (R1..R7 all PASS, ONLY R8=FAIL; i_pack > 60 A)
+            oc_spec = {
+                "kit_id": "kit_6s_18in_heavy",
+                "battery_id": "tattu_6s_16000mah_30c",
+                "rotor_config": "X4",
+                "wheelbase_m": 0.80,
+                "payload_mass_kg": 4.2,
+                "range_oneway_m": 600.0,
+                "cruise_alt_m": 30.0,
+                "target_hover_s": 60.0,
+                "cruise_speed_mps": 12.0,
+                "min_twr": 1.5,
+                "min_soc_end": 0.10,
+                "v_cutoff_cell_v": 3.20,
+            }
+            p_oc = pack.new_project(root / "uav_r8_pack_oc", spec_overrides=oc_spec)
+            self.assertEqual(pack.read_spec(p_oc).status, "ok")
+            self.assertEqual(pack.build_sysml(p_oc).status, "ok")
+            self.assertEqual(pack.confirm_design(p_oc, actor="qa_p01").status, "CONFIRMED")
+            sim_oc = pack.run_simulation(p_oc, backend="rk4")
+            self.assertEqual(sim_oc.status, "FAIL", "Pack-overcurrent mission must NOT false-PASS")
+            j_oc = json.loads((p_oc / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(j_oc["requirements"]["R8"]["status"], "FAIL")
+            for ok_rid in ("R1", "R2", "R3", "R4", "R5", "R6", "R7"):
+                self.assertEqual(j_oc["requirements"][ok_rid]["status"], "PASS", f"{ok_rid} should pass in pure R8 case")
+            self.assertTrue(j_oc["details"]["all_scenarios"]["mission_upper"]["flags"]["c_rate_exceeded"])
+            self.assertGreater(j_oc["metrics_by_key"]["battery.i_pack_max_a"], 60.0)
+            dg_oc = pack.diagnose(p_oc, save=False)
+            self.assertEqual(dg_oc.root_cause_code, "PACK_OVERCURRENT")
+            self.assertTrue(dg_oc.details["deficits"]["c_rate_exceeded"])
+            self.assertGreater(dg_oc.details["deficits"]["pack_current_excess_a"], 0.0)
+
+            # Scanner must exclude this pack-overcurrent combo
+            oc_cands = scan_discrete_feasible_space(
+                cat,
+                payload_mass_kg=oc_spec["payload_mass_kg"],
+                range_oneway_m=oc_spec["range_oneway_m"],
+                cruise_alt_m=oc_spec["cruise_alt_m"],
+                target_hover_s=oc_spec["target_hover_s"],
+                cruise_speed_mps=oc_spec["cruise_speed_mps"],
+                min_twr=oc_spec["min_twr"],
+                min_soc_end=oc_spec["min_soc_end"],
+                v_cutoff_cell_v=oc_spec["v_cutoff_cell_v"],
+                use_dynamic_rk4=True,
+            )
+            self.assertFalse(
+                any(
+                    c["kit_id"] == "kit_6s_18in_heavy"
+                    and c["battery_id"] == "tattu_6s_16000mah_30c"
+                    and c["rotor_config"] == "X4"
+                    for c in oc_cands
+                ),
+                "Feasible scanner must exclude pack-overcurrent combo",
+            )
+
+            # 3) EIDS-03-REQSYNC catches tampered R7 (<1.0) and desynced R8
+            f_sync = evaluate_multirotor_interface_rules(
+                n_rotors=4,
+                battery_cells=4,
+                battery_capacity_ah=5.0,
+                battery_cont_c_rate=45.0,
+                motor_rated_cells=4,
+                i_max_ref_a=16.37,
+                esc_cont_current_a=20.0,
+                esc_burst_current_a=30.0,
+                esc_cells_min=2,
+                esc_cells_max=4,
+                pdb_cont_current_a=60.0,
+                pdb_burst_current_a=100.0,
+                pdb_cells_min=2,
+                pdb_cells_max=6,
+                wheelbase_m=0.48,
+                prop_diameter_m=0.254,
+                r7_threshold=0.85,
+                r8_threshold_a=120.0,
+            )
+            reqsync_targets = {f.target for f in f_sync if f.rule_id == "EIDS-03-REQSYNC" and f.severity == "ERROR"}
+            self.assertIn("R7:DynamicThrustMarginReq", reqsync_targets)
+            self.assertIn("R8:MaxPackCurrentReq", reqsync_targets)
+
+    def test_12_p02_physical_bounds_wheelbase_l0_sync_and_esc_override_guards(self) -> None:
+        """P0-2: Physical positivity/bounds, anti-div0, wheelbaseM L0 desync, and escGroup override bounds."""
+        from mbse_core.sysml.generic_patcher import GenericPatchEdit, patch_generic_scalars
+        from packs.multirotor_uav.modelica_gen import render_static_modelica_from_params
+        from packs.multirotor_uav.reference_solver import simulate_battery_step
+
+        pack = MultirotorUavPack()
+
+        # Direct anti-div0 guards in reference_solver & modelica_gen
+        with self.assertRaises(ValueError):
+            simulate_battery_step(0.9, 100.0, 4, 0.0)
+        with self.assertRaises(ValueError):
+            render_static_modelica_from_params({"r_pack": 0.0, "c_eff_ah": 5.0, "m_total": 1.5, "v_cruise": 8.0})
+
+        with tempfile.TemporaryDirectory(prefix="v15_m21_p02_") as td:
+            root = Path(td)
+            pdir = pack.new_project(root / "uav_bounds")
+            self.assertEqual(pack.read_spec(pdir).status, "ok")
+            self.assertEqual(pack.build_sysml(pdir).status, "ok")
+            orig_sysml = (pdir / "model.sysml").read_text(encoding="utf-8")
+
+            # 1) CLI patch rejects rPackOhm=0.0 without modifying model.sysml
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc_zero = pack.dispatch_cli("patch", [str(pdir), "--set", "battery.rPackOhm=0.0", "--json"], project_dir=pdir)
+            self.assertEqual(rc_zero, 1)
+            self.assertEqual((pdir / "model.sysml").read_text(encoding="utf-8"), orig_sysml)
+
+            # 2) Even if written directly via Studio/generic_patcher, preflight / eids / confirm / modelica_gen all block with 0 crash
+            bad_edits_list = [
+                [GenericPatchEdit("battery.rPackOhm", 0.0)],
+                [GenericPatchEdit("Mission.payloadMassKg", -2.5)],
+                [GenericPatchEdit("Mission.cruiseSpeedMps", 30.0)],
+                [GenericPatchEdit("Mission.cruiseAltM", 0.0)],
+                [GenericPatchEdit("Mission.rangeOnewayM", 0.0), GenericPatchEdit("Mission.targetHoverS", 0.0)],
+                [GenericPatchEdit("battery.capacityAh", 0.0)],
+                [GenericPatchEdit("airframe.dryMassKg", -0.2)],
+                [GenericPatchEdit("airframe.cdAreaM2", 0.0)],
+                [GenericPatchEdit("propGroup.diameterM", 0.0)],
+            ]
+            for edits in bad_edits_list:
+                patched = patch_generic_scalars(orig_sysml, edits, unlock_confirmed=True, validate=True)
+                self.assertEqual(patched.status, "ok")
+                assert patched.patched_source is not None
+                (pdir / "model.sysml").write_text(patched.patched_source, encoding="utf-8", newline="\n")
+
+                pf = pack.preflight(pdir)
+                self.assertEqual(pf.status, "BLOCKED", f"preflight must block {edits}")
+                self.assertTrue(any("EIDS-03-BOUNDS" in iss for iss in pf.issues), f"missing EIDS-03-BOUNDS for {edits}")
+
+                er = pack.build_eids(pdir, write_json=False)
+                self.assertGreater(er.error_count, 0, f"eids must flag ERROR for {edits}")
+
+                cf = pack.confirm_design(pdir, actor="qa_p02")
+                self.assertEqual(cf.status, "BLOCKED", f"confirm must block {edits}")
+
+                ma = pack.assemble_modelica(pdir, require_confirmed=False)
+                self.assertEqual(ma.status, "FAIL", f"modelica_gen must refuse invalid physics for {edits}")
+
+            # Restore clean baseline
+            (pdir / "model.sysml").write_text(orig_sysml, encoding="utf-8", newline="\n")
+
+            # 3) wheelbaseM patched alone desyncs L0 airframe dryMassKg / cdAreaM2 -> blocked across CLI patch/eids/preflight/confirm/assemble
+            buf2 = StringIO()
+            with redirect_stdout(buf2):
+                rc_wb = pack.dispatch_cli("patch", [str(pdir), "--set", "airframe.wheelbaseM=0.72", "--unlock", "--json"], project_dir=pdir)
+            self.assertEqual(rc_wb, 1)
+            self.assertEqual((pdir / "model.sysml").read_text(encoding="utf-8"), orig_sysml)
+
+            # Simulate Studio direct patch of wheelbaseM alone
+            wb_only = patch_generic_scalars(orig_sysml, [GenericPatchEdit("airframe.wheelbaseM", 0.72)], unlock_confirmed=True, validate=True)
+            assert wb_only.patched_source is not None
+            (pdir / "model.sysml").write_text(wb_only.patched_source, encoding="utf-8", newline="\n")
+            pf_wb = pack.preflight(pdir)
+            self.assertEqual(pf_wb.status, "BLOCKED")
+            self.assertTrue(any("EIDS-03-CONSIST" in iss for iss in pf_wb.issues))
+            self.assertEqual(pack.confirm_design(pdir, actor="qa_p02").status, "BLOCKED")
+            self.assertEqual(pack.assemble_modelica(pdir, require_confirmed=False).status, "FAIL")
+
+            # Patching wheelbaseM TOGETHER with custom dryMassKg & cdAreaM2 (origin downgraded to user/patched) succeeds!
+            wb_custom = patch_generic_scalars(
+                orig_sysml,
+                [
+                    GenericPatchEdit("airframe.wheelbaseM", 0.72),
+                    GenericPatchEdit("airframe.dryMassKg", 0.68),
+                    GenericPatchEdit("airframe.cdAreaM2", 0.10),
+                ],
+                unlock_confirmed=True,
+                validate=True,
+            )
+            assert wb_custom.patched_source is not None
+            (pdir / "model.sysml").write_text(wb_custom.patched_source, encoding="utf-8", newline="\n")
+            self.assertEqual(pack.build_eids(pdir, write_json=False).error_count, 0)
+
+            # Restore clean baseline & verify import-ids wheelbaseM auto-recomputes L0 dryMassKg & cdAreaM2
+            (pdir / "model.sysml").write_text(orig_sysml, encoding="utf-8", newline="\n")
+            ov_wb = root / "wb_override.json"
+            ov_wb.write_text(
+                json.dumps({"fixture_kind": "synthetic_fixture", "units": {"airframe": {"wheelbaseM": 0.60}}}),
+                encoding="utf-8",
+            )
+            res_wb = apply_ids_override(pdir, ov_wb, confirm=True, actor="qa_p02")
+            self.assertEqual(res_wb["status"], "ok", res_wb)
+            self.assertEqual(pack.build_eids(pdir, write_json=False).error_count, 0)
+            st_wb = read_back_canonical_state_from_sysml((pdir / "model.sysml").read_text(encoding="utf-8"))
+            self.assertGreater(st_wb["derived"]["airframe_dry_mass_kg"], 0.390)
+
+            # 4) escGroup.contCurrentMaxA override out of bounds (> burstCurrentMaxA=30A OR < iMaxRefA=16.37A) rejected!
+            for bad_esc, tag in ((35.0, "above_burst"), (10.0, "below_imax")):
+                ov_esc = root / f"esc_{tag}.json"
+                ov_esc.write_text(
+                    json.dumps({"fixture_kind": "synthetic_fixture", "units": {"escGroup": {"contCurrentMaxA": bad_esc}}}),
+                    encoding="utf-8",
+                )
+                res_esc = apply_ids_override(pdir, ov_esc, confirm=True, actor="qa_p02")
+                self.assertEqual(res_esc["status"], "error", f"escGroup.contCurrentMaxA={bad_esc} ({tag}) must be rejected")
+
+    def test_13_p03_scanner_typo_dt005_parity_and_diagnoser_override_passthrough(self) -> None:
+        """P0-3: catalog typo removed, dt=0.05 exact RK4 parity in scanner, and diagnoser passes through fc overrides."""
+        from packs.multirotor_uav.catalog import scan_discrete_feasible_space
+
+        # 1) No "i_max_ref_n" typo remains in catalog.py
+        catalog_src = (WEEK16_DIR / "packs" / "multirotor_uav" / "catalog.py").read_text(encoding="utf-8")
+        self.assertNotIn("i_max_ref_n", catalog_src)
+
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+
+        # 2) Scanner dt=0.05 confirmation matches formal simulation R1..R8 exactly
+        cands = scan_discrete_feasible_space(
+            cat,
+            payload_mass_kg=1.0,
+            range_oneway_m=1350.0,
+            cruise_alt_m=40.0,
+            target_hover_s=180.0,
+            cruise_speed_mps=9.0,
+            min_twr=2.0,
+            min_soc_end=0.20,
+            v_cutoff_cell_v=3.50,
+            use_dynamic_rk4=True,
+        )
+        self.assertGreater(len(cands), 0)
+        top = cands[0]
+        with tempfile.TemporaryDirectory(prefix="v15_m21_p03_") as td:
+            root = Path(td)
+            p_check = pack.new_project(
+                root / "verify_cand",
+                spec_overrides={
+                    "kit_id": top["kit_id"],
+                    "battery_id": top["battery_id"],
+                    "rotor_config": top["rotor_config"],
+                    "wheelbase_m": top["wheelbase_m"],
+                    "payload_mass_kg": 1.0,
+                    "range_oneway_m": 1350.0,
+                    "cruise_alt_m": 40.0,
+                    "target_hover_s": 180.0,
+                    "cruise_speed_mps": 9.0,
+                },
+            )
+            pack.read_spec(p_check)
+            pack.build_sysml(p_check)
+            pack.confirm_design(p_check, actor="qa_p03")
+            sim_chk = pack.run_simulation(p_check, backend="rk4")
+            self.assertEqual(sim_chk.status, "PASS", sim_chk.issues)
+            j_chk = json.loads((p_check / "judge.json").read_text(encoding="utf-8"))
+            self.assertAlmostEqual(top["soc_end_worst"], j_chk["metrics_by_key"]["battery.soc_end"], places=3)
+            self.assertAlmostEqual(top["v_cell_min_worst_v"], j_chk["metrics_by_key"]["battery.v_cell_min"], places=3)
+            self.assertAlmostEqual(top["i_pack_max_worst_a"], j_chk["metrics_by_key"]["battery.i_pack_max_a"], places=2)
+            self.assertAlmostEqual(
+                top["dynamic_thrust_ratio_worst"],
+                j_chk["metrics_by_key"]["propulsion.dynamic_thrust_ratio"],
+                places=3,
+            )
+
+            # 3) diagnoser.py passes through unchanged single-unit override (fc.avionicsPowerW=180W) into feasible scan
+            p_ov = pack.new_project(root / "uav_fc_power", spec_overrides=cat.demo_cases["demo_dynamic_trap_4s_x4"])
+            pack.read_spec(p_ov)
+            pack.build_sysml(p_ov)
+            pack.confirm_design(p_ov, actor="qa_p03")
+            pack.run_simulation(p_ov, backend="rk4")
+            dg_base = pack.diagnose(p_ov, save=False)
+            base_top_soc = dg_base.details["minimal_upgrade"]["soc_end_worst"]
+
+            ov_fc = root / "heavy_avionics.json"
+            ov_fc.write_text(
+                json.dumps(
+                    {
+                        "fixture_kind": "synthetic_fixture",
+                        "units": {"fc": {"avionicsPowerW": {"value": 180.0, "origin_level": "L2", "origin_ref": "jetson_lidar"}}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(apply_ids_override(p_ov, ov_fc, confirm=True, actor="qa_p03")["status"], "ok")
+            pack.confirm_design(p_ov, actor="qa_p03")
+            pack.run_simulation(p_ov, backend="rk4")
+            dg_heavy_av = pack.diagnose(p_ov, save=False)
+            # Same minimal candidate (or lower SOC due to +172 W avionics load) MUST reflect the 180 W draw!
+            same_kit_cand = next(
+                (
+                    c
+                    for c in dg_heavy_av.details["feasible_candidates"]
+                    if c["kit_id"] == dg_base.details["minimal_upgrade"]["kit_id"]
+                    and c["battery_id"] == dg_base.details["minimal_upgrade"]["battery_id"]
+                    and c["rotor_config"] == dg_base.details["minimal_upgrade"]["rotor_config"]
+                ),
+                None,
+            )
+            if same_kit_cand is not None:
+                self.assertLess(same_kit_cand["soc_end_worst"], base_top_soc - 0.05)
+            else:
+                # Even stronger: 180 W avionics made the previous minimal candidate infeasible!
+                self.assertNotEqual(
+                    dg_heavy_av.details["minimal_upgrade"],
+                    dg_base.details["minimal_upgrade"],
+                )
+
+    def test_14_p1_clean_snapshots_stale_judge_lock_reclaim_shell_and_overwrite_guard(self) -> None:
+        """P1: Clean derived snapshots, stale judge isolation in eIDS, PID lock recovery, chat_shell 9 & catch, build-sysml guard."""
+        import os
+        import sqlite3
+        import time
+        from packs.multirotor_uav.simulator import (
+            _acquire_compile_lock,
+            _is_pid_alive,
+            _try_reclaim_stale_compile_lock,
+        )
+
+        pack = MultirotorUavPack()
+
+        # 1) simulator.py .compile.lock Windows/POSIX PID liveness & zombie lock reclamation
+        self.assertTrue(_is_pid_alive(os.getpid()))
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead_pid = child.pid
+        child.wait(timeout=10)
+        self.assertFalse(_is_pid_alive(dead_pid))
+
+        with tempfile.TemporaryDirectory(prefix="v15_m21_p1_") as td:
+            root = Path(td)
+            lock_f = root / ".compile.lock"
+            # JSON dead-PID zombie lock reclaimed cleanly
+            lock_f.write_text(json.dumps({"pid": dead_pid, "created_at": time.time()}) + "\n", encoding="utf-8")
+            acq, early = _acquire_compile_lock(lock_f, timeout_s=2.0, poll_interval_s=0.05)
+            self.assertTrue(acq)
+            self.assertIsNone(early)
+            lock_f.unlink(missing_ok=True)
+
+            # Legacy plain-integer dead-PID zombie lock reclaimed cleanly
+            lock_f.write_text(f"{dead_pid}\n", encoding="utf-8")
+            self.assertTrue(_try_reclaim_stale_compile_lock(lock_f))
+            self.assertFalse(lock_f.exists())
+
+            # Fresh lock owned by live current PID must NOT be reclaimed
+            lock_f.write_text(json.dumps({"pid": os.getpid(), "created_at": time.time()}) + "\n", encoding="utf-8")
+            self.assertFalse(_try_reclaim_stale_compile_lock(lock_f, stale_timeout_s=600.0))
+            self.assertTrue(lock_f.exists())
+            lock_f.unlink(missing_ok=True)
+
+            # 2) versions.py clean snapshots + eids_rules.py stale judge isolation
+            pdir = pack.new_project(root / "uav_p1")
+            self.assertEqual(pack.read_spec(pdir).status, "ok")
+            self.assertEqual(pack.build_sysml(pdir).status, "ok")
+            self.assertEqual(pack.confirm_design(pdir, actor="qa_p1").status, "CONFIRMED")
+            self.assertEqual(pack.run_simulation(pdir, backend="rk4").status, "PASS")
+
+            # Mark v1 judge.json with cda_plus20_sensitive=True to test stale leak guard
+            j_path = pdir / "judge.json"
+            j_data = json.loads(j_path.read_text(encoding="utf-8"))
+            j_data["cda_sensitivity"]["cda_plus20_sensitive"] = True
+            j_path.write_text(json.dumps(j_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # Derive v2 via switch_kit: versions/v2 MUST NOT copy v1's judge/trajectory/svg/confirm_receipt!
+            sw = switch_kit(pdir, kit_id="kit_6s_15in_medium", battery_id="tattu_plus_6s_10000mah_25c")
+            self.assertEqual(sw["version_id"], "v2")
+            v2_dir = pdir / "versions" / "v2"
+            self.assertTrue((v2_dir / "model.sysml").is_file())
+            self.assertTrue((v2_dir / "version_meta.json").is_file())
+            for forbidden_stale in ("judge.json", "trajectory.json", "flight_profile.svg", "confirm_receipt.json"):
+                self.assertFalse(
+                    (v2_dir / forbidden_stale).exists(),
+                    f"Derived versions/v2 must NOT inherit stale {forbidden_stale} from v1",
+                )
+
+            # eids_rules.py MUST NOT let stale v1 judge.json pollute v2 with EIDS-03-SENS!
+            er_v2, view_v2, chk_v2 = project_and_check_uav_eids(pdir, write_json=False)
+            assert view_v2 is not None and chk_v2 is not None
+            self.assertTrue(view_v2.meta.get("judge_stale"))
+            self.assertFalse(view_v2.meta.get("cda_plus20_sensitive", False))
+            self.assertFalse(
+                any(f.rule_id == "EIDS-03-SENS" for f in chk_v2.findings),
+                "Stale v1 judge.json must NOT trigger EIDS-03-SENS on v2",
+            )
+            self.assertTrue(all(r.verify_status == "NOT_RUN" for r in view_v2.requirements))
+
+            # After confirming & simulating v2, versions/v2 gets v2's matching artifacts!
+            self.assertEqual(pack.confirm_design(pdir, actor="qa_p1").status, "CONFIRMED")
+            self.assertEqual(pack.run_simulation(pdir, backend="rk4").status, "PASS")
+            self.assertTrue((v2_dir / "judge.json").is_file())
+            self.assertTrue((v2_dir / "trajectory.json").is_file())
+            self.assertTrue((v2_dir / "flight_profile.svg").is_file())
+            self.assertTrue((v2_dir / "confirm_receipt.json").is_file())
+            v2_j = json.loads((v2_dir / "judge.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                v2_j["model_sha256"],
+                hashlib.sha256((v2_dir / "model.sysml").read_bytes()).hexdigest(),
+            )
+
+            # 3) build-sysml overwrite guard protects modified model.sysml unless force=True
+            v2_sha_before = hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest()
+            sb_blocked = pack.build_sysml(pdir)
+            self.assertEqual(sb_blocked.status, "overwrite_blocked")
+            self.assertEqual(hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest(), v2_sha_before)
+
+            sb_forced = pack.build_sysml(pdir, force=True)
+            self.assertEqual(sb_forced.status, "ok")
+            self.assertNotEqual(hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest(), v2_sha_before)
+
+            # When model.sysml has NOT been manually modified since last build, updating spec + build_sysml succeeds without force!
+            cat = load_catalog()
+            new_spec = dict(default_spec_values(cat), payload_mass_kg=0.45)
+            write_spec_xlsx(pdir / SPEC_XLSX_FILENAME, new_spec, catalog=cat)
+            self.assertEqual(pack.read_spec(pdir).status, "ok")
+            sb_clean = pack.build_sysml(pdir, force=False)
+            self.assertEqual(sb_clean.status, "ok")
+
+            # 4) chat_shell option 9 exports 5-Sheet Excel + SQLite DB + rendered views, and handle_choice catches errors
+            shell_inputs = iter(["kit", "nonexistent_kit_xyz", ""])
+            shell = MultirotorChatShell(pack, pdir, input_fn=lambda _p: next(shell_inputs))
+            keep_err, msg_err = shell.handle_choice("5")
+            self.assertTrue(keep_err)
+            self.assertIn("[错误]", msg_err)
+
+            cbuf = StringIO()
+            with redirect_stdout(cbuf):
+                keep_9, msg_9 = shell.handle_choice("9")
+            self.assertTrue(keep_9)
+            self.assertIn("export-eids-db rc=0", msg_9)
+            self.assertTrue((pdir / "单机IDS交付表.xlsx").is_file())
+            db_file = pdir / "eids_export.sqlite"
+            self.assertTrue(db_file.is_file())
+            conn = sqlite3.connect(str(db_file))
+            try:
+                t_cnt = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';").fetchone()[0]
+                v_cnt = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='view';").fetchone()[0]
+                self.assertEqual(t_cnt, 12)
+                self.assertEqual(v_cnt, 3)
+            finally:
+                conn.close()
+
+    def test_15_m3_atomic_apply_design_decision_and_schema_alignment(self) -> None:
+        """M3 precursor: apply_design_decision atomically updates kit/battery/rotor/speed in 1 version + guards redlines."""
+        from packs.multirotor_uav.diagnoser import M3_DESIGN_DECISION_SCHEMA
+        from packs.multirotor_uav.versions import apply_design_decision
+
+        self.assertIn("adjust_cruise_speed", M3_DESIGN_DECISION_SCHEMA["properties"]["action"]["enum"])
+        self.assertIn("apply_design_decision", M3_DESIGN_DECISION_SCHEMA["properties"]["action"]["enum"])
+        self.assertFalse(M3_DESIGN_DECISION_SCHEMA["additionalProperties"])
+
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+        dc_trap = cat.demo_cases["demo_dynamic_trap_4s_x4"]
+
+        with tempfile.TemporaryDirectory(prefix="v15_m21_m3dec_") as td:
+            root = Path(td)
+            pdir = pack.new_project(root / "uav_atomic", spec_overrides=dc_trap)
+            self.assertEqual(pack.read_spec(pdir).status, "ok")
+            self.assertEqual(pack.build_sysml(pdir).status, "ok")
+
+            # Seed an fc override + simulate v1 so we verify override preservation & clean snapshot
+            ov_fc = root / "fc_ov.json"
+            ov_fc.write_text(
+                json.dumps({"fixture_kind": "synthetic_fixture", "units": {"fc": {"avionicsPowerW": 9.5}}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(apply_ids_override(pdir, ov_fc, confirm=True)["version_id"], "v2")
+            self.assertEqual(pack.confirm_design(pdir, actor="qa_m3").status, "CONFIRMED")
+            self.assertEqual(pack.run_simulation(pdir, backend="rk4").status, "FAIL")
+
+            # 1) Atomic composite decision: change kit + battery + rotor_config + cruise_speed_mps -> ONLY 1 new version (v3)!
+            dec_res = pack.apply_design_decision(
+                pdir,
+                {
+                    "action": "apply_design_decision",
+                    "kit_id": "kit_6s_18in_heavy",
+                    "battery_id": "tattu_6s_16000mah_30c",
+                    "rotor_config": "X4",
+                    "cruise_speed_mps": 10.5,
+                    "rationale": "Atomic upgrade to Tier-3 6S 18in + 16Ah + 10.5 m/s cruise",
+                },
+            )
+            self.assertEqual(dec_res["status"], "ok")
+            self.assertEqual(dec_res["version_id"], "v3")
+            self.assertEqual(list_versions(pdir), ["v1", "v2", "v3"])
+            self.assertAlmostEqual(dec_res["cruise_speed_mps"], 10.5, places=3)
+            self.assertIn("fc", dec_res["preserved_overrides"])
+            self.assertFalse((pdir / "versions" / "v3" / "judge.json").exists())
+
+            st_v3 = read_back_canonical_state_from_sysml((pdir / "model.sysml").read_text(encoding="utf-8"))
+            self.assertEqual(st_v3["spec"]["kit_id"], "kit_6s_18in_heavy")
+            self.assertEqual(st_v3["spec"]["battery_id"], "tattu_6s_16000mah_30c")
+            self.assertAlmostEqual(st_v3["spec"]["cruise_speed_mps"], 10.5, places=3)
+            self.assertAlmostEqual(st_v3["derived"]["sim_params"]["p_avionics"], 9.5, places=3)
+            self.assertAlmostEqual(st_v3["derived"]["redlines"]["r4_threshold_a"], 60.0, places=3)
+            self.assertAlmostEqual(st_v3["derived"]["redlines"]["r8_threshold_a"], 60.0, places=3)
+
+            self.assertEqual(pack.confirm_design(pdir, actor="qa_m3").status, "CONFIRMED")
+            self.assertEqual(pack.run_simulation(pdir, backend="rk4").status, "PASS")
+
+            # 2) adjust_cruise_speed derives exactly 1 version (v4) and preserves ALL overrides
+            spd_res = apply_design_decision(
+                pdir,
+                {
+                    "action": "adjust_cruise_speed",
+                    "cruise_speed_mps": 7.5,
+                    "rationale": "Slow down cruise for higher energy margin",
+                },
+            )
+            self.assertEqual(spd_res["version_id"], "v4")
+            self.assertAlmostEqual(spd_res["cruise_speed_mps"], 7.5, places=3)
+            self.assertIn("fc", spd_res["preserved_overrides"])
+
+            # 3) stop_infeasible does NOT touch model.sysml or derive a version
+            sha_v4 = hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest()
+            stop_res = apply_design_decision(
+                pdir,
+                {"action": "stop_infeasible", "rationale": "Exhaustive scan found 0 feasible combos"},
+            )
+            self.assertEqual(stop_res["status"], "stopped_infeasible")
+            self.assertFalse(stop_res["model_modified"])
+            self.assertEqual(list_versions(pdir), ["v1", "v2", "v3", "v4"])
+            self.assertEqual(hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest(), sha_v4)
+
+            # 4) Redline exclusion, unknown key rejection, speed bounds, and 4S+6S mismatch rejection (all atomic!)
+            for bad_payload in (
+                {"action": "apply_design_decision", "min_twr": 1.2, "rationale": "illegal redline"},
+                {"action": "apply_design_decision", "min_soc_end": 0.05, "rationale": "illegal redline"},
+                {"action": "apply_design_decision", "v_cutoff_cell_v": 3.0, "rationale": "illegal redline"},
+                {"action": "apply_design_decision", "extra_field": 123, "rationale": "unknown field"},
+                {"action": "adjust_cruise_speed", "cruise_speed_mps": 22.0, "rationale": "too fast"},
+                {
+                    "action": "apply_design_decision",
+                    "kit_id": "kit_4s_10in_light",
+                    "battery_id": "tattu_6s_22000mah_30c",
+                    "rationale": "voltage mismatch",
+                },
+            ):
+                with self.assertRaises(ValueError, msg=f"Must reject {bad_payload}"):
+                    apply_design_decision(pdir, bad_payload)
+            self.assertEqual(list_versions(pdir), ["v1", "v2", "v3", "v4"])
+            self.assertEqual(hashlib.sha256((pdir / "model.sysml").read_bytes()).hexdigest(), sha_v4)
+
+            # 5) CLI `v15 apply-decision` & Studio action `apply_design_decision` both work
+            reg = create_default_registry()
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc_cli = v15.main(
+                    [
+                        "apply-decision",
+                        str(pdir),
+                        "--kit",
+                        "kit_6s_18in_heavy",
+                        "--battery",
+                        "tattu_6s_22000mah_30c",
+                        "--config",
+                        "X6",
+                        "--speed",
+                        "9.0",
+                        "--rationale",
+                        "CLI atomic test",
+                        "--json",
+                    ],
+                    registry=reg,
+                )
+            self.assertEqual(rc_cli, 0)
+            self.assertEqual(list_versions(pdir), ["v1", "v2", "v3", "v4", "v5"])
+
+            studio_res = pack.run_studio_action(
+                pdir,
+                "apply_design_decision",
+                {
+                    "action": "adjust_cruise_speed",
+                    "cruise_speed_mps": 8.5,
+                    "rationale": "Studio atomic speed tweak",
+                },
+            )
+            self.assertEqual(studio_res["status"], "ok")
+            self.assertEqual(studio_res["version_id"], "v6")
 
 
 if __name__ == "__main__":

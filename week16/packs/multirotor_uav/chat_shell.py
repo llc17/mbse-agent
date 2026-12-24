@@ -45,6 +45,14 @@ class MultirotorChatShell:
         if choice in ("", "m", "menu", "h", "help"):
             return True, self.render_menu()
 
+        try:
+            return self._dispatch_choice(choice)
+        except SystemExit as exc:
+            return True, f"[错误] 选项 {choice!r} 命令参数异常（code={exc.code}，工作台保持运行）。"
+        except Exception as exc:
+            return True, f"[错误] 执行选项 {choice!r} 失败（已拦截，工作台保持运行）：{exc}"
+
+    def _dispatch_choice(self, choice: str) -> tuple[bool, str]:
         if choice == "1":
             rc = self.pack.dispatch_cli("status", [str(self.project_dir)], project_dir=self.project_dir)
             return True, f"[1] status 完成（rc={rc}）"
@@ -56,6 +64,8 @@ class MultirotorChatShell:
             return True, f"[3] preflight -> {pf.status}（阻塞 {pf.blocking_count}，警告 {pf.warning_count}）"
         if choice == "4":
             sb = self.pack.build_sysml(self.project_dir)
+            if sb.status == "overwrite_blocked":
+                return True, f"[4] build_sysml -> overwrite_blocked（检测到 model.sysml 已有手工/版本变更，已拦截静默覆盖）"
             return True, f"[4] build_sysml -> {sb.status}（parse={sb.parse_mode}, pkg={sb.package_name}）"
         if choice == "5":
             mode = self.input_fn("输入切换类型 [kit / rotor]：").strip().lower()
@@ -98,10 +108,14 @@ class MultirotorChatShell:
             return True, f"[8] judge={jr.status} | diagnose={dg.root_cause_code}\n{dg.brief_text}"
         if choice == "9":
             rc1 = self.pack.dispatch_cli("eids-xlsx", [str(self.project_dir)], project_dir=self.project_dir)
+            rc2 = self.pack.dispatch_cli("export-eids-db", [str(self.project_dir)], project_dir=self.project_dir)
             rv = self.pack.render_views(self.project_dir)
-            return True, f"[9] 导出完成：eids-xlsx rc={rc1}，render_views={rv.status}（{len(rv.svg_paths)} 视图）"
+            return True, (
+                f"[9] 导出完成：eids-xlsx rc={rc1}，export-eids-db rc={rc2}，"
+                f"render_views={rv.status}（{len(rv.svg_paths)} 视图）"
+            )
 
-        return True, f"未识别选项：{raw!r}（请输入 1-9 或 q）"
+        return True, f"未识别选项：{choice!r}（请输入 1-9 或 q）"
 
     def run(self) -> int:
         print(self.render_menu(), flush=True)

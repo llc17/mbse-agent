@@ -2,9 +2,10 @@
 
 Invariants:
 - When ``save=False`` (default), writes ZERO bytes anywhere inside ``project_dir``;
-- Computes exact quantitative deficits across R1..R6 and voltage collapse / C-rate flags;
-- Runs 0-cost ``scan_discrete_feasible_space`` to output ALL feasible candidate upgrades and
-  the minimal upgrade baseline;
+- Computes exact quantitative deficits across R1..R8 (including dynamic thrust saturation R7
+  and pack/PDB continuous overcurrent R8) and voltage collapse flags;
+- Runs 0-cost ``scan_discrete_feasible_space`` passing through unchanged single-unit overrides
+  (such as ``fc.avionicsPowerW``) to output ALL feasible candidate upgrades and the minimal baseline;
 - Provides the frozen M3 ``design_decision.schema.json`` contract (excluding redlines from LLM edits).
 """
 
@@ -16,11 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from mbse_core.runtime.project_store import assert_writable_project_dir
-from mbse_core.sysml.generic_extractor import extract_generic_ir
-from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
+from mbse_core.sysml.parser import ensure_parser_warmed
 
 from .catalog import LoadedCatalog, load_catalog, scan_discrete_feasible_space
-from .derivation import derive_from_sysml_ir
+from .sysml_builder import read_back_canonical_state_from_sysml
 
 M3_DESIGN_DECISION_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -32,12 +32,19 @@ M3_DESIGN_DECISION_SCHEMA: dict[str, Any] = {
     "properties": {
         "action": {
             "type": "string",
-            "enum": ["switch_kit", "switch_rotor_config", "adjust_cruise_speed", "stop_infeasible"],
+            "enum": [
+                "apply_design_decision",
+                "switch_kit",
+                "switch_rotor_config",
+                "adjust_cruise_speed",
+                "stop_infeasible",
+            ],
         },
         "kit_id": {"type": "string"},
         "battery_id": {"type": "string"},
         "rotor_config": {"type": "string", "enum": ["X4", "X6"]},
         "cruise_speed_mps": {"type": "number", "minimum": 2.0, "maximum": 18.0},
+        "wheelbase_m": {"type": "number", "exclusiveMinimum": 0.0},
         "rationale": {"type": "string", "minLength": 1},
     },
 }
@@ -64,8 +71,9 @@ def diagnose_uav_project(
 
     cat = catalog or load_catalog()
     ensure_parser_warmed(announce=False)
-    ir = extract_generic_ir(parse_sysml(sysml_path.read_text(encoding="utf-8-sig")))
-    derived = derive_from_sysml_ir(ir, catalog=cat)
+    canon = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
+    derived = canon["derived"]
+    unit_overrides = canon["unit_overrides"]
 
     judge_path = pdir / "judge.json"
     judge_data = json.loads(judge_path.read_text(encoding="utf-8-sig")) if judge_path.is_file() else None
@@ -94,24 +102,52 @@ def diagnose_uav_project(
     redlines = derived["redlines"]
     all_sc = (judge_data.get("details") or {}).get("all_scenarios") or {}
 
+    nominal_sc = [
+        all_sc[k] for k in ("mission_lower", "mission_upper") if isinstance(all_sc.get(k), dict)
+    ] or [sc for sc in all_sc.values() if isinstance(sc, dict)]
+
     collapsed = any(
         bool((sc.get("flags") or {}).get("voltage_collapsed"))
-        for sc in all_sc.values()
-        if isinstance(sc, dict)
+        for sc in nominal_sc
     ) or (metrics.get("mission.completed") is False)
+    thrust_saturated = any(
+        bool((sc.get("flags") or {}).get("thrust_saturated"))
+        for sc in nominal_sc
+    )
+    c_rate_exceeded = any(
+        bool((sc.get("flags") or {}).get("c_rate_exceeded"))
+        for sc in nominal_sc
+    )
+
+    dyn_thrust_vals = [
+        float(sc.get("dynamic_thrust_ratio", sc.get("twr_min_dynamic", 1.0)))
+        for sc in nominal_sc
+    ]
+    dyn_thrust_ratio = float(
+        metrics.get("propulsion.dynamic_thrust_ratio", min(dyn_thrust_vals) if dyn_thrust_vals else 1.0)
+    )
+    i_pack_vals = [float(sc.get("i_pack_max_a", 0.0)) for sc in nominal_sc]
+    i_pack_max_a = float(
+        metrics.get("battery.i_pack_max_a", max(i_pack_vals) if i_pack_vals else 0.0)
+    )
+    i_bat_max_a = float(redlines.get("i_bat_max_a", derived["sim_params"]["i_bat_max"]))
 
     deficits: dict[str, Any] = {
         "twr_gap": round(float(redlines["min_twr"]) - float(metrics.get("propulsion.twr", 0.0)), 4),
+        "dynamic_thrust_ratio_gap": round(1.0 - dyn_thrust_ratio, 4),
+        "thrust_saturated": thrust_saturated,
         "soc_gap_pct": round((float(redlines["min_soc_end"]) - float(metrics.get("battery.soc_end", 0.0))) * 100.0, 2),
         "v_cell_gap_v": round(float(redlines["v_cutoff_cell_v"]) - float(metrics.get("battery.v_cell_min", 0.0)), 4),
         "esc_current_excess_a": round(float(metrics.get("esc.i_max_a", 0.0)) - float(redlines["i_esc_max_a"]), 3),
+        "pack_current_excess_a": round(i_pack_max_a - i_bat_max_a, 3),
+        "c_rate_exceeded": c_rate_exceeded,
         "tip_clearance_m": float(metrics.get("geometry.tip_clearance_m", derived["tip_clearance_m"])),
         "mission_completed": bool(metrics.get("mission.completed", False)),
         "voltage_collapsed": collapsed,
     }
     failed_reqs = [rid for rid, r in reqs.items() if isinstance(r, dict) and r.get("status") == "FAIL"]
 
-    if verdict == "PASS" and not failed_reqs:
+    if verdict == "PASS" and not failed_reqs and not thrust_saturated and not c_rate_exceeded and dyn_thrust_ratio >= 1.0:
         root_cause = "PASS_COMPLETE"
     elif collapsed or "R6" in failed_reqs:
         root_cause = "VOLTAGE_COLLAPSE"
@@ -119,8 +155,12 @@ def diagnose_uav_project(
         root_cause = "TIP_CLEARANCE_VIOLATION"
     elif "R1" in failed_reqs or deficits["twr_gap"] > 0.0:
         root_cause = "TWR_INSUFFICIENT"
+    elif "R7" in failed_reqs or thrust_saturated or deficits["dynamic_thrust_ratio_gap"] > 0.0:
+        root_cause = "THRUST_SATURATED"
     elif "R4" in failed_reqs or deficits["esc_current_excess_a"] > 0.0:
         root_cause = "ESC_OVERCURRENT"
+    elif "R8" in failed_reqs or c_rate_exceeded or deficits["pack_current_excess_a"] > 0.0:
+        root_cause = "PACK_OVERCURRENT"
     elif "R3" in failed_reqs or deficits["v_cell_gap_v"] > 0.0:
         root_cause = "UNDERVOLTAGE_DYNAMIC"
     elif "R2" in failed_reqs or deficits["soc_gap_pct"] > 0.0:
@@ -128,7 +168,7 @@ def diagnose_uav_project(
     else:
         root_cause = "SIMULATION_FAIL"
 
-    # Zero-cost full catalog discrete feasible space scan
+    # Zero-cost full catalog discrete feasible space scan (passing through unchanged single-unit overrides)
     feasible = scan_discrete_feasible_space(
         cat,
         payload_mass_kg=float(derived["mission"]["payload_mass_kg"]),
@@ -140,6 +180,10 @@ def diagnose_uav_project(
         min_soc_end=float(redlines["min_soc_end"]),
         v_cutoff_cell_v=float(redlines["v_cutoff_cell_v"]),
         use_dynamic_rk4=True,
+        unit_overrides=unit_overrides,
+        current_kit_id=derived["kit_id"],
+        current_battery_id=derived["battery_id"],
+        current_rotor_config=derived["rotor_config"],
     )
     minimal_upgrade = feasible[0] if feasible else None
 
@@ -149,9 +193,11 @@ def diagnose_uav_project(
         f"标称判定：{verdict}（求解器={judge_data.get('backend', '')}，未通过需求={failed_reqs or '无'}）",
         (
             f"关键量化指标：TWR={metrics.get('propulsion.twr', 0):.3f}（红线>={redlines['min_twr']:.2f}），"
+            f"动态推力裕度={dyn_thrust_ratio:.3f}（红线>=1.00），"
             f"落地SOC={float(metrics.get('battery.soc_end', 0))*100:.2f}%（红线>={redlines['min_soc_end']*100:.1f}%），"
             f"最低单节端压={metrics.get('battery.v_cell_min', 0):.3f} V（红线>={redlines['v_cutoff_cell_v']:.2f} V），"
             f"峰值电调电流={metrics.get('esc.i_max_a', 0):.2f} A（红线<={redlines['i_esc_max_a']:.1f} A），"
+            f"整包峰值电流={i_pack_max_a:.2f} A（红线<={i_bat_max_a:.1f} A），"
             f"任务完成={metrics.get('mission.completed')}"
         ),
     ]

@@ -39,6 +39,7 @@ from .spec_io import (
     read_spec_file,
     validate_and_normalize_spec,
 )
+from .sysml_builder import read_back_canonical_state_from_sysml
 
 STATIC_TWR_HARD_BLOCK = 1.20
 
@@ -50,6 +51,10 @@ def _classify_static_block(
     redlines: dict[str, Any],
     twr_static: float,
     ideal_soc_end: float,
+    unit_overrides: dict[str, dict[str, Any]] | None = None,
+    current_kit_id: str | None = None,
+    current_battery_id: str | None = None,
+    current_rotor_config: str | None = None,
 ) -> tuple[str | None, list[str], list[str], list[dict[str, Any]]]:
     """Return ``(block_code_or_none, errors, warnings, feasible_candidates)``."""
     errors: list[str] = []
@@ -85,6 +90,10 @@ def _classify_static_block(
         min_soc_end=float(redlines["min_soc_end"]),
         v_cutoff_cell_v=float(redlines["v_cutoff_cell_v"]),
         use_dynamic_rk4=True,
+        unit_overrides=unit_overrides,
+        current_kit_id=current_kit_id,
+        current_battery_id=current_battery_id,
+        current_rotor_config=current_rotor_config,
     )
     if not cands:
         errors.append(
@@ -133,12 +142,15 @@ def run_preflight_on_spec(
         battery_capacity_ah=float(bat["capacity_ah"]),
         battery_cont_c_rate=float(bat["cont_c_rate"]),
         battery_chemistry=str(bat["chemistry"]),
+        battery_r_pack_ohm=float(bat["r_pack_ohm"]),
+        battery_mass_kg=float(bat["mass_kg"]),
         battery_max_cont_a=bat.get("max_cont_current_a"),
         battery_max_pulse_a=bat.get("max_pulse_current_a"),
         battery_v_cutoff_cell_v=float(norm["v_cutoff_cell_v"]),
         motor_rated_cells=int(kit["rated_cells"]),
         i_max_ref_a=float(derived["i_max_ref_a"]),
         esc_cont_current_a=float(kit["esc"]["cont_current_max_a"]),
+        esc_burst_current_a=float(kit["esc"]["burst_current_max_a"]),
         esc_cells_min=int(kit["esc"]["cells_min"]),
         esc_cells_max=int(kit["esc"]["cells_max"]),
         pdb_cont_current_a=float(kit["pdb"]["cont_current_max_a"]),
@@ -147,6 +159,13 @@ def run_preflight_on_spec(
         pdb_cells_max=int(kit["pdb"]["cells_max"]),
         wheelbase_m=float(derived["wheelbase_m"]),
         prop_diameter_m=float(kit["propeller"]["diameter_m"]),
+        airframe_dry_mass_kg=float(derived["airframe_dry_mass_kg"]),
+        airframe_cd_area_m2=float(derived["cd_a_m2"]),
+        payload_mass_kg=float(norm["payload_mass_kg"]),
+        range_oneway_m=float(norm["range_oneway_m"]),
+        cruise_alt_m=float(norm["cruise_alt_m"]),
+        target_hover_s=float(norm["target_hover_s"]),
+        cruise_speed_mps=float(norm["cruise_speed_mps"]),
         hover_total_current_a=float(derived["hover_total_current_a"]),
         hover_esc_current_a=float(derived["hover_esc_current_a"]),
     )
@@ -205,8 +224,9 @@ def run_preflight(
 
     if sysml_path.is_file():
         ensure_parser_warmed(announce=False)
+        sysml_text = sysml_path.read_text(encoding="utf-8-sig")
         try:
-            parsed = parse_sysml(sysml_path.read_text(encoding="utf-8-sig"))
+            parsed = parse_sysml(sysml_text)
             ir = extract_generic_ir(parsed)
         except SysMLSyntaxError as exc:
             return PreflightResult(
@@ -246,6 +266,7 @@ def run_preflight(
                 },
             )
 
+        canon_state = read_back_canonical_state_from_sysml(sysml_text, catalog=cat)
         static_u = derived["static_baseline_upper"]
         block_code, stat_errs, stat_warns, feasible_cands = _classify_static_block(
             catalog=cat,
@@ -253,6 +274,10 @@ def run_preflight(
             redlines=derived["redlines"],
             twr_static=float(derived["twr_static"]),
             ideal_soc_end=float(static_u["soc_end"]),
+            unit_overrides=canon_state["unit_overrides"],
+            current_kit_id=derived["kit_id"],
+            current_battery_id=derived["battery_id"],
+            current_rotor_config=derived["rotor_config"],
         )
         all_errs = stat_errs
         all_warns = iface_warns + stat_warns

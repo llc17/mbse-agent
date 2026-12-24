@@ -23,9 +23,11 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.runtime.project_store import assert_writable_project_dir
 
 from .catalog import LoadedCatalog, load_catalog
+from .interface_rules import evaluate_eids_view_interface_rules
 from .spec_io import unescape_excel_string
 from .sysml_builder import (
     UNIT_INSTANCE_SCALARS,
@@ -244,6 +246,47 @@ def preview_ids_override(
             "origin_ref": ref,
         })
 
+    # Post-override cross-field bounds & ESC/PDB/airframe consistency check in memory (zero disk writes)
+    if not errors and validated_entries:
+        merged_preview: dict[str, dict[str, dict[str, Any]]] = {
+            uid: dict(attrs) for uid, attrs in state["unit_overrides"].items()
+        }
+        overridden_pairs = {(e["unit_id"], e["field_key"]) for e in validated_entries}
+        # If wheelbaseM is overridden without explicit dryMassKg/cdAreaM2, drop stale airframe mass/CdA overrides
+        # so L0 airframe family recalculates cleanly for the new wheelbase.
+        if ("airframe", "wheelbaseM") in overridden_pairs and "airframe" in merged_preview:
+            for stale_k in ("dryMassKg", "cdAreaM2"):
+                if ("airframe", stale_k) not in overridden_pairs:
+                    merged_preview["airframe"].pop(stale_k, None)
+
+        for item in validated_entries:
+            merged_preview.setdefault(item["unit_id"], {})[item["field_key"]] = {
+                "value": item["value"],
+                "origin_level": item["origin_level"],
+                "origin_ref": item["origin_ref"],
+            }
+
+        # Validate escGroup.contCurrentMaxA against escGroup.burstCurrentMaxA and full-throttle motor current
+        _sysml_cand, _pm, cand_ir, sem_errs = build_and_validate_sysml(
+            state["spec"],
+            catalog=cat,
+            package_name=state["package_name"],
+            unit_overrides=merged_preview,
+        )
+        if sem_errs:
+            errors.extend(sem_errs)
+        else:
+            cand_view = project_generic_ir_to_eids(cand_ir, domain="multirotor_uav")
+            cand_findings = evaluate_eids_view_interface_rules(cand_view)
+            for f in cand_findings:
+                if f.severity == "ERROR" and f.rule_id in (
+                    "EIDS-03-BOUNDS",
+                    "EIDS-03-CURR",
+                    "EIDS-03-VOLT",
+                    "EIDS-03-CONSIST",
+                ):
+                    errors.append(f"[{f.rule_id}] {f.message}")
+
     return {
         "status": "ok" if not errors else "error",
         "errors": errors,
@@ -290,6 +333,11 @@ def apply_ids_override(
     merged_overrides: dict[str, dict[str, dict[str, Any]]] = {
         uid: dict(attrs) for uid, attrs in state["unit_overrides"].items()
     }
+    overridden_pairs = {(e["unit_id"], e["field_key"]) for e in preview["validated_entries"]}
+    if ("airframe", "wheelbaseM") in overridden_pairs and "airframe" in merged_overrides:
+        for stale_k in ("dryMassKg", "cdAreaM2"):
+            if ("airframe", stale_k) not in overridden_pairs:
+                merged_overrides["airframe"].pop(stale_k, None)
     for item in preview["validated_entries"]:
         merged_overrides.setdefault(item["unit_id"], {})[item["field_key"]] = {
             "value": item["value"],
@@ -319,6 +367,7 @@ def apply_ids_override(
         reason=f"ids_override:{Path(override_path).name}({preview['fixture_kind']})",
         parent_version=parent_vid,
         preserved_overrides=merged_overrides,
+        include_matching_artifacts=False,
         extra_meta={
             "fixture_kind": preview["fixture_kind"],
             "override_source_sha256": preview["source_sha256"],

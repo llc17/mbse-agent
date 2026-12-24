@@ -276,3 +276,27 @@
 - **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py"`：**`163 / 163 PASS`（5 项 OMC 跳过，共 168 项，381.964 s，`exit 0`）**，覆盖 `tests/pack_compliance.py`（ELK 5/5 硬检）、非无人机替身包通用性测试、Step 4 扩档端到端单测及 152 项原有回归零退化；
 - **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`5 / 5 PASS`（99.411 s，`exit 0`）**，留档 `results/m2_omc_verification_report.json`（冷编译 `4.331 s`、热缓存命中 `warm_cache_hit=true` 且 `exe_mtime_unchanged=true`、6 组工况 R1–R6 与 RK4 100% 一致、20 组非崩溃场景 × 10 指标全局最大偏差 **`0.165906%` < 0.5%**、超 1800 s 动态 `stopTime` 与 R6 崩溃拦截均实测通过）；
 - **前端与红线门禁**：`node --check studio_assets/v15/app.js` **PASS**；`week16/v14_sysml/`、`week16/v15.py`、`studio_assets/studio.{html,js}`、`week15/`、`week14/` 100% 零改动；隐私/密钥/个人路径/敏感文件（`.env*`/`*.sqlite*`/`ids/`/`results/`/`projects/`）扫描 **0 命中**；等待用户确认后执行本地 `git commit`。
+
+
+---
+
+## 2026-12-24 · Phase M2.1-fix：M2 审计漏洞闭环加固 + M3 原子决策前置接口 + 第 3 档真 OMC 实测（0 API 费用）
+
+- **范围与红线**：严格仅修改 `packs/multirotor_uav/`（14 个 `.py` 文件）与 `tests/test_m2_multirotor_uav*.py`（2 个文件），并刷新 `results/m2_omc_verification_report.json`；`kits.json`（冻结 L0 SHA-256 `94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9`）、`mbse_core/`、`studio_assets/v15/`、`studio_assets/studio.{html,js}`、`week16/v14_sysml/`、`week16/v15.py`、`week15/`、`week14/` **100% 零改动**。
+- **P0-1 堵死伪 PASS（R7 / R8）**：
+  - `reference_solver.py` 与 `simulator.py` 计算瞬时推力裕度 `dynamic_thrust_ratio = min(twr_min_dynamic, min_t(t_avail / t_motor))`（若锁存 `thrust_saturated` 强制 `< 1.0`）；`sysml_builder.py` 新增 **R7 (`DynamicThrustMarginReq`: `dynThrustRatio >= 1.0`)** 与 **R8 (`MaxPackCurrentReq`: `iPackMax <= i_bat_max`)** 纳入主裁并接入 `EIDS-03-REQSYNC`；
+  - `diagnoser.py` 补齐 `THRUST_SATURATED` / `PACK_OVERCURRENT` 根因分类与定量缺口；`catalog.py` 扫描器同步强制 R7/R8 约束；核验全部既有演示与三档工况真实通过、零放宽阈值。
+- **P0-2 物理值域守卫与联动一致性**：
+  - `interface_rules.py` 新增共享 `validate_physical_bounds`（`EIDS-03-BOUNDS`：`rPackOhm > 0` 防除零、`capacityAh`/`contCRate`/各单机 `massKg`/`dryMassKg`/`cdAreaM2`/`wheelbaseM`/`diameterM` `> 0`、`payloadMassKg >= 0`、`cruiseAltM > 0`、`range/hover` 至少一项 `> 0`、`0.5 <= cruiseSpeedMps <= 25.0`、红线硬底线及 `escGroup`/`pdb` 持续 ≤ 峰值校验），供 `preflight` / `eids` / `confirm` / `modelica_gen` / CLI `patch` 共用；
+  - `interface_rules.py` 增加 `EIDS-03-CONSIST` 阻断仅改 `wheelbaseM` 导致 `L0/airframe_l0_family` 机架质量/阻力面积脱节；`sysml_builder.py` 与 `ids_override.py` 在真件覆写 `wheelbaseM` 时自动联动重算 L0 机架，并拦截越界 `escGroup.contCurrentMaxA`（`> burstCurrentMaxA` 或 `< iMaxRefA`）。
+- **P0-3 扫描器与诊断口径对齐**：修复 `catalog.py` `"i_max_ref_n"` 拼写残留；`scan_discrete_feasible_space` 改为粗筛（`dt=0.5 s`）+ 与正式仿真一致的 **`dt=0.05 s` RK4 双界复算确认**并统一峰值持续电流判据（R8）；`diagnoser.py` 与 `preflight.py` 从唯一正本透传未换单机覆写（如 `fc.avionicsPowerW`）。
+- **P1 工程一致性清零**：
+  - `versions.py` 派生新版本快照时禁止拷贝旧版遗留的 `judge.json` / `trajectory.json` / `flight_profile.svg` / `confirm_receipt.json`，仅在当前版本仿真且 SHA-256 严格匹配后写入；
+  - `eids_rules.py` 加载 `judge.json` 与 `cda_plus20_sensitive` 前强制校验 `judge.model_sha256 == source_sha`，杜绝过期结果污染 `EIDS-03-SENS`；
+  - `simulator.py` 为 `.compile.lock` 补齐 Windows（`ctypes kernel32 OpenProcess/GetExitCodeProcess`）/ POSIX 持锁 PID 存活探测与僵尸锁原子回收；
+  - `chat_shell.py` 选项 9 补齐 `export-eids-db` SQLite 导出且 `handle_choice` 捕获异常不崩壳；`pack.py` `build-sysml` 检测相对 `spec_record` 的手工/派生修改拦截静默覆盖（支持 `--force` / `force=True`）。
+- **M3 原子复合决策执行器**：`versions.py` 与 `pack.py` 落地 `apply_design_decision`（对齐 `M3_DESIGN_DECISION_SCHEMA`，支持一步原子调整 `kit_id`/`battery_id`/`rotor_config`/`cruise_speed_mps`/`wheelbase_m` 仅派生 1 个新版本，支持 `adjust_cruise_speed` 与 `stop_infeasible`，严格拒收红线与非法字段，同步接入 Studio Action 与 `v15 apply-decision`）。
+- **全量实测验收（0 API 费用）**：
+  - **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py"`：**`168 / 168 PASS`（7 项 OMC 跳过，共 175 项，515.015 s，`exit 0`）**，新增 `test_11`–`test_15` 全覆盖 P0/P1/M3 防回归，R1–R8 8 需求 ELK 5/5 几何硬检全绿；
+  - **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`7 / 7 PASS`（165.298 s，`exit 0`）**，刷新 `results/m2_omc_verification_report.json`（11 组工况含第 3 档 `kit_6s_18in_heavy` + 22Ah/16Ah/3.7Ah 新电池 + R7/R8 实测、40 组非崩溃场景 × 11 指标全局最大偏差 **`0.165906%` < 0.5%**、R1–R8 100% 一致、模板热缓存命中 `exe_mtime_unchanged=true`）；
+  - **前端/红线/隐私扫描**：`node --check studio_assets/v15/app.js` **PASS**；受保护只读目录/文件 `0` 改动；隐私/密钥/个人路径/敏感文件 `0` 命中；暂停等待用户确认后执行本地 `git commit`。
