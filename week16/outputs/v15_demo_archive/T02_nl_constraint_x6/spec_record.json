@@ -1,0 +1,36 @@
+{
+  "schema_version": "v15-uav-spec-record-1.0",
+  "recorded_at": "2026-12-24T14:13:22Z",
+  "source_file": "无人机任务简表.xlsx",
+  "source_sha256": "1c9893b0a8d8dce993fb8f60104db90ed7b85e91f240aa91311774bd9c1d73aa",
+  "total_fields": 12,
+  "filled_fields": 7,
+  "user_specified_fields": [
+    "payload_mass_kg",
+    "range_oneway_m",
+    "cruise_alt_m",
+    "target_hover_s",
+    "min_twr",
+    "min_soc_end",
+    "v_cutoff_cell_v"
+  ],
+  "b_section_unspecified": true,
+  "cruise_speed_unspecified": true,
+  "warnings": [],
+  "need": "城市重要管网与人群邻近区域巡检任务（携带 0.45 kg 红外/可见光双光载荷，700 m 单程，35 m 高度悬停 150 s）。现场安全与空域报备硬性规定：1）必须采用六旋翼（X6）构型以具备单轴冗余安全裕度，严禁使用四旋翼；2）整机起飞总质量不得超过 3.5 kg（以符合轻小型无人机空域报备上限）。请在严格满足上述自然语言硬约束与 R1-R8 需求前提下合理选型。",
+  "spec": {
+    "payload_mass_kg": 0.45,
+    "range_oneway_m": 700.0,
+    "cruise_alt_m": 35.0,
+    "target_hover_s": 150.0,
+    "cruise_speed_mps": 8.0,
+    "min_twr": 2.0,
+    "min_soc_end": 0.2,
+    "v_cutoff_cell_v": 3.5,
+    "rotor_config": "X4",
+    "kit_id": "kit_4s_10in_light",
+    "battery_id": "gens_ace_4s_5000mah_45c",
+    "wheelbase_m": 0.48,
+    "wheelbase_auto_derived": true
+  }
+}

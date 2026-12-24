@@ -1,0 +1,21 @@
+{
+  "schema_version": "v15-uav-version-meta-1.0",
+  "version_id": "v1",
+  "parent_version": null,
+  "created_at": "2026-12-24T14:14:23Z",
+  "reason": "m3_initial_design:X4/kit_4s_10in_light/gens_ace_4s_5000mah_45c",
+  "sysml_sha256": "5f8f77dd64594edf858c96a1626a482d10cb576bebc2e5a560d9475da9c95c68",
+  "preserved_overrides": {},
+  "dropped_overrides": {},
+  "action": "apply_design_decision",
+  "rationale": "选4S轻载套件配X4与4S 5000mAh 45C电池：起飞质量约2.35kg，4×1045在16V额定点总推力约52.2N，满电静态推重比约2.3，满足≥2；电芯串数与套件/电调/分电板电压窗匹配，任务峰值母线电流约25-30A，低于60A分电板与电池225A能力，单路电调电流远低于20A。5000mAh、Rpack约0.05Ω电池相比3700mAh可显著增加SOC与末段压降裕度；按13m/s巡航估算整程能耗约32Wh，落地SOC约55%，末段负载单节电压约3.55V以上，满压降下动态推力裕度>1.0，且X4相邻桨尖间隙为正。",
+  "current": {
+    "rotor_config": "X4",
+    "kit_id": "kit_4s_10in_light",
+    "battery_id": "gens_ace_4s_5000mah_45c",
+    "cruise_speed_mps": 13.0,
+    "wheelbase_m": 0.48,
+    "m_total_kg": 2.345
+  },
+  "parse_mode": "SLL"
+}

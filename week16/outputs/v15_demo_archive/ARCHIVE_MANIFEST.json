@@ -1,0 +1,110 @@
+{
+  "schema_version": "v15-demo-archive-manifest-1.0",
+  "created_at": "2026-12-24",
+  "source_commit": "104f484",
+  "benchmark_freeze_sha256": "146048ff3fa74f6281732069c8697e297eea568516aa682a57d9cbd5458b11fd",
+  "sanitization_guarantees": [
+    "JSON 路径全部相对化，零个人用户名绝对路径与盘符路径",
+    "已附脱敏请求/正文/usage 审计记录（Authorization 脱敏，省略原始 CoT 文本仅保留字符数与 token 用量）",
+    "严禁包含 *.sqlite*、*.db、原始仿真 *.csv、.env*、API 密钥或 .studio.lock",
+    "model.sysml 字节与 M3c 实机运行完全一致，confirm_receipt.json / judge.json SHA-256 严格绑定"
+  ],
+  "projects": [
+    {
+      "archive_name": "T02_nl_constraint_x6",
+      "relative_dir": "outputs/v15_demo_archive/T02_nl_constraint_x6",
+      "task_id": "T02",
+      "category": "regular_nl_constraint",
+      "mode": "free_selection",
+      "highlight": "自然语言硬约束（X6 六旋翼冗余 + 起飞总重 <= 3.5 kg）：Round 0 一次 PASS（2.3059 kg，等于网格最优 0.00%），对比 0 费用规则基线 FAIL（NL_CONSTRAINT_FAIL）",
+      "versions": [
+        "v1"
+      ],
+      "current_version": "v1",
+      "verdict": "PASS",
+      "crosscheck_status": "AGREED",
+      "eids_status": "WARN",
+      "eids_errors": 0,
+      "eids_warns": 1,
+      "sysml_sha256": "2e583c93583fbd87f69cb4ff7e406148e85334d4b922da14028d649d08d681a3",
+      "final_config": {
+        "rotor_config": "X6",
+        "kit_id": "kit_4s_10in_light",
+        "battery_id": "gens_ace_4s_5000mah_45c",
+        "cruise_speed_mps": 8.0,
+        "wheelbase_m": 0.6,
+        "m_total_kg": 2.3059
+      },
+      "llm_calls": 1,
+      "total_cost_usd": "0.0273051",
+      "sanitized_llm_audit_files": [
+        "llm_audit/round_0_sanitized.json"
+      ]
+    },
+    {
+      "archive_name": "T03_free_selection_repair_v1_to_v2",
+      "relative_dir": "outputs/v15_demo_archive/T03_free_selection_repair_v1_to_v2",
+      "task_id": "T03",
+      "category": "free_selection_dynamic_trap",
+      "mode": "free_selection",
+      "highlight": "自由选型动态压降陷阱：v1（4S 10寸 X4 @ 13 m/s）静态达标但触发动态欠压 R3 FAIL（v_cell_min=3.2958V < 3.50V）→ 修复第 1 轮跨档升级 v2（6S 18寸 X4 @ 10.5 m/s，5.0390 kg，等于网格最优 0.00%）全绿 PASS；对比纯 LLM 对照组 0/3 误判",
+      "versions": [
+        "v1",
+        "v2"
+      ],
+      "current_version": "v2",
+      "verdict": "PASS",
+      "crosscheck_status": "AGREED",
+      "eids_status": "WARN",
+      "eids_errors": 0,
+      "eids_warns": 1,
+      "sysml_sha256": "0be63035ab1f2371113d84370d7d6925917c45f59dcde0fc17a79b49355fc091",
+      "final_config": {
+        "rotor_config": "X4",
+        "kit_id": "kit_6s_18in_heavy",
+        "battery_id": "tattu_plus_6s_10000mah_25c",
+        "cruise_speed_mps": 10.5,
+        "wheelbase_m": 0.8,
+        "m_total_kg": 5.039
+      },
+      "llm_calls": 2,
+      "total_cost_usd": "0.0581712",
+      "sanitized_llm_audit_files": [
+        "llm_audit/round_0_sanitized.json",
+        "llm_audit/repair_1_sanitized.json"
+      ]
+    },
+    {
+      "archive_name": "T06_pure_repair_thrust_sat_v1_to_v2",
+      "relative_dir": "outputs/v15_demo_archive/T06_pure_repair_thrust_sat_v1_to_v2",
+      "task_id": "T06",
+      "category": "repair_only_dynamic_trap",
+      "mode": "repair_only",
+      "highlight": "预填 B 区纯修复（锁定巡航速 11.0 m/s）：v1（6S 18寸 X4 + 10Ah）触发纯 R7 动态推力饱和 FAIL（0.9603 < 1.0）→ 修复第 1 轮切 X6 + 换装 6S 22Ah 满足跨单机母线电流接口 v2（11.2328 kg，等于网格最优 0.00%）全绿 PASS；对比纯 LLM 对照组 0/3（2 次 ILLEGAL_INTERFACE）",
+      "versions": [
+        "v1",
+        "v2"
+      ],
+      "current_version": "v2",
+      "verdict": "PASS",
+      "crosscheck_status": "AGREED",
+      "eids_status": "WARN",
+      "eids_errors": 0,
+      "eids_warns": 1,
+      "sysml_sha256": "982265a2f5faf02f442bd193ea7f3493fc7341b3aaf8059c22fafe88bbca9bbb",
+      "final_config": {
+        "rotor_config": "X6",
+        "kit_id": "kit_6s_18in_heavy",
+        "battery_id": "tattu_6s_22000mah_30c",
+        "cruise_speed_mps": 11.0,
+        "wheelbase_m": 1.1,
+        "m_total_kg": 11.2328
+      },
+      "llm_calls": 1,
+      "total_cost_usd": "0.0157071",
+      "sanitized_llm_audit_files": [
+        "llm_audit/repair_1_sanitized.json"
+      ]
+    }
+  ]
+}

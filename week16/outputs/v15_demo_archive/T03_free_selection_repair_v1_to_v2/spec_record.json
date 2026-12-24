@@ -1,0 +1,36 @@
+{
+  "schema_version": "v15-uav-spec-record-1.0",
+  "recorded_at": "2026-12-24T14:14:19Z",
+  "source_file": "无人机任务简表.xlsx",
+  "source_sha256": "d88fbe2cb7d2855baaff7e499c7faaba9f3857eea07cfc6d6115603a888760a3",
+  "total_fields": 12,
+  "filled_fields": 7,
+  "user_specified_fields": [
+    "payload_mass_kg",
+    "range_oneway_m",
+    "cruise_alt_m",
+    "target_hover_s",
+    "min_twr",
+    "min_soc_end",
+    "v_cutoff_cell_v"
+  ],
+  "b_section_unspecified": true,
+  "cruise_speed_unspecified": true,
+  "warnings": [],
+  "need": "输电线路精细巡检任务：携带 0.95 kg 激光/高清吊舱，单程 1000 m，巡航高度 40 m，目标塔顶悬停 180 s 后返航，要求满电静态推重比 >= 2.0、落地 SOC >= 20%、全程单节动态端压 >= 3.50 V。巡航速度与 B 区构型套件留空自由选型，请在确保动态压降与全部 R1-R8 达标的前提下尽量轻量化。",
+  "spec": {
+    "payload_mass_kg": 0.95,
+    "range_oneway_m": 1000.0,
+    "cruise_alt_m": 40.0,
+    "target_hover_s": 180.0,
+    "cruise_speed_mps": 8.0,
+    "min_twr": 2.0,
+    "min_soc_end": 0.2,
+    "v_cutoff_cell_v": 3.5,
+    "rotor_config": "X4",
+    "kit_id": "kit_4s_10in_light",
+    "battery_id": "gens_ace_4s_5000mah_45c",
+    "wheelbase_m": 0.48,
+    "wheelbase_auto_derived": true
+  }
+}

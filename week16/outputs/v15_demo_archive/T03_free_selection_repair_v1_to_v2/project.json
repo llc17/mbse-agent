@@ -1,0 +1,15 @@
+{
+  "schema_version": "v15.project.v1",
+  "domain": "multirotor_uav",
+  "pack_version": "1.0.0",
+  "created_at": "2026-12-24T14:14:19.399720+00:00",
+  "project_name": "T03_free_selection_repair_v1_to_v2",
+  "metadata": {
+    "source_template": "无人机任务简表.xlsx",
+    "current_version": "v2",
+    "frozen_l0_sha256": "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9",
+    "last_version_reason": "apply_design_decision:kit:kit_4s_10in_light->kit_6s_18in_heavy,battery:gens_ace_4s_5000mah_45c->tattu_plus_6s_10000mah_25c,cruise_speed:13.00->10.50,wheelbase:0.480->0.800",
+    "archived_from": "results/m3_eval/runs/T03/v15_agent",
+    "readonly_demo": true
+  }
+}

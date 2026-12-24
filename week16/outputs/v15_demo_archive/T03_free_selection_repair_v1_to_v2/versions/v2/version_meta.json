@@ -1,0 +1,33 @@
+{
+  "schema_version": "v15-uav-version-meta-1.0",
+  "version_id": "v2",
+  "parent_version": "v1",
+  "created_at": "2026-12-24T14:14:37Z",
+  "reason": "apply_design_decision:kit:kit_4s_10in_light->kit_6s_18in_heavy,battery:gens_ace_4s_5000mah_45c->tattu_plus_6s_10000mah_25c,cruise_speed:13.00->10.50,wheelbase:0.480->0.800",
+  "sysml_sha256": "0be63035ab1f2371113d84370d7d6925917c45f59dcde0fc17a79b49355fc091",
+  "preserved_overrides": {},
+  "dropped_overrides": {},
+  "action": "apply_design_decision",
+  "rationale": "改用 6S 18寸重载套件四旋翼与 6S 10000mAh 电池，提高母线电压并降低电池包内阻，可显著改善动态端压裕度；18寸大桨在较低转速下提供足够推力，X4 构型在推荐轴距下桨尖间隙为正，整机约 4.76 kg 且静态推重比与动态推力裕度充足；将巡航速度降至 10.5 m/s 可降低巡航峰值功率与压降，任务能量由 222 Wh 电池承担，预计落地剩余电量充足，电调与整包峰值电流均在允许范围内，可满足全部 R1-R8。",
+  "changed_fields": [
+    "kit:kit_4s_10in_light->kit_6s_18in_heavy",
+    "battery:gens_ace_4s_5000mah_45c->tattu_plus_6s_10000mah_25c",
+    "cruise_speed:13.00->10.50",
+    "wheelbase:0.480->0.800"
+  ],
+  "previous": {
+    "kit_id": "kit_4s_10in_light",
+    "battery_id": "gens_ace_4s_5000mah_45c",
+    "rotor_config": "X4",
+    "cruise_speed_mps": 13.0,
+    "wheelbase_m": 0.48
+  },
+  "current": {
+    "kit_id": "kit_6s_18in_heavy",
+    "battery_id": "tattu_plus_6s_10000mah_25c",
+    "rotor_config": "X4",
+    "cruise_speed_mps": 10.5,
+    "wheelbase_m": 0.8
+  },
+  "parse_mode": "SLL"
+}

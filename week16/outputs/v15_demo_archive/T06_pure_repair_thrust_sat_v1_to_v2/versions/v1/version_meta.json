@@ -1,0 +1,10 @@
+{
+  "schema_version": "v15-uav-version-meta-1.0",
+  "version_id": "v1",
+  "parent_version": null,
+  "created_at": "2026-12-24T14:18:12Z",
+  "reason": "initial_build_sysml",
+  "sysml_sha256": "6b1940831de95d88271a9813cc376bb8d4b47089108f72a8301db23079e5c000",
+  "preserved_overrides": {},
+  "dropped_overrides": {}
+}

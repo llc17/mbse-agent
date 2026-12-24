@@ -1,0 +1,1954 @@
+{
+  "schema_version": "v15_eids_v1",
+  "authority": "model.sysml",
+  "domain": "multirotor_uav",
+  "meta": {
+    "package_name": "MultirotorUAV_v15_agent",
+    "system_def_name": "HexarotorUAV",
+    "backend_hint": "V15MultirotorOMC",
+    "model_mode": "v15_generic_subset",
+    "source_sha256": "982265a2f5faf02f442bd193ea7f3493fc7341b3aaf8059c22fafe88bbca9bbb",
+    "generated_at": "2026-12-24T14:31:32Z",
+    "confirmation_mode": "auto_loop_pending_human",
+    "confirmation_actor": "m3_auto_loop",
+    "confirmed_at": "2026-12-24T14:18:26Z",
+    "decision_rationales": [
+      {
+        "target": "v2",
+        "action": "apply_design_decision",
+        "rationale": "针对 R7 动态推力饱和（0.9603<1.0），保留 18 寸重载套件并改为 X6 六旋翼，同时换装 6S 22000mAh 30C 电池：六桨将总额定推力由 4×32.391 N 提升至 6×32.391 N，并显著降低单电机负载与动态饱和风险；22000mAh 电池具备 100A 持续电流上限与更低内阻，可覆盖六旋翼峰值母线电流并改善 SOC 与最低端压裕度。增重后静态推重比仍明显高于下限，X6 桨尖间隙为正，单 ESC 电流与整包电流均在合法窗口内。"
+      },
+      {
+        "target": "round_1",
+        "action": "apply_design_decision",
+        "rationale": "针对 R7 动态推力饱和（0.9603<1.0），保留 18 寸重载套件并改为 X6 六旋翼，同时换装 6S 22000mAh 30C 电池：六桨将总额定推力由 4×32.391 N 提升至 6×32.391 N，并显著降低单电机负载与动态饱和风险；22000mAh 电池具备 100A 持续电流上限与更低内阻，可覆盖六旋翼峰值母线电流并改善 SOC 与最低端压裕度。增重后静态推重比仍明显高于下限，X6 桨尖间隙为正，单 ESC 电流与整包电流均在合法窗口内。"
+      }
+    ]
+  },
+  "units": [
+    {
+      "unit_id": "pkg:Mission",
+      "short_name": "MISSION",
+      "def_name": "PackageParams",
+      "display_name": "Mission",
+      "category": "package_params",
+      "equivalent_count": 1,
+      "equivalent_members": [],
+      "equivalent_note": "",
+      "doc": "参数包 Mission"
+    },
+    {
+      "unit_id": "airframe",
+      "short_name": "U1",
+      "def_name": "Airframe",
+      "display_name": "参数化 L0 机架结构（X6，轴距 1.1 m）",
+      "category": "structure",
+      "equivalent_count": 1,
+      "equivalent_members": [],
+      "equivalent_note": "",
+      "doc": "参数化 L0 机架结构（X6，轴距 1.1 m）"
+    },
+    {
+      "unit_id": "battery",
+      "short_name": "U2",
+      "def_name": "BatteryPack",
+      "display_name": "Tattu 22000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)",
+      "category": "power_source",
+      "equivalent_count": 1,
+      "equivalent_members": [],
+      "equivalent_note": "",
+      "doc": "Tattu 22000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)"
+    },
+    {
+      "unit_id": "pdb",
+      "short_name": "U3",
+      "def_name": "PowerDistributionBoard",
+      "display_name": "L0 配套 6S 160A 持续 / 240A 峰值重载分电板",
+      "category": "power_distribution",
+      "equivalent_count": 1,
+      "equivalent_members": [],
+      "equivalent_note": "",
+      "doc": "L0 配套 6S 160A 持续 / 240A 峰值重载分电板"
+    },
+    {
+      "unit_id": "fc",
+      "short_name": "U4",
+      "def_name": "FlightController",
+      "display_name": "Pixhawk 6C + M10 GPS + SiK Telemetry Radio",
+      "category": "avionics",
+      "equivalent_count": 1,
+      "equivalent_members": [],
+      "equivalent_note": "",
+      "doc": "Pixhawk 6C + M10 GPS + SiK Telemetry Radio"
+    },
+    {
+      "unit_id": "escGroup",
+      "short_name": "U5",
+      "def_name": "ElectronicSpeedController",
+      "display_name": "T-Motor FLAME 70A LV (4-6S, 60A Cont / 80A Peak)（6 路等效）",
+      "category": "power_electronics",
+      "equivalent_count": 6,
+      "equivalent_members": [
+        "ESC1..6"
+      ],
+      "equivalent_note": "六旋翼对称等效 (X6)",
+      "doc": "T-Motor FLAME 70A LV (4-6S, 60A Cont / 80A Peak)（6 路等效）"
+    },
+    {
+      "unit_id": "motorGroup",
+      "short_name": "U6",
+      "def_name": "BrushlessMotor",
+      "display_name": "T-Motor / Ligpower U7 V2.0 KV280（6 路等效）",
+      "category": "propulsion",
+      "equivalent_count": 6,
+      "equivalent_members": [
+        "M1..6"
+      ],
+      "equivalent_note": "六旋翼对称等效 (X6)",
+      "doc": "T-Motor / Ligpower U7 V2.0 KV280（6 路等效）"
+    },
+    {
+      "unit_id": "propGroup",
+      "short_name": "U7",
+      "def_name": "Propeller",
+      "display_name": "T-MOTOR P18*6.1 CF (18x6.1 inch Polished Carbon Fiber)（6 桨等效）",
+      "category": "aerodynamics",
+      "equivalent_count": 6,
+      "equivalent_members": [
+        "P1..6"
+      ],
+      "equivalent_note": "六旋翼对称等效 (X6)",
+      "doc": "T-MOTOR P18*6.1 CF (18x6.1 inch Polished Carbon Fiber)（6 桨等效）"
+    }
+  ],
+  "fields": [
+    {
+      "field_key": "payloadMassKg",
+      "display_name": "任务载荷质量",
+      "data_type": "Real",
+      "unit": "kg",
+      "is_ext": false,
+      "scope": "mission",
+      "description": ""
+    },
+    {
+      "field_key": "rangeOnewayM",
+      "display_name": "单程巡航航程",
+      "data_type": "Real",
+      "unit": "m",
+      "is_ext": false,
+      "scope": "mission",
+      "description": ""
+    },
+    {
+      "field_key": "cruiseAltM",
+      "display_name": "巡航高度",
+      "data_type": "Real",
+      "unit": "m",
+      "is_ext": false,
+      "scope": "mission",
+      "description": ""
+    },
+    {
+      "field_key": "targetHoverS",
+      "display_name": "目标悬停时长",
+      "data_type": "Real",
+      "unit": "s",
+      "is_ext": false,
+      "scope": "mission",
+      "description": ""
+    },
+    {
+      "field_key": "cruiseSpeedMps",
+      "display_name": "巡航速度",
+      "data_type": "Real",
+      "unit": "m/s",
+      "is_ext": false,
+      "scope": "mission",
+      "description": ""
+    },
+    {
+      "field_key": "kitId",
+      "display_name": "动力套件标识",
+      "data_type": "String",
+      "unit": "-",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "dryMassKg",
+      "display_name": "空机架结构质量",
+      "data_type": "Real",
+      "unit": "kg",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "wheelbaseM",
+      "display_name": "对角轴距",
+      "data_type": "Real",
+      "unit": "m",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "cdAreaM2",
+      "display_name": "等效阻力面积 CdA",
+      "data_type": "Real",
+      "unit": "m^2",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "batteryId",
+      "display_name": "电池型号标识",
+      "data_type": "String",
+      "unit": "-",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "chemistry",
+      "display_name": "电池化学体系",
+      "data_type": "String",
+      "unit": "-",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "cells",
+      "display_name": "电池串联电芯数",
+      "data_type": "Integer",
+      "unit": "S",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "capacityAh",
+      "display_name": "标称容量",
+      "data_type": "Real",
+      "unit": "Ah",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "contCRate",
+      "display_name": "持续放电倍率",
+      "data_type": "Real",
+      "unit": "C",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "maxContCurrentA",
+      "display_name": "电池BMS持续电流上限",
+      "data_type": "Real",
+      "unit": "A",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "maxPulseCurrentA",
+      "display_name": "电池BMS脉冲电流上限",
+      "data_type": "Real",
+      "unit": "A",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "usableCapacityRatio",
+      "display_name": "可用容量系数",
+      "data_type": "Real",
+      "unit": "-",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "massKg",
+      "display_name": "单机质量",
+      "data_type": "Real",
+      "unit": "kg",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "rPackOhm",
+      "display_name": "整回路等效内阻",
+      "data_type": "Real",
+      "unit": "Ohm",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "vCutoffCellV",
+      "display_name": "单节最低端压红线",
+      "data_type": "Real",
+      "unit": "V/cell",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "cellsMin",
+      "display_name": "最低支持串数",
+      "data_type": "Integer",
+      "unit": "S",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "cellsMax",
+      "display_name": "最高支持串数",
+      "data_type": "Integer",
+      "unit": "S",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "contCurrentMaxA",
+      "display_name": "持续额定电流",
+      "data_type": "Real",
+      "unit": "A",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "burstCurrentMaxA",
+      "display_name": "峰值额定电流",
+      "data_type": "Real",
+      "unit": "A",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "avionicsPowerW",
+      "display_name": "航电稳态功耗",
+      "data_type": "Real",
+      "unit": "W",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "ratedCells",
+      "display_name": "电机标定串数",
+      "data_type": "Integer",
+      "unit": "S",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "vRefV",
+      "display_name": "台架标定参考电压",
+      "data_type": "Real",
+      "unit": "V",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "c0W",
+      "display_name": "动力曲线常数项 c0",
+      "data_type": "Real",
+      "unit": "W",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "c1WPerN",
+      "display_name": "动力曲线一次项 c1",
+      "data_type": "Real",
+      "unit": "W/N",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "c2WPerN15",
+      "display_name": "动力曲线1.5次项 c2",
+      "data_type": "Real",
+      "unit": "W/N^1.5",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "tMaxRefN",
+      "display_name": "单轴满油参考推力",
+      "data_type": "Real",
+      "unit": "N",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "iMaxRefA",
+      "display_name": "单轴满油参考电流",
+      "data_type": "Real",
+      "unit": "A",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "kv",
+      "display_name": "电机 KV 值",
+      "data_type": "Real",
+      "unit": "RPM/V",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "maxPowerW",
+      "display_name": "电机最大功率",
+      "data_type": "Real",
+      "unit": "W",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "diameterM",
+      "display_name": "螺旋桨直径",
+      "data_type": "Real",
+      "unit": "m",
+      "is_ext": false,
+      "scope": "unit",
+      "description": ""
+    },
+    {
+      "field_key": "pitchM",
+      "display_name": "螺旋桨螺距",
+      "data_type": "Real",
+      "unit": "m",
+      "is_ext": true,
+      "scope": "unit",
+      "description": ""
+    }
+  ],
+  "values": [
+    {
+      "unit_id": "pkg:Mission",
+      "field_key": "payloadMassKg",
+      "value_text": "4.65",
+      "raw_value": 4.65,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid",
+      "locked": true,
+      "lock_source": "user",
+      "value_hash": "c1d2af0e9a2e1457",
+      "source_line": 158
+    },
+    {
+      "unit_id": "pkg:Mission",
+      "field_key": "rangeOnewayM",
+      "value_text": "1500.0",
+      "raw_value": 1500.0,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid",
+      "locked": true,
+      "lock_source": "user",
+      "value_hash": "8c1c253a52ce219f",
+      "source_line": 159
+    },
+    {
+      "unit_id": "pkg:Mission",
+      "field_key": "cruiseAltM",
+      "value_text": "30.0",
+      "raw_value": 30.0,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid",
+      "locked": true,
+      "lock_source": "user",
+      "value_hash": "7fc38420d4ceac71",
+      "source_line": 160
+    },
+    {
+      "unit_id": "pkg:Mission",
+      "field_key": "targetHoverS",
+      "value_text": "180.0",
+      "raw_value": 180.0,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid",
+      "locked": true,
+      "lock_source": "user",
+      "value_hash": "0d8b7cd1a3b362e6",
+      "source_line": 161
+    },
+    {
+      "unit_id": "pkg:Mission",
+      "field_key": "cruiseSpeedMps",
+      "value_text": "11.0",
+      "raw_value": 11.0,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid",
+      "locked": true,
+      "lock_source": "user",
+      "value_hash": "776f2c5258c7d9a2",
+      "source_line": 162
+    },
+    {
+      "unit_id": "airframe",
+      "field_key": "kitId",
+      "value_text": "\"kit_6s_18in_heavy\"",
+      "raw_value": "kit_6s_18in_heavy",
+      "value_type": "String",
+      "value_origin": "L1",
+      "origin_ref": "kit:kit_6s_18in_heavy",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "36608ebe97d623ed",
+      "source_line": 86
+    },
+    {
+      "unit_id": "airframe",
+      "field_key": "dryMassKg",
+      "value_text": "1.5288",
+      "raw_value": 1.5288,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "airframe_l0_family",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "1849664e3419c098",
+      "source_line": 172
+    },
+    {
+      "unit_id": "airframe",
+      "field_key": "wheelbaseM",
+      "value_text": "1.1",
+      "raw_value": 1.1,
+      "value_type": "Real",
+      "value_origin": "derived",
+      "origin_ref": "auto_safe_wheelbase",
+      "locked": true,
+      "lock_source": "kit",
+      "value_hash": "c9e7764233d46505",
+      "source_line": 173
+    },
+    {
+      "unit_id": "airframe",
+      "field_key": "cdAreaM2",
+      "value_text": "0.2132",
+      "raw_value": 0.2132,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "airframe_l0_family",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "fa20ac14274cc7d7",
+      "source_line": 174
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "batteryId",
+      "value_text": "\"tattu_6s_22000mah_30c\"",
+      "raw_value": "tattu_6s_22000mah_30c",
+      "value_type": "String",
+      "value_origin": "L1",
+      "origin_ref": "battery:tattu_6s_22000mah_30c",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "ada06bc19ac3ffc7",
+      "source_line": 93
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "chemistry",
+      "value_text": "\"LiPo\"",
+      "raw_value": "LiPo",
+      "value_type": "String",
+      "value_origin": "L1",
+      "origin_ref": "battery:tattu_6s_22000mah_30c",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "20cd7745f6740e10",
+      "source_line": 94
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "cells",
+      "value_text": "6",
+      "raw_value": 6,
+      "value_type": "Integer",
+      "value_origin": "L1",
+      "origin_ref": "tattu_6s_22000mah_30c_genstattu",
+      "locked": true,
+      "lock_source": "kit",
+      "value_hash": "6b6181c931990aef",
+      "source_line": 178
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "capacityAh",
+      "value_text": "22.0",
+      "raw_value": 22.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tattu_6s_22000mah_30c_genstattu",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "56cd6e8cce2e0099",
+      "source_line": 179
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "contCRate",
+      "value_text": "30.0",
+      "raw_value": 30.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tattu_6s_22000mah_30c_genstattu",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "500ac43069b3e2c2",
+      "source_line": 180
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "maxContCurrentA",
+      "value_text": "100.0",
+      "raw_value": 100.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "battery:tattu_6s_22000mah_30c",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "29b091ec18a57ad9",
+      "source_line": 98
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "maxPulseCurrentA",
+      "value_text": "130.0",
+      "raw_value": 130.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "battery:tattu_6s_22000mah_30c",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "71171247eb60c40a",
+      "source_line": 99
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "usableCapacityRatio",
+      "value_text": "0.95",
+      "raw_value": 0.95,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "frozen_m2_l0",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "23523d34ce69beef",
+      "source_line": 100
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "massKg",
+      "value_text": "2.46",
+      "raw_value": 2.46,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tattu_6s_22000mah_30c_genstattu",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "cefcda7e697dc10f",
+      "source_line": 181
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "rPackOhm",
+      "value_text": "0.021",
+      "raw_value": 0.021,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "tattu_22ah_6mohm_spec_plus_15mohm_l0_harness",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "04259f71c204bbbd",
+      "source_line": 182
+    },
+    {
+      "unit_id": "battery",
+      "field_key": "vCutoffCellV",
+      "value_text": "3.3",
+      "raw_value": 3.3,
+      "value_type": "Real",
+      "value_origin": "user",
+      "origin_ref": "spec_12grid_redline",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "4e2b08e0381e4605",
+      "source_line": 103
+    },
+    {
+      "unit_id": "pdb",
+      "field_key": "cellsMin",
+      "value_text": "3",
+      "raw_value": 3,
+      "value_type": "Integer",
+      "value_origin": "L0",
+      "origin_ref": "l0_paired_6s_160a_pdb",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "b6dc77f1c9e8548d",
+      "source_line": 107
+    },
+    {
+      "unit_id": "pdb",
+      "field_key": "cellsMax",
+      "value_text": "6",
+      "raw_value": 6,
+      "value_type": "Integer",
+      "value_origin": "L0",
+      "origin_ref": "l0_paired_6s_160a_pdb",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "ae77cf019e84c438",
+      "source_line": 108
+    },
+    {
+      "unit_id": "pdb",
+      "field_key": "contCurrentMaxA",
+      "value_text": "160.0",
+      "raw_value": 160.0,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "l0_paired_6s_160a_pdb",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "343d56ea06baac03",
+      "source_line": 186
+    },
+    {
+      "unit_id": "pdb",
+      "field_key": "burstCurrentMaxA",
+      "value_text": "240.0",
+      "raw_value": 240.0,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "l0_paired_6s_160a_pdb",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "3f9e6d3c90c69b29",
+      "source_line": 187
+    },
+    {
+      "unit_id": "pdb",
+      "field_key": "massKg",
+      "value_text": "0.085",
+      "raw_value": 0.085,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "l0_paired_6s_160a_pdb",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "166b4598e366a654",
+      "source_line": 188
+    },
+    {
+      "unit_id": "fc",
+      "field_key": "avionicsPowerW",
+      "value_text": "8.0",
+      "raw_value": 8.0,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "L0_m0_frozen_s500_avionics",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "5b94c61b86a36b5f",
+      "source_line": 192
+    },
+    {
+      "unit_id": "fc",
+      "field_key": "massKg",
+      "value_text": "0.088",
+      "raw_value": 0.088,
+      "value_type": "Real",
+      "value_origin": "L0",
+      "origin_ref": "L0_m0_frozen_s500_avionics",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "baeb6dce05b78513",
+      "source_line": 193
+    },
+    {
+      "unit_id": "escGroup",
+      "field_key": "cellsMin",
+      "value_text": "4",
+      "raw_value": 4,
+      "value_type": "Integer",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "596a6a898e6ff565",
+      "source_line": 123
+    },
+    {
+      "unit_id": "escGroup",
+      "field_key": "cellsMax",
+      "value_text": "6",
+      "raw_value": 6,
+      "value_type": "Integer",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "392644ae58289bdf",
+      "source_line": 124
+    },
+    {
+      "unit_id": "escGroup",
+      "field_key": "contCurrentMaxA",
+      "value_text": "60.0",
+      "raw_value": 60.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "4208faa9ea6bb31c",
+      "source_line": 198
+    },
+    {
+      "unit_id": "escGroup",
+      "field_key": "burstCurrentMaxA",
+      "value_text": "80.0",
+      "raw_value": 80.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "93a1b6a4b5720b2f",
+      "source_line": 126
+    },
+    {
+      "unit_id": "escGroup",
+      "field_key": "massKg",
+      "value_text": "0.055",
+      "raw_value": 0.055,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_flame_70a_lv_user_guide_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "bc8ad41e3f308731",
+      "source_line": 199
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "kitId",
+      "value_text": "\"kit_6s_18in_heavy\"",
+      "raw_value": "kit_6s_18in_heavy",
+      "value_type": "String",
+      "value_origin": "L1",
+      "origin_ref": "kit:kit_6s_18in_heavy",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "d90e1314698f5326",
+      "source_line": 133
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "ratedCells",
+      "value_text": "6",
+      "raw_value": 6,
+      "value_type": "Integer",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "c910258df7f79b63",
+      "source_line": 134
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "vRefV",
+      "value_text": "24.0",
+      "raw_value": 24.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "ff79f7a740395ff6",
+      "source_line": 135
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "c0W",
+      "value_text": "3.826119",
+      "raw_value": 3.826119,
+      "value_type": "Real",
+      "value_origin": "derived",
+      "origin_ref": "nnls:kit_6s_18in_heavy",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "63c139f2a53e5046",
+      "source_line": 136
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "c1WPerN",
+      "value_text": "0.0",
+      "raw_value": 0.0,
+      "value_type": "Real",
+      "value_origin": "derived",
+      "origin_ref": "nnls:kit_6s_18in_heavy",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "0a61be4dc5e0ed8a",
+      "source_line": 137
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "c2WPerN15",
+      "value_text": "2.618274",
+      "raw_value": 2.618274,
+      "value_type": "Real",
+      "value_origin": "derived",
+      "origin_ref": "nnls:kit_6s_18in_heavy",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "3859cd061f29bbd8",
+      "source_line": 138
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "tMaxRefN",
+      "value_text": "32.391365",
+      "raw_value": 32.391365,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "ed7b689ad4ed6372",
+      "source_line": 139
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "iMaxRefA",
+      "value_text": "20.5",
+      "raw_value": 20.5,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "92c219f699ab16cc",
+      "source_line": 140
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "kv",
+      "value_text": "280.0",
+      "raw_value": 280.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "6b1c5c03ce71aae2",
+      "source_line": 204
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "maxPowerW",
+      "value_text": "800.0",
+      "raw_value": 800.0,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "2b48160df38034aa",
+      "source_line": 205
+    },
+    {
+      "unit_id": "motorGroup",
+      "field_key": "massKg",
+      "value_text": "0.317",
+      "raw_value": 0.317,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_u7_v2_kv280_robotshop_pdf",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "7fce702916988ff3",
+      "source_line": 206
+    },
+    {
+      "unit_id": "propGroup",
+      "field_key": "diameterM",
+      "value_text": "0.4572",
+      "raw_value": 0.4572,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_p18x6p1_cf_official_store",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "cf5409b95aca1519",
+      "source_line": 211
+    },
+    {
+      "unit_id": "propGroup",
+      "field_key": "pitchM",
+      "value_text": "0.15494",
+      "raw_value": 0.15494,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_p18x6p1_cf_official_store",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "fa409765e15552c0",
+      "source_line": 212
+    },
+    {
+      "unit_id": "propGroup",
+      "field_key": "massKg",
+      "value_text": "0.0315",
+      "raw_value": 0.0315,
+      "value_type": "Real",
+      "value_origin": "L1",
+      "origin_ref": "tmotor_p18x6p1_cf_official_store",
+      "locked": false,
+      "lock_source": "",
+      "value_hash": "7dd75666d46ef0a6",
+      "source_line": 213
+    }
+  ],
+  "ports": [
+    {
+      "port_id": "airframe.armMount",
+      "unit_id": "airframe",
+      "port_name": "armMount",
+      "port_def": "MechMountPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "mech_load",
+      "item_types": [
+        "RotorForce"
+      ]
+    },
+    {
+      "port_id": "battery.pwrOut",
+      "unit_id": "battery",
+      "port_name": "pwrOut",
+      "port_def": "PowerOutPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "pdb.batIn",
+      "unit_id": "pdb",
+      "port_name": "batIn",
+      "port_def": "PowerInPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "pdb.escOut",
+      "unit_id": "pdb",
+      "port_name": "escOut",
+      "port_def": "PowerOutPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "pdb.bec5vOut",
+      "unit_id": "pdb",
+      "port_name": "bec5vOut",
+      "port_def": "LogicPowerOutPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "logic_power",
+      "item_types": [
+        "Regulated5V"
+      ]
+    },
+    {
+      "port_id": "fc.v5In",
+      "unit_id": "fc",
+      "port_name": "v5In",
+      "port_def": "LogicPowerInPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "logic_power",
+      "item_types": [
+        "Regulated5V"
+      ]
+    },
+    {
+      "port_id": "fc.pwmOut",
+      "unit_id": "fc",
+      "port_name": "pwmOut",
+      "port_def": "SignalOutPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "control_signal",
+      "item_types": [
+        "PwmSignal"
+      ]
+    },
+    {
+      "port_id": "escGroup.pwrIn",
+      "unit_id": "escGroup",
+      "port_name": "pwrIn",
+      "port_def": "PowerInPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "escGroup.pwmIn",
+      "unit_id": "escGroup",
+      "port_name": "pwmIn",
+      "port_def": "SignalInPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "control_signal",
+      "item_types": [
+        "PwmSignal"
+      ]
+    },
+    {
+      "port_id": "escGroup.phaseOut",
+      "unit_id": "escGroup",
+      "port_name": "phaseOut",
+      "port_def": "PowerOutPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "motorGroup.phaseIn",
+      "unit_id": "motorGroup",
+      "port_name": "phaseIn",
+      "port_def": "PowerInPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "power_bus",
+      "item_types": [
+        "DCBusPower"
+      ]
+    },
+    {
+      "port_id": "motorGroup.shaftOut",
+      "unit_id": "motorGroup",
+      "port_name": "shaftOut",
+      "port_def": "MechPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "mech_load",
+      "item_types": [
+        "RotorForce"
+      ]
+    },
+    {
+      "port_id": "propGroup.hubIn",
+      "unit_id": "propGroup",
+      "port_name": "hubIn",
+      "port_def": "MechMountPort",
+      "direction": "in",
+      "conjugated": false,
+      "category": "mech_load",
+      "item_types": [
+        "RotorForce"
+      ]
+    },
+    {
+      "port_id": "propGroup.thrustOut",
+      "unit_id": "propGroup",
+      "port_name": "thrustOut",
+      "port_def": "MechPort",
+      "direction": "out",
+      "conjugated": false,
+      "category": "mech_load",
+      "item_types": [
+        "RotorForce"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "item_id": "item:DCBusPower",
+      "name": "DCBusPower",
+      "attributes": {
+        "voltageV": "Real",
+        "currentA": "Real"
+      },
+      "doc": ""
+    },
+    {
+      "item_id": "item:Regulated5V",
+      "name": "Regulated5V",
+      "attributes": {
+        "voltageV": "Real",
+        "currentA": "Real"
+      },
+      "doc": ""
+    },
+    {
+      "item_id": "item:PwmSignal",
+      "name": "PwmSignal",
+      "attributes": {
+        "rateHz": "Real"
+      },
+      "doc": ""
+    },
+    {
+      "item_id": "item:RotorForce",
+      "name": "RotorForce",
+      "attributes": {
+        "thrustN": "Real",
+        "torqueNm": "Real"
+      },
+      "doc": ""
+    }
+  ],
+  "interfaces": [
+    {
+      "interface_id": "IF1",
+      "short_name": "IF1",
+      "usage_name": "batToPdb",
+      "interface_def": "PowerBusInterface",
+      "source_unit": "battery",
+      "source_port": "pwrOut",
+      "target_unit": "pdb",
+      "target_port": "batIn",
+      "category": "power_bus"
+    },
+    {
+      "interface_id": "IF2",
+      "short_name": "IF2",
+      "usage_name": "pdbToEsc",
+      "interface_def": "PowerBusInterface",
+      "source_unit": "pdb",
+      "source_port": "escOut",
+      "target_unit": "escGroup",
+      "target_port": "pwrIn",
+      "category": "power_bus"
+    },
+    {
+      "interface_id": "IF3",
+      "short_name": "IF3",
+      "usage_name": "pdbToFc",
+      "interface_def": "LogicSupplyInterface",
+      "source_unit": "pdb",
+      "source_port": "bec5vOut",
+      "target_unit": "fc",
+      "target_port": "v5In",
+      "category": "logic_power"
+    },
+    {
+      "interface_id": "IF4",
+      "short_name": "IF4",
+      "usage_name": "fcToEsc",
+      "interface_def": "ControlSignalInterface",
+      "source_unit": "fc",
+      "source_port": "pwmOut",
+      "target_unit": "escGroup",
+      "target_port": "pwmIn",
+      "category": "control_signal"
+    },
+    {
+      "interface_id": "IF5",
+      "short_name": "IF5",
+      "usage_name": "escToMotor",
+      "interface_def": "PowerBusInterface",
+      "source_unit": "escGroup",
+      "source_port": "phaseOut",
+      "target_unit": "motorGroup",
+      "target_port": "phaseIn",
+      "category": "power_bus"
+    },
+    {
+      "interface_id": "IF6",
+      "short_name": "IF6",
+      "usage_name": "motorToProp",
+      "interface_def": "MechMountInterface",
+      "source_unit": "motorGroup",
+      "source_port": "shaftOut",
+      "target_unit": "propGroup",
+      "target_port": "hubIn",
+      "category": "mech_load"
+    },
+    {
+      "interface_id": "IF7",
+      "short_name": "IF7",
+      "usage_name": "propToFrame",
+      "interface_def": "MechMountInterface",
+      "source_unit": "propGroup",
+      "source_port": "thrustOut",
+      "target_unit": "airframe",
+      "target_port": "armMount",
+      "category": "mech_load"
+    }
+  ],
+  "flows": [
+    {
+      "flow_id": "FL1",
+      "short_name": "FL1",
+      "item_name": "DCBusPower",
+      "source_unit": "battery",
+      "source_port": "pwrOut",
+      "source_feature": "pwr",
+      "target_unit": "pdb",
+      "target_port": "batIn",
+      "target_feature": "pwr"
+    },
+    {
+      "flow_id": "FL2",
+      "short_name": "FL2",
+      "item_name": "DCBusPower",
+      "source_unit": "pdb",
+      "source_port": "escOut",
+      "source_feature": "pwr",
+      "target_unit": "escGroup",
+      "target_port": "pwrIn",
+      "target_feature": "pwr"
+    },
+    {
+      "flow_id": "FL3",
+      "short_name": "FL3",
+      "item_name": "Regulated5V",
+      "source_unit": "pdb",
+      "source_port": "bec5vOut",
+      "source_feature": "v5",
+      "target_unit": "fc",
+      "target_port": "v5In",
+      "target_feature": "v5"
+    },
+    {
+      "flow_id": "FL4",
+      "short_name": "FL4",
+      "item_name": "PwmSignal",
+      "source_unit": "fc",
+      "source_port": "pwmOut",
+      "source_feature": "cmd",
+      "target_unit": "escGroup",
+      "target_port": "pwmIn",
+      "target_feature": "cmd"
+    },
+    {
+      "flow_id": "FL5",
+      "short_name": "FL5",
+      "item_name": "DCBusPower",
+      "source_unit": "escGroup",
+      "source_port": "phaseOut",
+      "source_feature": "pwr",
+      "target_unit": "motorGroup",
+      "target_port": "phaseIn",
+      "target_feature": "pwr"
+    },
+    {
+      "flow_id": "FL6",
+      "short_name": "FL6",
+      "item_name": "RotorForce",
+      "source_unit": "propGroup",
+      "source_port": "thrustOut",
+      "source_feature": "force",
+      "target_unit": "airframe",
+      "target_port": "armMount",
+      "target_feature": "force"
+    }
+  ],
+  "requirements": [
+    {
+      "req_id": "R1",
+      "short_name": "R1",
+      "def_name": "ThrustWeightRatioReq",
+      "usage_name": "r1",
+      "doc": "满电静态推重比不低于 1.5",
+      "constraint_expr": "twr >= 1.5",
+      "judge_metric_key": "propulsion.twr",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "1.7643",
+      "margin": 0.2643,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 1.7643,
+          "scaled_value": 1.7643,
+          "margin": 0.2643,
+          "measured_display": "1.7643",
+          "detail": "[mission_lower] propulsion.twr=1.7643 vs (twr >= 1.5) -> PASS, margin=+0.2643",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 1.7643,
+          "scaled_value": 1.7643,
+          "margin": 0.2643,
+          "measured_display": "1.7643",
+          "detail": "[mission_upper] propulsion.twr=1.7643 vs (twr >= 1.5) -> PASS, margin=+0.2643",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] propulsion.twr=1.7643 vs (twr >= 1.5) -> PASS, margin=+0.2643"
+    },
+    {
+      "req_id": "R2",
+      "short_name": "R2",
+      "def_name": "LandingSocReq",
+      "usage_name": "r2",
+      "doc": "任务落地剩余电量 SOC 不低于 15.0%",
+      "constraint_expr": "socEnd >= 0.15",
+      "judge_metric_key": "battery.soc_end",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "0.582535",
+      "margin": 0.432535,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 0.633083,
+          "scaled_value": 0.633083,
+          "margin": 0.48308299999999993,
+          "measured_display": "0.633083",
+          "detail": "[mission_lower] battery.soc_end=0.633083 vs (socEnd >= 0.15) -> PASS, margin=+0.4831",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 0.582535,
+          "scaled_value": 0.582535,
+          "margin": 0.432535,
+          "measured_display": "0.582535",
+          "detail": "[mission_upper] battery.soc_end=0.582535 vs (socEnd >= 0.15) -> PASS, margin=+0.4325",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.soc_end=0.582535 vs (socEnd >= 0.15) -> PASS, margin=+0.4325"
+    },
+    {
+      "req_id": "R3",
+      "short_name": "R3",
+      "def_name": "MinCellVoltageReq",
+      "usage_name": "r3",
+      "doc": "全程单节电池最低动态端压不低于 3.3 V/cell（4S/6S 自动无关化）",
+      "constraint_expr": "vCellMin >= 3.3",
+      "judge_metric_key": "battery.v_cell_min",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "3.61274",
+      "margin": 0.31274000000000024,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 3.64682,
+          "scaled_value": 3.64682,
+          "margin": 0.34682000000000013,
+          "measured_display": "3.64682",
+          "detail": "[mission_lower] battery.v_cell_min=3.64682 vs (vCellMin >= 3.3) -> PASS, margin=+0.3468",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 3.61274,
+          "scaled_value": 3.61274,
+          "margin": 0.31274000000000024,
+          "measured_display": "3.61274",
+          "detail": "[mission_upper] battery.v_cell_min=3.61274 vs (vCellMin >= 3.3) -> PASS, margin=+0.3127",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.v_cell_min=3.61274 vs (vCellMin >= 3.3) -> PASS, margin=+0.3127"
+    },
+    {
+      "req_id": "R4",
+      "short_name": "R4",
+      "def_name": "MaxEscCurrentReq",
+      "usage_name": "r4",
+      "doc": "全程单路电调近似峰值电流不超过 60.0 A（随换档自动联动）",
+      "constraint_expr": "iEscMax <= 60.0",
+      "judge_metric_key": "esc.i_max_a",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "15.3141",
+      "margin": 44.68587,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 11.82835,
+          "scaled_value": 11.82835,
+          "margin": 48.17165,
+          "measured_display": "11.8284",
+          "detail": "[mission_lower] esc.i_max_a=11.8284 vs (iEscMax <= 60.0) -> PASS, margin=+48.17",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 15.31413,
+          "scaled_value": 15.31413,
+          "margin": 44.68587,
+          "measured_display": "15.3141",
+          "detail": "[mission_upper] esc.i_max_a=15.3141 vs (iEscMax <= 60.0) -> PASS, margin=+44.69",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] esc.i_max_a=15.3141 vs (iEscMax <= 60.0) -> PASS, margin=+44.69"
+    },
+    {
+      "req_id": "R5",
+      "short_name": "R5",
+      "def_name": "TipClearanceReq",
+      "usage_name": "r5",
+      "doc": "相邻桨叶桨尖安全间隙大于 0 m（分析验证：几何解析计算）",
+      "constraint_expr": "tipClearanceM > 0.0",
+      "judge_metric_key": "geometry.tip_clearance_m",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "0.0928",
+      "margin": 0.0928,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 0.0928,
+          "scaled_value": 0.0928,
+          "margin": 0.0928,
+          "measured_display": "0.0928",
+          "detail": "[mission_lower] geometry.tip_clearance_m=0.0928 vs (tipClearanceM > 0.0) -> PASS, margin=+0.0928",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 0.0928,
+          "scaled_value": 0.0928,
+          "margin": 0.0928,
+          "measured_display": "0.0928",
+          "detail": "[mission_upper] geometry.tip_clearance_m=0.0928 vs (tipClearanceM > 0.0) -> PASS, margin=+0.0928",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] geometry.tip_clearance_m=0.0928 vs (tipClearanceM > 0.0) -> PASS, margin=+0.0928"
+    },
+    {
+      "req_id": "R6",
+      "short_name": "R6",
+      "def_name": "MissionCompletionReq",
+      "usage_name": "r6",
+      "doc": "任务全程顺利完成（到达任务终点且未发生电池电压崩溃提前终止）",
+      "constraint_expr": "completed == true",
+      "judge_metric_key": "mission.completed",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "true",
+      "margin": null,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": true,
+          "scaled_value": true,
+          "margin": null,
+          "measured_display": "true",
+          "detail": "[mission_lower] mission.completed=true vs (completed == true) -> PASS",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": true,
+          "scaled_value": true,
+          "margin": null,
+          "measured_display": "true",
+          "detail": "[mission_upper] mission.completed=true vs (completed == true) -> PASS",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] mission.completed=true vs (completed == true) -> PASS"
+    },
+    {
+      "req_id": "R7",
+      "short_name": "R7",
+      "def_name": "DynamicThrustMarginReq",
+      "usage_name": "r7",
+      "doc": "全程动态可用推重比及瞬时可用/需求推力裕度不低于 1.0（堵死动态推力饱和伪 PASS）",
+      "constraint_expr": "dynThrustRatio >= 1.0",
+      "judge_metric_key": "propulsion.dynamic_thrust_ratio",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "1.2483",
+      "margin": 0.24829999999999997,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 1.2719,
+          "scaled_value": 1.2719,
+          "margin": 0.27190000000000003,
+          "measured_display": "1.2719",
+          "detail": "[mission_lower] propulsion.dynamic_thrust_ratio=1.2719 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.2719",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 1.2483,
+          "scaled_value": 1.2483,
+          "margin": 0.24829999999999997,
+          "measured_display": "1.2483",
+          "detail": "[mission_upper] propulsion.dynamic_thrust_ratio=1.2483 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.2483",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] propulsion.dynamic_thrust_ratio=1.2483 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.2483"
+    },
+    {
+      "req_id": "R8",
+      "short_name": "R8",
+      "def_name": "MaxPackCurrentReq",
+      "usage_name": "r8",
+      "doc": "全程整包/分电板母线峰值电流不超过 100.0 A（PDB/电池C倍率/BMS持续上限最小值，自动联动）",
+      "constraint_expr": "iPackMax <= 100.0",
+      "judge_metric_key": "battery.i_pack_max_a",
+      "judge_unit_scale": 1.0,
+      "auto_verifiable": true,
+      "verify_status": "PASS",
+      "measured_value": "92.2506",
+      "margin": 7.749420000000001,
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 71.33573,
+          "scaled_value": 71.33573,
+          "margin": 28.664270000000002,
+          "measured_display": "71.3357",
+          "detail": "[mission_lower] battery.i_pack_max_a=71.3357 vs (iPackMax <= 100.0) -> PASS, margin=+28.66",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 92.25058,
+          "scaled_value": 92.25058,
+          "margin": 7.749420000000001,
+          "measured_display": "92.2506",
+          "detail": "[mission_upper] battery.i_pack_max_a=92.2506 vs (iPackMax <= 100.0) -> PASS, margin=+7.749",
+          "breakdown": {}
+        }
+      },
+      "eval_detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.i_pack_max_a=92.2506 vs (iPackMax <= 100.0) -> PASS, margin=+7.749"
+    }
+  ],
+  "verification_cases": [
+    {
+      "case_id": "SimulationJudge",
+      "def_name": "SimulationJudge",
+      "subject_name": "uav",
+      "subject_type": "HexarotorUAV",
+      "verified_reqs": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5",
+        "r6",
+        "r7",
+        "r8"
+      ],
+      "status": "PASS",
+      "scenario_count": 2,
+      "pass_count": 8,
+      "fail_count": 0
+    }
+  ],
+  "trace_links": [
+    {
+      "link_id": "tl_if_1",
+      "link_type": "interface",
+      "source_id": "battery.pwrOut",
+      "target_id": "pdb.batIn",
+      "note": "PowerBusInterface"
+    },
+    {
+      "link_id": "tl_if_2",
+      "link_type": "interface",
+      "source_id": "pdb.escOut",
+      "target_id": "escGroup.pwrIn",
+      "note": "PowerBusInterface"
+    },
+    {
+      "link_id": "tl_if_3",
+      "link_type": "interface",
+      "source_id": "pdb.bec5vOut",
+      "target_id": "fc.v5In",
+      "note": "LogicSupplyInterface"
+    },
+    {
+      "link_id": "tl_if_4",
+      "link_type": "interface",
+      "source_id": "fc.pwmOut",
+      "target_id": "escGroup.pwmIn",
+      "note": "ControlSignalInterface"
+    },
+    {
+      "link_id": "tl_if_5",
+      "link_type": "interface",
+      "source_id": "escGroup.phaseOut",
+      "target_id": "motorGroup.phaseIn",
+      "note": "PowerBusInterface"
+    },
+    {
+      "link_id": "tl_if_6",
+      "link_type": "interface",
+      "source_id": "motorGroup.shaftOut",
+      "target_id": "propGroup.hubIn",
+      "note": "MechMountInterface"
+    },
+    {
+      "link_id": "tl_if_7",
+      "link_type": "interface",
+      "source_id": "propGroup.thrustOut",
+      "target_id": "airframe.armMount",
+      "note": "MechMountInterface"
+    },
+    {
+      "link_id": "tl_fl_1",
+      "link_type": "flow",
+      "source_id": "battery.pwrOut",
+      "target_id": "pdb.batIn",
+      "note": "DCBusPower"
+    },
+    {
+      "link_id": "tl_fl_2",
+      "link_type": "flow",
+      "source_id": "pdb.escOut",
+      "target_id": "escGroup.pwrIn",
+      "note": "DCBusPower"
+    },
+    {
+      "link_id": "tl_fl_3",
+      "link_type": "flow",
+      "source_id": "pdb.bec5vOut",
+      "target_id": "fc.v5In",
+      "note": "Regulated5V"
+    },
+    {
+      "link_id": "tl_fl_4",
+      "link_type": "flow",
+      "source_id": "fc.pwmOut",
+      "target_id": "escGroup.pwmIn",
+      "note": "PwmSignal"
+    },
+    {
+      "link_id": "tl_fl_5",
+      "link_type": "flow",
+      "source_id": "escGroup.phaseOut",
+      "target_id": "motorGroup.phaseIn",
+      "note": "DCBusPower"
+    },
+    {
+      "link_id": "tl_fl_6",
+      "link_type": "flow",
+      "source_id": "propGroup.thrustOut",
+      "target_id": "airframe.armMount",
+      "note": "RotorForce"
+    },
+    {
+      "link_id": "tl_sat_1",
+      "link_type": "satisfy",
+      "source_id": "R1",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_2",
+      "link_type": "verify",
+      "source_id": "R1",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_3",
+      "link_type": "satisfy",
+      "source_id": "R2",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_4",
+      "link_type": "verify",
+      "source_id": "R2",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_5",
+      "link_type": "satisfy",
+      "source_id": "R3",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_6",
+      "link_type": "verify",
+      "source_id": "R3",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_7",
+      "link_type": "satisfy",
+      "source_id": "R4",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_8",
+      "link_type": "verify",
+      "source_id": "R4",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_9",
+      "link_type": "satisfy",
+      "source_id": "R5",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_10",
+      "link_type": "verify",
+      "source_id": "R5",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_11",
+      "link_type": "satisfy",
+      "source_id": "R6",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_12",
+      "link_type": "verify",
+      "source_id": "R6",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_13",
+      "link_type": "satisfy",
+      "source_id": "R7",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_14",
+      "link_type": "verify",
+      "source_id": "R7",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    },
+    {
+      "link_id": "tl_sat_15",
+      "link_type": "satisfy",
+      "source_id": "R8",
+      "target_id": "uav",
+      "note": "satisfy"
+    },
+    {
+      "link_id": "tl_ver_16",
+      "link_type": "verify",
+      "source_id": "R8",
+      "target_id": "SimulationJudge",
+      "note": "verify"
+    }
+  ],
+  "validations": [
+    {
+      "rule_id": "EIDS-03-CONFIRM",
+      "severity": "WARN",
+      "target": "confirm_receipt.json",
+      "message": "待人工复核确认：当前 model.sysml 仅由自动修复闭环（actor=m3_auto_loop）暂态确认（confirmation_mode=auto_loop_pending_human），请人工复核后在 Studio 或 CLI 执行 confirm_design 升级为正式人工确认。",
+      "detail": "confirmation_mode=auto_loop_pending_human, actor=m3_auto_loop, confirmed_at=2026-12-24T14:18:26Z"
+    }
+  ]
+}

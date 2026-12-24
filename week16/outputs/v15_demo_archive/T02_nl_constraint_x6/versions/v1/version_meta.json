@@ -1,0 +1,21 @@
+{
+  "schema_version": "v15-uav-version-meta-1.0",
+  "version_id": "v1",
+  "parent_version": null,
+  "created_at": "2026-12-24T14:13:27Z",
+  "reason": "m3_initial_design:X6/kit_4s_10in_light/gens_ace_4s_5000mah_45c",
+  "sysml_sha256": "2e583c93583fbd87f69cb4ff7e406148e85334d4b922da14028d649d08d681a3",
+  "preserved_overrides": {},
+  "dropped_overrides": {},
+  "action": "apply_design_decision",
+  "rationale": "现场硬性要求X6且整机不超过3.5kg：6S 15寸与18寸套件在X6下仅动力套件加最小6S电池已超过3.5kg，因此选用轻量4S 10寸套件。电池选4S 5000mAh 45C，与套件4串额定及ESC/分电板电压窗匹配，较3700mAh方案显著增加末端SOC与内阻压降裕度。X6满电静态推力约86N，按约2.2kg起飞质量推重比约4，降落后动态推力裕度仍充足；任务巡航取8m/s，悬停与巡航能耗低，末端SOC及负载单节电压均有裕度；任务峰值母线电流低于60A分电板连续限值与电池C倍率限值，单路电调峰值低于20A，推荐X6轴距下相邻桨尖间隙为正。",
+  "current": {
+    "rotor_config": "X6",
+    "kit_id": "kit_4s_10in_light",
+    "battery_id": "gens_ace_4s_5000mah_45c",
+    "cruise_speed_mps": 8.0,
+    "wheelbase_m": 0.6,
+    "m_total_kg": 2.3059
+  },
+  "parse_mode": "SLL"
+}

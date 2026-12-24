@@ -1,0 +1,15 @@
+{
+  "schema_version": "v15.project.v1",
+  "domain": "multirotor_uav",
+  "pack_version": "1.0.0",
+  "created_at": "2026-12-24T14:13:22.291013+00:00",
+  "project_name": "T02_nl_constraint_x6",
+  "metadata": {
+    "source_template": "无人机任务简表.xlsx",
+    "current_version": "v1",
+    "frozen_l0_sha256": "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9",
+    "last_version_reason": "m3_initial_design:X6/kit_4s_10in_light/gens_ace_4s_5000mah_45c",
+    "archived_from": "results/m3_eval/runs/T02/v15_agent",
+    "readonly_demo": true
+  }
+}

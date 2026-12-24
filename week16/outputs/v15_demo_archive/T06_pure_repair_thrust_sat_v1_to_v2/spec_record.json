@@ -1,0 +1,41 @@
+{
+  "schema_version": "v15-uav-spec-record-1.0",
+  "recorded_at": "2026-12-24T14:18:11Z",
+  "source_file": "无人机任务简表.xlsx",
+  "source_sha256": "3431798957582a10dae06d9721b11912d328645565e5b7805ab9514ed1196db2",
+  "total_fields": 12,
+  "filled_fields": 12,
+  "user_specified_fields": [
+    "payload_mass_kg",
+    "range_oneway_m",
+    "cruise_alt_m",
+    "target_hover_s",
+    "cruise_speed_mps",
+    "min_twr",
+    "min_soc_end",
+    "v_cutoff_cell_v",
+    "rotor_config",
+    "kit_id",
+    "battery_id",
+    "wheelbase_m"
+  ],
+  "b_section_unspecified": false,
+  "cruise_speed_unspecified": false,
+  "warnings": [],
+  "need": "重载测绘吊舱快反任务：用户预填了 6S 18 寸 X4 + 10000mAh 方案（载荷 4.65 kg，单程 1500 m，高度 30 m，悬停 180 s，巡航速度锁定 11.0 m/s 不得修改，红线 TWR >= 1.50 / SOC >= 15% / V_cell >= 3.30 V）。注意保持跨单机电流与脉冲接口合法，若动态仿真失败请修复至全部 R1-R8 达标。",
+  "spec": {
+    "payload_mass_kg": 4.65,
+    "range_oneway_m": 1500.0,
+    "cruise_alt_m": 30.0,
+    "target_hover_s": 180.0,
+    "cruise_speed_mps": 11.0,
+    "min_twr": 1.5,
+    "min_soc_end": 0.15,
+    "v_cutoff_cell_v": 3.3,
+    "rotor_config": "X4",
+    "kit_id": "kit_6s_18in_heavy",
+    "battery_id": "tattu_plus_6s_10000mah_25c",
+    "wheelbase_m": 0.8,
+    "wheelbase_auto_derived": false
+  }
+}

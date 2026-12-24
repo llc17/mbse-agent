@@ -327,3 +327,27 @@
   - **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py" -v`：**`173 / 173 PASS`（7 项 OMC 跳过，共 180 项，579.18 s，`exit 0`）**，新增 `test_16`–`test_20` 全覆盖 P0/P1/P2 与 Studio `_sim_lock` 防回归；
   - **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`7 / 7 PASS`（164.20 s，`exit 0`）**，刷新 `results/m2_omc_verification_report.json`（11 组工况 / 40 非崩溃场景 × 11 指标全局最大偏差 **`0.165906%` < 0.5%**、R1–R8 100% 一致、热缓存 `warm_cache_hit=true` & `exe_mtime_unchanged=true`）；
   - **前端/红线/隐私扫描**：`node --check studio_assets/v15/app.js` **PASS**；受保护只读目录/文件 `0` 改动；`mbse_core/` 无人机专属逻辑 `0` 行；隐私/密钥/个人路径/敏感文件 `0` 命中；暂停等待用户确认后执行本地 `git commit`。
+
+---
+
+## 2026-12-24 · Phase M3c + M3d：受控联网评测完成、脱敏归档、结项文档与终审收口（M3c `US$0.7192164` / M3d `US$0.00`）
+
+- **M3c 评测定格（零改动 commit `104f484` 冻结代码）**：
+  - 官方定价一手核对 `https://api-docs.deepseek.com/quick_start/pricing/`（HTTP 200：`deepseek-flash` Peak Miss `\$0.30/1M`、Hit `\$0.006/1M`、Output `\$1.20/1M`），授权单总账本 `results/m3_eval/budget_policy.json`（上限 `US\$10.00` / `60` 次请求，`max_output_tokens=393216`）。
+  - 完成独立 `T00_smoke`（`1` 次，`US\$0.0289611`）与 8 题 × 4 组 `--mode live --backend omc` 正式评测 + `--mode replay --backend omc` 离线 100% 缓存命中逐字段复核，落盘 `week16/M3评测报告.md`：
+    - **完整 V15 Agent**：**`8 / 8 PASS`**（可行 6/6、不可行 2/2 均 0 轮早停、自主修复翻绿 4 题 `T03/T04/T05/T06`、自然语言硬约束 `T02` `1/1`、误判 PASS `0 / 8`、`UNCERTAIN_MARGIN = 0`、`8` 次调用、`US\$0.1878972`，相对网格最优均值 `+0.4062 kg`，其中 `T02/T03/T04/T06` 四题 `0.00%` 最优，`T01` 质量差 `+1.9661 kg` 已在结项总结中如实剖析根因）；
+    - **纯 LLM 无校验对照组（×3）**：重复 `9 / 24`、多数 `3 / 8`（Pass@3 `4/8`、All@3 `2/8`），误判重复 `15 / 24`（`T03/T04` 动态陷阱 `0/3`、`T06` 2 次 `ILLEGAL_INTERFACE` `0/3`、`T08` `3/3 HALLUCINATED_FEASIBLE`），新增 `20` 次调用、`US\$0.5023581`；
+    - **0 费用规则基线（盲 NL）**：`7 / 8 PASS`（`T02` 触发 `NL_CONSTRAINT_FAIL`）；**0 费用网格最优**：`8 / 8 PASS`。
+  - 累计 API 用量：`29 / 60` 次请求、`US\$0.7192164 / US\$10.00`（`7.19%`），总 `input=111,732`（`hit=59,008` / `miss=52,724`）、`output=571,414`（`reasoning=563,480`），`0` 截断、`0` 未明槽位。
+- **M3d 脱敏归档与零写入回放（`US\$0.00`）**：
+  - 更新 `week16/.gitignore` 新增 `!/outputs/v15_demo_archive/`（经 `git check-ignore -v` 实测放行归档正文且继续屏蔽 `*.sqlite*`/`*.csv`/`.env*`/`.studio.lock`）；
+  - 从 `results/m3_eval/runs/` 精选 3 个实机代表项目归档至 `week16/outputs/v15_demo_archive/`：`T02_nl_constraint_x6`、`T03_free_selection_repair_v1_to_v2`、`T06_pure_repair_thrust_sat_v1_to_v2`（附 `ARCHIVE_MANIFEST.json`、`README.md` 与各项目 `llm_audit/*_sanitized.json` 脱敏请求/正文/usage，JSON 路径全部相对化、0 密钥、0 `*.sqlite*`、0 原始 CSV）；
+  - 实测 `v15 studio --readonly` CLI 与全端点 HTTP 探测全部通过（4 视图、R1–R8 全绿、离线曲线安全响应头、`EIDS-03-CONFIRM WARN`、写接口 403），80 个归档文件字节与 `mtime_ns` 0 变化。
+- **结项文档交付**：撰写 `week16/README.md`（含 4 大展示画面离线断网回放指引与统一 `v15` 命令手册）与 `week16/V15结项总结.md`（严格基于实测数据并如实披露物理边界、数据源边界与 `T01` 质量差）。
+- **终审门禁全绿实测（`194 / 194 PASS`）**：
+  - 全量离线单测：`python -X utf8 -B -m unittest discover -s tests -p "test_*.py" -v` → **`187 / 187 PASS`**（`Ran 194 tests in 1391.27 s, OK (skipped=7)`）；
+  - 真实 OMC 门禁单测：`$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v` → **`7 / 7 PASS`**（`178.70 s`）；
+  - 前端静态检查：`node --check` 对 `studio_assets/run_elk.js`、`studio_assets/studio.js`、`studio_assets/v15/app.js` 全 PASS；
+  - 只读红线与冻结完整性：`v14_sysml/`、`studio.{html,js}`、`v15.py`、`week14/`、`week15/` 及冻结 M3 代码 0 改动；冻结清单 `bundle_sha256=146048ff...` 校验 `verified=True`；AST 隔离 0 泄露；
+  - 底座三口径统计（`e784f87..104f484`）：① 无人机专属代码 `0` 行；② 通用增量 `mbse_core/` `+1465/-5`（含 `packs/protocol.py` 与 `studio_assets/v15/` 共 `+1879/-7`）；③ 底座缺陷修复 `+53/-0`（`studio/server.py` `_sim_lock`）；
+  - 隐私安全扫描：全仓拟提交文件 `0` 违禁文件、`0` API 密钥、`0` 个人用户名绝对路径、`0` 归档盘符路径；停在最终 `git commit` 前等待用户确认。

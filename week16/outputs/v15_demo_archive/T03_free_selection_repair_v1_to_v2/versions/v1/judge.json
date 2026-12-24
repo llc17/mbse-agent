@@ -1,0 +1,572 @@
+{
+  "schema_version": "v15-uav-judge-1.0",
+  "generated_at": "2026-12-24T14:14:26Z",
+  "version_id": "v1",
+  "backend": "omc",
+  "model_sha256": "5f8f77dd64594edf858c96a1626a482d10cb576bebc2e5a560d9475da9c95c68",
+  "verdict": "FAIL",
+  "task_conclusion": "标称仿真未通过：R3",
+  "credibility": {
+    "status": "PASS",
+    "max_integration_rel_err": 2.658034917567682e-15,
+    "voltage_extrapolation_warn": true,
+    "bounds_consistent": true
+  },
+  "scenarios": [
+    {
+      "scenario_id": "mission_lower",
+      "label": "标称任务（前飞功耗下界）",
+      "metrics": {
+        "propulsion": {
+          "twr": 2.2721,
+          "twr_min_dynamic": 1.7062,
+          "dynamic_thrust_ratio": 1.4798
+        },
+        "battery": {
+          "soc_end": 0.47335,
+          "v_cell_min": 3.46625,
+          "v_bus_min": 13.86501,
+          "i_pack_max_a": 29.04829
+        },
+        "esc": {
+          "i_max_a": 7.11782
+        },
+        "geometry": {
+          "tip_clearance_m": 0.08541
+        },
+        "mission": {
+          "completed": true,
+          "t_end_s": 392.1795,
+          "t_mission_end_s": 392.1795,
+          "voltage_collapsed": false
+        }
+      }
+    },
+    {
+      "scenario_id": "mission_upper",
+      "label": "标称任务（前飞功耗上界）",
+      "metrics": {
+        "propulsion": {
+          "twr": 2.2721,
+          "twr_min_dynamic": 1.5425,
+          "dynamic_thrust_ratio": 1.3955
+        },
+        "battery": {
+          "soc_end": 0.378132,
+          "v_cell_min": 3.29584,
+          "v_bus_min": 13.18335,
+          "i_pack_max_a": 45.20529
+        },
+        "esc": {
+          "i_max_a": 11.14962
+        },
+        "geometry": {
+          "tip_clearance_m": 0.08541
+        },
+        "mission": {
+          "completed": true,
+          "t_end_s": 392.1795,
+          "t_mission_end_s": 392.1795,
+          "voltage_collapsed": false
+        }
+      }
+    }
+  ],
+  "metrics_by_key": {
+    "propulsion.twr": 2.2721,
+    "propulsion.twr_min_dynamic": 1.5425,
+    "propulsion.dynamic_thrust_ratio": 1.3955,
+    "battery.soc_end": 0.37813,
+    "battery.v_cell_min": 3.29584,
+    "battery.v_bus_min": 13.18335,
+    "battery.i_pack_max_a": 45.2053,
+    "esc.i_max_a": 11.1496,
+    "geometry.tip_clearance_m": 0.08541,
+    "mission.completed": true
+  },
+  "requirements": {
+    "R1": {
+      "req_id": "R1",
+      "status": "PASS",
+      "raw_value": 2.2721,
+      "scaled_value": 2.2721,
+      "margin": 0.2721,
+      "constraint_expr": "twr >= 2.0",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 2.2721,
+          "scaled_value": 2.2721,
+          "margin": 0.2721,
+          "measured_display": "2.2721",
+          "detail": "[mission_lower] propulsion.twr=2.2721 vs (twr >= 2.0) -> PASS, margin=+0.2721",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 2.2721,
+          "scaled_value": 2.2721,
+          "margin": 0.2721,
+          "measured_display": "2.2721",
+          "detail": "[mission_upper] propulsion.twr=2.2721 vs (twr >= 2.0) -> PASS, margin=+0.2721",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] propulsion.twr=2.2721 vs (twr >= 2.0) -> PASS, margin=+0.2721",
+      "measured_display": "2.2721",
+      "breakdown": {}
+    },
+    "R2": {
+      "req_id": "R2",
+      "status": "PASS",
+      "raw_value": 0.378132,
+      "scaled_value": 0.378132,
+      "margin": 0.178132,
+      "constraint_expr": "socEnd >= 0.2",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 0.47335,
+          "scaled_value": 0.47335,
+          "margin": 0.27335,
+          "measured_display": "0.47335",
+          "detail": "[mission_lower] battery.soc_end=0.47335 vs (socEnd >= 0.2) -> PASS, margin=+0.2733",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 0.378132,
+          "scaled_value": 0.378132,
+          "margin": 0.178132,
+          "measured_display": "0.378132",
+          "detail": "[mission_upper] battery.soc_end=0.378132 vs (socEnd >= 0.2) -> PASS, margin=+0.1781",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.soc_end=0.378132 vs (socEnd >= 0.2) -> PASS, margin=+0.1781",
+      "measured_display": "0.378132",
+      "breakdown": {}
+    },
+    "R3": {
+      "req_id": "R3",
+      "status": "FAIL",
+      "raw_value": 3.29584,
+      "scaled_value": 3.29584,
+      "margin": -0.2041599999999999,
+      "constraint_expr": "vCellMin >= 3.5",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "FAIL",
+          "raw_value": 3.46625,
+          "scaled_value": 3.46625,
+          "margin": -0.03374999999999995,
+          "measured_display": "3.46625",
+          "detail": "[mission_lower] battery.v_cell_min=3.46625 vs (vCellMin >= 3.5) -> FAIL, margin=-0.03375",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "FAIL",
+          "raw_value": 3.29584,
+          "scaled_value": 3.29584,
+          "margin": -0.2041599999999999,
+          "measured_display": "3.29584",
+          "detail": "[mission_upper] battery.v_cell_min=3.29584 vs (vCellMin >= 3.5) -> FAIL, margin=-0.2042",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（0 PASS / 2 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.v_cell_min=3.29584 vs (vCellMin >= 3.5) -> FAIL, margin=-0.2042",
+      "measured_display": "3.29584",
+      "breakdown": {}
+    },
+    "R4": {
+      "req_id": "R4",
+      "status": "PASS",
+      "raw_value": 11.14962,
+      "scaled_value": 11.14962,
+      "margin": 8.85038,
+      "constraint_expr": "iEscMax <= 20.0",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 7.11782,
+          "scaled_value": 7.11782,
+          "margin": 12.88218,
+          "measured_display": "7.11782",
+          "detail": "[mission_lower] esc.i_max_a=7.11782 vs (iEscMax <= 20.0) -> PASS, margin=+12.88",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 11.14962,
+          "scaled_value": 11.14962,
+          "margin": 8.85038,
+          "measured_display": "11.1496",
+          "detail": "[mission_upper] esc.i_max_a=11.1496 vs (iEscMax <= 20.0) -> PASS, margin=+8.85",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] esc.i_max_a=11.1496 vs (iEscMax <= 20.0) -> PASS, margin=+8.85",
+      "measured_display": "11.1496",
+      "breakdown": {}
+    },
+    "R5": {
+      "req_id": "R5",
+      "status": "PASS",
+      "raw_value": 0.08541,
+      "scaled_value": 0.08541,
+      "margin": 0.08541,
+      "constraint_expr": "tipClearanceM > 0.0",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 0.08541,
+          "scaled_value": 0.08541,
+          "margin": 0.08541,
+          "measured_display": "0.08541",
+          "detail": "[mission_lower] geometry.tip_clearance_m=0.08541 vs (tipClearanceM > 0.0) -> PASS, margin=+0.08541",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 0.08541,
+          "scaled_value": 0.08541,
+          "margin": 0.08541,
+          "measured_display": "0.08541",
+          "detail": "[mission_upper] geometry.tip_clearance_m=0.08541 vs (tipClearanceM > 0.0) -> PASS, margin=+0.08541",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] geometry.tip_clearance_m=0.08541 vs (tipClearanceM > 0.0) -> PASS, margin=+0.08541",
+      "measured_display": "0.08541",
+      "breakdown": {}
+    },
+    "R6": {
+      "req_id": "R6",
+      "status": "PASS",
+      "raw_value": true,
+      "scaled_value": true,
+      "margin": null,
+      "constraint_expr": "completed == true",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": true,
+          "scaled_value": true,
+          "margin": null,
+          "measured_display": "true",
+          "detail": "[mission_lower] mission.completed=true vs (completed == true) -> PASS",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": true,
+          "scaled_value": true,
+          "margin": null,
+          "measured_display": "true",
+          "detail": "[mission_upper] mission.completed=true vs (completed == true) -> PASS",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_lower] mission.completed=true vs (completed == true) -> PASS",
+      "measured_display": "true",
+      "breakdown": {}
+    },
+    "R7": {
+      "req_id": "R7",
+      "status": "PASS",
+      "raw_value": 1.3955,
+      "scaled_value": 1.3955,
+      "margin": 0.39549999999999996,
+      "constraint_expr": "dynThrustRatio >= 1.0",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 1.4798,
+          "scaled_value": 1.4798,
+          "margin": 0.4798,
+          "measured_display": "1.4798",
+          "detail": "[mission_lower] propulsion.dynamic_thrust_ratio=1.4798 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.4798",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 1.3955,
+          "scaled_value": 1.3955,
+          "margin": 0.39549999999999996,
+          "measured_display": "1.3955",
+          "detail": "[mission_upper] propulsion.dynamic_thrust_ratio=1.3955 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.3955",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] propulsion.dynamic_thrust_ratio=1.3955 vs (dynThrustRatio >= 1.0) -> PASS, margin=+0.3955",
+      "measured_display": "1.3955",
+      "breakdown": {}
+    },
+    "R8": {
+      "req_id": "R8",
+      "status": "PASS",
+      "raw_value": 45.20529,
+      "scaled_value": 45.20529,
+      "margin": 14.794710000000002,
+      "constraint_expr": "iPackMax <= 60.0",
+      "scenario_results": {
+        "mission_lower": {
+          "scenario_id": "mission_lower",
+          "label": "标称任务（前飞功耗下界）",
+          "status": "PASS",
+          "raw_value": 29.04829,
+          "scaled_value": 29.04829,
+          "margin": 30.95171,
+          "measured_display": "29.0483",
+          "detail": "[mission_lower] battery.i_pack_max_a=29.0483 vs (iPackMax <= 60.0) -> PASS, margin=+30.95",
+          "breakdown": {}
+        },
+        "mission_upper": {
+          "scenario_id": "mission_upper",
+          "label": "标称任务（前飞功耗上界）",
+          "status": "PASS",
+          "raw_value": 45.20529,
+          "scaled_value": 45.20529,
+          "margin": 14.794710000000002,
+          "measured_display": "45.2053",
+          "detail": "[mission_upper] battery.i_pack_max_a=45.2053 vs (iPackMax <= 60.0) -> PASS, margin=+14.79",
+          "breakdown": {}
+        }
+      },
+      "detail": "多工况木桶汇总（2 PASS / 0 FAIL / 0 NOT_RUN）：最差工况 [mission_upper] battery.i_pack_max_a=45.2053 vs (iPackMax <= 60.0) -> PASS, margin=+14.79",
+      "measured_display": "45.2053",
+      "breakdown": {}
+    }
+  },
+  "cda_sensitivity": {
+    "cda_minus20_verdict": "FAIL",
+    "cda_plus20_verdict": "FAIL",
+    "cda_plus20_sensitive": false,
+    "cda_minus20_soc_end": 0.399705,
+    "cda_plus20_soc_end": 0.354844,
+    "cda_minus20_v_cell_min": 3.33852,
+    "cda_plus20_v_cell_min": 3.25036
+  },
+  "details": {
+    "model_sha256": "5f8f77dd64594edf858c96a1626a482d10cb576bebc2e5a560d9475da9c95c68",
+    "backend": "omc",
+    "compile_info": {
+      "cache_hit": true,
+      "cache_dir": "results/omc-work/uav_tpl_062ba0b0f720",
+      "template_sha256": "062ba0b0f7206b82ea964b689911d3673dc4f80e076edca366fe42390f1983e3",
+      "exe_path": "results/omc-work/uav_tpl_062ba0b0f720/MultirotorMissionProbe.exe"
+    },
+    "derived_summary": {
+      "kit_id": "kit_4s_10in_light",
+      "battery_id": "gens_ace_4s_5000mah_45c",
+      "rotor_config": "X4",
+      "n_rotors": 4,
+      "wheelbase_m": 0.48,
+      "tip_clearance_m": 0.08541,
+      "m_total_kg": 2.345,
+      "twr_static": 2.2721,
+      "redlines": {
+        "min_twr": 2.0,
+        "min_soc_end": 0.2,
+        "v_cutoff_cell_v": 3.5,
+        "r3_threshold_v": 3.5,
+        "r4_threshold_a": 20.0,
+        "i_esc_max_a": 20.0,
+        "i_bat_max_a": 60.0,
+        "r7_threshold": 1.0,
+        "r8_threshold_a": 60.0,
+        "min_dynamic_thrust_ratio": 1.0
+      }
+    },
+    "all_scenarios": {
+      "mission_lower": {
+        "scenario_id": "mission_lower",
+        "solver": "omc",
+        "t_mission_end_s": 392.1795,
+        "t_end_s": 392.1795,
+        "mission_completed": true,
+        "soc_end": 0.47335,
+        "v_bus_min_v": 13.86501,
+        "v_cell_min_v": 3.46625,
+        "v_oc_min_v": 15.31736,
+        "i_pack_max_a": 29.04829,
+        "i_esc_max_a": 7.11782,
+        "p_load_max_w": 402.755,
+        "t_motor_max_n": 6.6285,
+        "t_max_avail_min_n": 9.809,
+        "twr_static": 2.2721,
+        "twr_min_dynamic": 1.7062,
+        "thrust_margin_min": 1.4798,
+        "dynamic_thrust_ratio": 1.4798,
+        "tip_clearance_m": 0.08541,
+        "e_ocv_wh": 39.8798,
+        "e_load_wh": 37.0015,
+        "e_int_wh": 2.8783,
+        "flags": {
+          "voltage_collapsed": false,
+          "thrust_saturated": false,
+          "esc_overcurrent": false,
+          "undervoltage": true,
+          "c_rate_exceeded": false,
+          "soc_low": false,
+          "mission_incomplete": false
+        },
+        "voltage_extrapolation_warn": false,
+        "integration_self_check": {
+          "energy_balance_rel_err": 1.0135951361653604e-15,
+          "pload_energy_rel_err": 0.0,
+          "coulomb_rel_err": 8.079268813688614e-16,
+          "ok": true
+        }
+      },
+      "mission_upper": {
+        "scenario_id": "mission_upper",
+        "solver": "omc",
+        "t_mission_end_s": 392.1795,
+        "t_end_s": 392.1795,
+        "mission_completed": true,
+        "soc_end": 0.378132,
+        "v_bus_min_v": 13.18335,
+        "v_cell_min_v": 3.29584,
+        "v_oc_min_v": 15.17376,
+        "i_pack_max_a": 45.20529,
+        "i_esc_max_a": 11.14962,
+        "p_load_max_w": 597.692,
+        "t_motor_max_n": 6.6285,
+        "t_max_avail_min_n": 8.8682,
+        "twr_static": 2.2721,
+        "twr_min_dynamic": 1.5425,
+        "thrust_margin_min": 1.3955,
+        "dynamic_thrust_ratio": 1.3955,
+        "tip_clearance_m": 0.08541,
+        "e_ocv_wh": 46.7738,
+        "e_load_wh": 42.6252,
+        "e_int_wh": 4.1485,
+        "flags": {
+          "voltage_collapsed": false,
+          "thrust_saturated": false,
+          "esc_overcurrent": false,
+          "undervoltage": true,
+          "c_rate_exceeded": false,
+          "soc_low": false,
+          "mission_incomplete": false
+        },
+        "voltage_extrapolation_warn": true,
+        "integration_self_check": {
+          "energy_balance_rel_err": 0.0,
+          "pload_energy_rel_err": 1.3276352274451064e-15,
+          "coulomb_rel_err": 1.3684396636220774e-15,
+          "ok": true
+        }
+      },
+      "cda_minus20": {
+        "scenario_id": "cda_minus20",
+        "solver": "omc",
+        "t_mission_end_s": 392.1795,
+        "t_end_s": 392.1795,
+        "mission_completed": true,
+        "soc_end": 0.399705,
+        "v_bus_min_v": 13.3541,
+        "v_cell_min_v": 3.33852,
+        "v_oc_min_v": 15.19965,
+        "i_pack_max_a": 42.05096,
+        "i_esc_max_a": 10.36297,
+        "p_load_max_w": 562.97,
+        "t_motor_max_n": 6.6285,
+        "t_max_avail_min_n": 9.0994,
+        "twr_static": 2.2721,
+        "twr_min_dynamic": 1.5827,
+        "thrust_margin_min": 1.4518,
+        "dynamic_thrust_ratio": 1.4518,
+        "tip_clearance_m": 0.08541,
+        "e_ocv_wh": 45.2175,
+        "e_load_wh": 41.3968,
+        "e_int_wh": 3.8207,
+        "flags": {
+          "voltage_collapsed": false,
+          "thrust_saturated": false,
+          "esc_overcurrent": false,
+          "undervoltage": true,
+          "c_rate_exceeded": false,
+          "soc_low": false,
+          "mission_incomplete": false
+        },
+        "voltage_extrapolation_warn": true,
+        "integration_self_check": {
+          "energy_balance_rel_err": 1.0727347563644137e-15,
+          "pload_energy_rel_err": 5.858705008551914e-16,
+          "coulomb_rel_err": 2.658034917567682e-15,
+          "ok": true
+        }
+      },
+      "cda_plus20": {
+        "scenario_id": "cda_plus20",
+        "solver": "omc",
+        "t_mission_end_s": 392.1795,
+        "t_end_s": 392.1795,
+        "mission_completed": true,
+        "soc_end": 0.354844,
+        "v_bus_min_v": 13.00144,
+        "v_cell_min_v": 3.25036,
+        "v_oc_min_v": 15.14581,
+        "i_pack_max_a": 48.56746,
+        "i_esc_max_a": 11.98804,
+        "p_load_max_w": 633.51,
+        "t_motor_max_n": 6.6285,
+        "t_max_avail_min_n": 8.6252,
+        "twr_static": 2.2721,
+        "twr_min_dynamic": 1.5003,
+        "thrust_margin_min": 1.3286,
+        "dynamic_thrust_ratio": 1.3286,
+        "tip_clearance_m": 0.08541,
+        "e_ocv_wh": 48.4506,
+        "e_load_wh": 43.9218,
+        "e_int_wh": 4.5288,
+        "flags": {
+          "voltage_collapsed": false,
+          "thrust_saturated": false,
+          "esc_overcurrent": false,
+          "undervoltage": true,
+          "c_rate_exceeded": false,
+          "soc_low": false,
+          "mission_incomplete": false
+        },
+        "voltage_extrapolation_warn": true,
+        "integration_self_check": {
+          "energy_balance_rel_err": 5.005755767885244e-16,
+          "pload_energy_rel_err": 7.362532904680245e-16,
+          "coulomb_rel_err": 0.0,
+          "ok": true
+        }
+      }
+    }
+  }
+}

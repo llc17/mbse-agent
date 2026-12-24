@@ -1,0 +1,97 @@
+{
+  "schema_version": "v15-m3-sanitized-llm-audit-1.0",
+  "task_id": "T06",
+  "arm": "v15_agent",
+  "round_tag": "repair_1",
+  "phase": "repair",
+  "slot_id": "slot-0001",
+  "request": {
+    "provider": {
+      "provider_name": "deepseek",
+      "base_url": "https://api.deepseek.com",
+      "endpoint_url": "https://api.deepseek.com/chat/completions",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-flash",
+      "thinking_type": "enabled",
+      "reasoning_effort": "max",
+      "max_tokens": 393216,
+      "idle_timeout_s": 120.0,
+      "wall_timeout_s": 1800.0,
+      "connect_timeout_s": 30.0,
+      "temperature": null,
+      "stream": true
+    },
+    "url": "https://api.deepseek.com/chat/completions",
+    "headers": {
+      "Authorization": "Bearer [REDACTED_API_KEY]",
+      "Content-Type": "application/json"
+    },
+    "request_sha256": "2c93e82abb08c9dd4ad09a9cb4f7c33c674a7130dbcf91c334f6d486acc5ecbf",
+    "estimated_input_tokens": 6171,
+    "reserved_output_tokens": 393216,
+    "payload": {
+      "model": "deepseek-flash",
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 V15 多旋翼任务无人机 MBSE 系统工程选型与物理闭环修复专家。\n硬性规则（必须 100% 遵守）：\n1. 你只能从给定的只读标准配件菜单中选用 kit_id、battery_id 与对称旋翼构型 rotor_config（仅限 X4 或 X6），严禁编造菜单外的 ID 或篡改器件额定参数。\n2. 严禁修改任何安全红线（min_twr / min_soc_end / v_cutoff_cell_v）。\n3. 严禁输出 wheelbase_m 字段（对角轴距由系统根据所选套件与旋翼构型确定性推导，避免几何干涉与 L0 机架失步）。\n4. 电池电芯串数（cells）必须与动力套件 rated_cells、电调与分电板电压窗匹配；多轴满油峰值电流与悬停电流必须满足电调、电池 C 倍率及分电板接口要求。\n5. 巡航速度治理：若任务声明巡航速度为“用户已显式锁定”，则严禁修改 cruise_speed_mps 也严禁使用 adjust_cruise_speed；若声明为“留空可自由设计”，则可在 [2.0, 18.0] m/s 内合理选型或降速修复。\n6. 若任务在当前全菜单下物理上确实无法满足 R1-R8 需求，可输出 action='stop_infeasible'。\n7. 最终回答必须是且仅是一个合法 JSON 对象（不要输出额外散文或多余字段），严格符合给定 JSON Schema。"
+        },
+        {
+          "role": "user",
+          "content": "## 任务目标（有限轮自主修复 · 第 1/3 轮）\n当前方案未通过动态仿真或前置校验。请根据下方定量物理诊断指标与历史尝试摘要，提出一个新的非重复修复方案。\n\n### 任务参数（A 区与红线，严禁更改）\n{\n  \"payload_mass_kg\": 4.65,\n  \"range_oneway_m\": 1500.0,\n  \"cruise_alt_m\": 30.0,\n  \"target_hover_s\": 180.0,\n  \"cruise_speed_mps\": 11.0,\n  \"min_twr\": 1.5,\n  \"min_soc_end\": 0.15,\n  \"v_cutoff_cell_v\": 3.3\n}\n\n### 任务自然语言说明（若含硬约束必须严格遵守）\n重载测绘吊舱快反任务：用户预填了 6S 18 寸 X4 + 10000mAh 方案（载荷 4.65 kg，单程 1500 m，高度 30 m，悬停 180 s，巡航速度锁定 11.0 m/s 不得修改，红线 TWR >= 1.50 / SOC >= 15% / V_cell >= 3.30 V）。注意保持跨单机电流与脉冲接口合法，若动态仿真失败请修复至全部 R1-R8 达标。\n\n### 巡航速度约束\n12 格表已显式锁定巡航速度为 11.00 m/s，严禁更改巡航速度且禁止使用 adjust_cruise_speed。\n\n### 当前方案定量诊断（脱剧透白名单视图）\n{\n  \"root_cause_code\": \"THRUST_SATURATED\",\n  \"verdict\": \"FAIL\",\n  \"failed_requirements\": [\n    \"R7\"\n  ],\n  \"current_config\": {\n    \"rotor_config\": \"X4\",\n    \"kit_id\": \"kit_6s_18in_heavy\",\n    \"battery_id\": \"tattu_plus_6s_10000mah_25c\",\n    \"cruise_speed_mps\": 11.0,\n    \"m_total_kg\": 8.739,\n    \"wheelbase_m\": 0.8\n  },\n  \"deficits\": {\n    \"twr_gap\": -0.0118,\n    \"dynamic_thrust_ratio_gap\": 0.0397,\n    \"thrust_saturated\": true,\n    \"soc_gap_pct\": -7.95,\n    \"v_cell_gap_v\": -0.1231,\n    \"esc_current_excess_a\": -41.098,\n    \"pack_current_excess_a\": -4.005,\n    \"c_rate_exceeded\": false,\n    \"tip_clearance_m\": 0.10849,\n    \"mission_completed\": true,\n    \"voltage_collapsed\": false\n  },\n  \"metrics_summary\": {\n    \"propulsion.twr\": 1.5118,\n    \"propulsion.dynamic_thrust_ratio\": 0.9603,\n    \"battery.soc_end\": 0.22952,\n    \"battery.v_cell_min\": 3.42314,\n    \"battery.v_bus_min\": 20.53887,\n    \"battery.i_pack_max_a\": 75.995,\n    \"esc.i_max_a\": 18.9023,\n    \"geometry.tip_clearance_m\": 0.10849,\n    \"mission.completed\": true\n  },\n  \"requirements_r1_to_r8\": {\n    \"R1\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 0.011800000000000033,\n      \"constraint_expr\": \"twr >= 1.5\"\n    },\n    \"R2\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 0.079518,\n      \"constraint_expr\": \"socEnd >= 0.15\"\n    },\n    \"R3\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 0.12314000000000025,\n      \"constraint_expr\": \"vCellMin >= 3.3\"\n    },\n    \"R4\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 41.09769,\n      \"constraint_expr\": \"iEscMax <= 60.0\"\n    },\n    \"R5\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 0.10849,\n      \"constraint_expr\": \"tipClearanceM > 0.0\"\n    },\n    \"R6\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": null,\n      \"constraint_expr\": \"completed == true\"\n    },\n    \"R7\": {\n      \"status\": \"FAIL\",\n      \"measured_value\": null,\n      \"margin\": -0.03969999999999996,\n      \"constraint_expr\": \"dynThrustRatio >= 1.0\"\n    },\n    \"R8\": {\n      \"status\": \"PASS\",\n      \"measured_value\": null,\n      \"margin\": 4.005020000000002,\n      \"constraint_expr\": \"iPackMax <= 80.0\"\n    }\n  },\n  \"cda_plus20_sensitive\": false,\n  \"attempt_history\": [\n    {\n      \"round_idx\": 0,\n      \"outcome\": \"FAIL\",\n      \"root_cause_code\": \"THRUST_SATURATED\",\n      \"error_code\": \"\",\n      \"error_message\": \"\",\n      \"proposed_config\": {\n        \"rotor_config\": \"X4\",\n        \"kit_id\": \"kit_6s_18in_heavy\",\n        \"battery_id\": \"tattu_plus_6s_10000mah_25c\",\n        \"cruise_speed_mps\": 11.0\n      },\n      \"key_metrics\": {\n        \"twr\": 1.5118,\n        \"dynamic_thrust_ratio\": 0.9603,\n        \"soc_end\": 0.22952,\n        \"v_cell_min\": 3.42314,\n        \"i_esc_max_a\": 18.9023,\n        \"i_pack_max_a\": 75.995,\n        \"mission_completed\": true\n      }\n    }\n  ]\n}\n\n### 只读标准配件菜单（统一精简视图）\n{\n  \"schema_version\": \"v15-uav-compact-menu-1.0\",\n  \"frozen_l0_sha256\": \"94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9\",\n  \"allowed_rotor_configs\": [\n    \"X4\",\n    \"X6\"\n  ],\n  \"kits\": [\n    {\n      \"kit_id\": \"kit_4s_10in_light\",\n      \"tier_rank\": 1,\n      \"label\": \"档位 1 · 4S 10寸轻载巡检套件 (2216 920KV + 1045 + 20A ESC)\",\n      \"rated_cells\": 4,\n      \"l1_coverage\": \"motor_prop_esc_pdb_L1_airframe_benchmark_S500V2\",\n      \"motor\": {\n        \"model\": \"T-Motor / Ligpower AIR2216II-KV920\",\n        \"v_ref_v\": 16.0,\n        \"t_max_ref_n\": 13.062,\n        \"i_max_ref_a\": 16.37,\n        \"mass_kg\": 0.064,\n        \"origin_level\": \"L1\"\n      },\n      \"propeller\": {\n        \"model\": \"T1045 (10x4.5 inch Nylon+Glass fiber)\",\n        \"diameter_m\": 0.254,\n        \"mass_kg\": 0.013,\n        \"origin_level\": \"L1\"\n      },\n      \"esc\": {\n        \"cont_current_max_a\": 20.0,\n        \"burst_current_max_a\": 30.0,\n        \"cells_min\": 2,\n        \"cells_max\": 4,\n        \"mass_kg\": 0.021,\n        \"origin_level\": \"L1\"\n      },\n      \"pdb\": {\n        \"cont_current_max_a\": 60.0,\n        \"burst_current_max_a\": 100.0,\n        \"cells_min\": 2,\n        \"cells_max\": 6,\n        \"mass_kg\": 0.045,\n        \"origin_level\": \"L1\"\n      },\n      \"recommended_wheelbase_m\": {\n        \"X4\": 0.48,\n        \"X6\": 0.6\n      }\n    },\n    {\n      \"kit_id\": \"kit_6s_15in_medium\",\n      \"tier_rank\": 2,\n      \"label\": \"档位 2 · 6S 15寸中载行业套件 (T-Motor MN4014 KV330 + 15x5 CF + 40A ESC)\",\n      \"rated_cells\": 6,\n      \"l1_coverage\": \"motor_prop_thrust_curve_L1_esc_pdb_prop_mass_L0\",\n      \"motor\": {\n        \"model\": \"T-Motor MN4014 KV330 (Navigator Series, Report NO. MN.00026)\",\n        \"v_ref_v\": 22.2,\n        \"t_max_ref_n\": 18.829,\n        \"i_max_ref_a\": 11.9,\n        \"mass_kg\": 0.171,\n        \"origin_level\": \"L1\"\n      },\n      \"propeller\": {\n        \"model\": \"T-MOTOR 15*5CF (15x5 inch Carbon Fiber)\",\n        \"diameter_m\": 0.381,\n        \"mass_kg\": 0.025,\n        \"origin_level\": \"L1\"\n      },\n      \"esc\": {\n        \"cont_current_max_a\": 40.0,\n        \"burst_current_max_a\": 60.0,\n        \"cells_min\": 3,\n        \"cells_max\": 6,\n        \"mass_kg\": 0.04,\n        \"origin_level\": \"L0\"\n      },\n      \"pdb\": {\n        \"cont_current_max_a\": 120.0,\n        \"burst_current_max_a\": 180.0,\n        \"cells_min\": 3,\n        \"cells_max\": 6,\n        \"mass_kg\": 0.065,\n        \"origin_level\": \"L0\"\n      },\n      \"recommended_wheelbase_m\": {\n        \"X4\": 0.68,\n        \"X6\": 0.9\n      }\n    },\n    {\n      \"kit_id\": \"kit_6s_18in_heavy\",\n      \"tier_rank\": 3,\n      \"label\": \"档位 3 · 6S 18寸重载行业套件 (T-Motor U7 V2.0 KV280 + P18x6.1 CF + FLAME 70A LV 60A ESC)\",\n      \"rated_cells\": 6,\n      \"l1_coverage\": \"motor_prop_esc_L1_pdb_airframe_L0\",\n      \"motor\": {\n        \"model\": \"T-Motor / Ligpower U7 V2.0 KV280\",\n        \"v_ref_v\": 24.0,\n        \"t_max_ref_n\": 32.391,\n        \"i_max_ref_a\": 20.5,\n        \"mass_kg\": 0.317,\n        \"origin_level\": \"L1\"\n      },\n      \"propeller\": {\n        \"model\": \"T-MOTOR P18*6.1 CF (18x6.1 inch Polished Carbon Fiber)\",\n        \"diameter_m\": 0.4572,\n        \"mass_kg\": 0.0315,\n        \"origin_level\": \"L1\"\n      },\n      \"esc\": {\n        \"cont_current_max_a\": 60.0,\n        \"burst_current_max_a\": 80.0,\n        \"cells_min\": 4,\n        \"cells_max\": 6,\n        \"mass_kg\": 0.055,\n        \"origin_level\": \"L1\"\n      },\n      \"pdb\": {\n        \"cont_current_max_a\": 160.0,\n        \"burst_current_max_a\": 240.0,\n        \"cells_min\": 3,\n        \"cells_max\": 6,\n        \"mass_kg\": 0.085,\n        \"origin_level\": \"L0\"\n      },\n      \"recommended_wheelbase_m\": {\n        \"X4\": 0.8,\n        \"X6\": 1.1\n      }\n    }\n  ],\n  \"batteries\": [\n    {\n      \"battery_id\": \"tattu_4s_3700mah_45c\",\n      \"label\": \"Tattu 3700mAh 4S 45C 14.8V LiPo (XT60 / UAV Classic)\",\n      \"chemistry\": \"LiPo\",\n      \"cells\": 4,\n      \"nominal_voltage_v\": 14.8,\n      \"capacity_ah\": 3.7,\n      \"energy_wh\": 54.76,\n      \"cont_c_rate\": 45.0,\n      \"max_cont_current_a\": null,\n      \"max_pulse_current_a\": null,\n      \"mass_kg\": 0.361,\n      \"r_pack_ohm\": 0.06,\n      \"r_pack_origin_level\": \"L0\",\n      \"origin_level\": \"L1\"\n    },\n    {\n      \"battery_id\": \"gens_ace_4s_5000mah_45c\",\n      \"label\": \"Gens ace 5000mAh 4S 45C 14.8V LiPo (Deans/Air Classic)\",\n      \"chemistry\": \"LiPo\",\n      \"cells\": 4,\n      \"nominal_voltage_v\": 14.8,\n      \"capacity_ah\": 5.0,\n      \"energy_wh\": 74.0,\n      \"cont_c_rate\": 45.0,\n      \"max_cont_current_a\": null,\n      \"max_pulse_current_a\": null,\n      \"mass_kg\": 0.48,\n      \"r_pack_ohm\": 0.05,\n      \"r_pack_origin_level\": \"L0\",\n      \"origin_level\": \"L1\"\n    },\n    {\n      \"battery_id\": \"tattu_plus_6s_10000mah_25c\",\n      \"label\": \"Tattu Plus 10000mAh 6S 25C 22.2V LiPo (AS150+XT150)\",\n      \"chemistry\": \"LiPo\",\n      \"cells\": 6,\n      \"nominal_voltage_v\": 22.2,\n      \"capacity_ah\": 10.0,\n      \"energy_wh\": 222.0,\n      \"cont_c_rate\": 25.0,\n      \"max_cont_current_a\": 80.0,\n      \"max_pulse_current_a\": 120.0,\n      \"mass_kg\": 1.517,\n      \"r_pack_ohm\": 0.03,\n      \"r_pack_origin_level\": \"L0\",\n      \"origin_level\": \"L1\"\n    },\n    {\n      \"battery_id\": \"tattu_6s_16000mah_30c\",\n      \"label\": \"Tattu 16000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)\",\n      \"chemistry\": \"LiPo\",\n      \"cells\": 6,\n      \"nominal_voltage_v\": 22.2,\n      \"capacity_ah\": 16.0,\n      \"energy_wh\": 355.2,\n      \"cont_c_rate\": 30.0,\n      \"max_cont_current_a\": 60.0,\n      \"max_pulse_current_a\": 90.0,\n      \"mass_kg\": 1.988,\n      \"r_pack_ohm\": 0.021,\n      \"r_pack_origin_level\": \"L0\",\n      \"origin_level\": \"L1\"\n    },\n    {\n      \"battery_id\": \"tattu_6s_22000mah_30c\",\n      \"label\": \"Tattu 22000mAh 6S 30C 22.2V LiPo (XT90-S / UAV Classic)\",\n      \"chemistry\": \"LiPo\",\n      \"cells\": 6,\n      \"nominal_voltage_v\": 22.2,\n      \"capacity_ah\": 22.0,\n      \"energy_wh\": 488.4,\n      \"cont_c_rate\": 30.0,\n      \"max_cont_current_a\": 100.0,\n      \"max_pulse_current_a\": 130.0,\n      \"mass_kg\": 2.46,\n      \"r_pack_ohm\": 0.021,\n      \"r_pack_origin_level\": \"L0\",\n      \"origin_level\": \"L1\"\n    }\n  ],\n  \"l0_airframe_and_avionics\": {\n    \"airframe_origin\": \"L0_m2_parametric_airframe_family\",\n    \"ref_wheelbase_m\": 0.48,\n    \"center_mass_ref_kg\": 0.21,\n    \"arm_mass_per_m_kg\": 0.1875,\n    \"cd_a_ref_m2\": 0.06,\n    \"fc_mass_kg\": 0.088,\n    \"avionics_power_w\": 8.0,\n    \"wheelbase_rule\": \"由系统按 kit_id + rotor_config 自动推导推荐安全轴距，LLM 禁止输出 wheelbase_m。\"\n  },\n  \"requirements_r1_to_r8\": {\n    \"R1\": \"满电静态推重比 >= min_twr\",\n    \"R2\": \"标称上下界最严落地剩余电量 SOC >= min_soc_end\",\n    \"R3\": \"全程单节最低负载端压 V_cell_min >= v_cutoff_cell_v（含内阻压降）\",\n    \"R4\": \"单路电调峰值电流 <= esc.cont_current_max_a\",\n    \"R5\": \"相邻桨尖安全间隙 > 0 m\",\n    \"R6\": \"全程完成任务且无电压崩溃（mission.completed == true）\",\n    \"R7\": \"动态推力裕度 >= 1.0（满压降下不发生推力饱和）\",\n    \"R8\": \"整包母线峰值电流 <= min(pdb.cont_current_max_a, battery.capacity_ah*cont_c_rate, battery.max_cont_current_a)\"\n  }\n}\n\n### 允许输出的 JSON Schema\n{\n  \"type\": \"object\",\n  \"description\": \"M3 LLM 受控选型/修复决策载荷：严禁输出 wheelbase_m 与红线字段（min_twr/min_soc_end/v_cutoff_cell_v）。巡航速度已由用户锁定为 11.0 m/s，禁止修改。\",\n  \"required\": [\n    \"action\",\n    \"rationale\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"action\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"apply_design_decision\",\n        \"switch_kit\",\n        \"switch_rotor_config\",\n        \"stop_infeasible\"\n      ]\n    },\n    \"rotor_config\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"X4\",\n        \"X6\"\n      ]\n    },\n    \"kit_id\": {\n      \"type\": \"string\"\n    },\n    \"battery_id\": {\n      \"type\": \"string\"\n    },\n    \"rationale\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n\n请直接输出单个合法 JSON 对象（严禁重复历史已试配置，严禁输出 wheelbase_m 或红线字段）。"
+        }
+      ],
+      "max_tokens": 393216,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "thinking": {
+        "type": "enabled"
+      },
+      "reasoning_effort": "max"
+    }
+  },
+  "response": {
+    "http_status": 200,
+    "model": "deepseek-flash",
+    "finish_reason": "stop",
+    "content": "{\n  \"action\": \"apply_design_decision\",\n  \"rotor_config\": \"X6\",\n  \"kit_id\": \"kit_6s_18in_heavy\",\n  \"battery_id\": \"tattu_6s_22000mah_30c\",\n  \"rationale\": \"针对 R7 动态推力饱和（0.9603<1.0），保留 18 寸重载套件并改为 X6 六旋翼，同时换装 6S 22000mAh 30C 电池：六桨将总额定推力由 4×32.391 N 提升至 6×32.391 N，并显著降低单电机负载与动态饱和风险；22000mAh 电池具备 100A 持续电流上限与更低内阻，可覆盖六旋翼峰值母线电流并改善 SOC 与最低端压裕度。增重后静态推重比仍明显高于下限，X6 桨尖间隙为正，单 ESC 电流与整包电流均在合法窗口内。\"\n}",
+    "reasoning_content_omitted": true,
+    "reasoning_content_chars": 37552,
+    "elapsed_s": 53.9078,
+    "response_sha256": "29157e89b0c44c88404c920c8f2b25d56735e8a59c75869783a962f52260ebf2"
+  },
+  "usage": {
+    "raw_usage": {
+      "prompt_tokens": 4749,
+      "completion_tokens": 11902,
+      "total_tokens": 16651,
+      "prompt_tokens_details": {
+        "cached_tokens": 256
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 11676,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 256,
+      "prompt_cache_miss_tokens": 4493
+    },
+    "input_tokens": 4749,
+    "output_tokens": 11902,
+    "reasoning_tokens": 11676,
+    "prompt_cache_hit_tokens": 256,
+    "prompt_cache_miss_tokens": 4493,
+    "actual_cost_usd": "0.0157071",
+    "receipt": {
+      "slot_id": "slot-0001",
+      "http_status": 200,
+      "request_sha256": "2c93e82abb08c9dd4ad09a9cb4f7c33c674a7130dbcf91c334f6d486acc5ecbf",
+      "response_sha256": "29157e89b0c44c88404c920c8f2b25d56735e8a59c75869783a962f52260ebf2",
+      "input_tokens": 4749,
+      "output_tokens": 11902,
+      "actual_cost_usd": "0.0157071",
+      "finished_utc": "2026-12-24T13:50:58.432098+00:00"
+    }
+  }
+}

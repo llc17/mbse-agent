@@ -1,0 +1,32 @@
+{
+  "schema_version": "v15-uav-version-meta-1.0",
+  "version_id": "v2",
+  "parent_version": "v1",
+  "created_at": "2026-12-24T14:18:25Z",
+  "reason": "apply_design_decision:battery:tattu_plus_6s_10000mah_25c->tattu_6s_22000mah_30c,rotor:X4->X6,wheelbase:0.800->1.100",
+  "sysml_sha256": "982265a2f5faf02f442bd193ea7f3493fc7341b3aaf8059c22fafe88bbca9bbb",
+  "preserved_overrides": {},
+  "dropped_overrides": {},
+  "action": "apply_design_decision",
+  "rationale": "针对 R7 动态推力饱和（0.9603<1.0），保留 18 寸重载套件并改为 X6 六旋翼，同时换装 6S 22000mAh 30C 电池：六桨将总额定推力由 4×32.391 N 提升至 6×32.391 N，并显著降低单电机负载与动态饱和风险；22000mAh 电池具备 100A 持续电流上限与更低内阻，可覆盖六旋翼峰值母线电流并改善 SOC 与最低端压裕度。增重后静态推重比仍明显高于下限，X6 桨尖间隙为正，单 ESC 电流与整包电流均在合法窗口内。",
+  "changed_fields": [
+    "battery:tattu_plus_6s_10000mah_25c->tattu_6s_22000mah_30c",
+    "rotor:X4->X6",
+    "wheelbase:0.800->1.100"
+  ],
+  "previous": {
+    "kit_id": "kit_6s_18in_heavy",
+    "battery_id": "tattu_plus_6s_10000mah_25c",
+    "rotor_config": "X4",
+    "cruise_speed_mps": 11.0,
+    "wheelbase_m": 0.8
+  },
+  "current": {
+    "kit_id": "kit_6s_18in_heavy",
+    "battery_id": "tattu_6s_22000mah_30c",
+    "rotor_config": "X6",
+    "cruise_speed_mps": 11.0,
+    "wheelbase_m": 1.1
+  },
+  "parse_mode": "SLL"
+}

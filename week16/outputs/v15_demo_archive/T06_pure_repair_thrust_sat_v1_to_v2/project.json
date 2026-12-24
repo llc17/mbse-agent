@@ -1,0 +1,16 @@
+{
+  "schema_version": "v15.project.v1",
+  "domain": "multirotor_uav",
+  "pack_version": "1.0.0",
+  "created_at": "2026-12-24T14:18:11.087496+00:00",
+  "project_name": "T06_pure_repair_thrust_sat_v1_to_v2",
+  "metadata": {
+    "source_template": "无人机任务简表.xlsx",
+    "current_version": "v2",
+    "frozen_l0_sha256": "94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9",
+    "last_built_sysml_sha256": "6b1940831de95d88271a9813cc376bb8d4b47089108f72a8301db23079e5c000",
+    "last_version_reason": "apply_design_decision:battery:tattu_plus_6s_10000mah_25c->tattu_6s_22000mah_30c,rotor:X4->X6,wheelbase:0.800->1.100",
+    "archived_from": "results/m3_eval/runs/T06/v15_agent",
+    "readonly_demo": true
+  }
+}
