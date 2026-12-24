@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import time
 from typing import Any
+import uuid
 
 from mbse_core.eids.judge_eval import ScenarioJudgeInput, evaluate_requirements
 from mbse_core.runtime.omc_runner import (
@@ -33,11 +34,8 @@ from mbse_core.runtime.omc_runner import (
     run_override_batch,
 )
 from mbse_core.runtime.project_store import assert_writable_project_dir
-from mbse_core.sysml.generic_extractor import extract_generic_ir
-from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
 
 from .catalog import LoadedCatalog, load_catalog
-from .derivation import derive_from_sysml_ir
 from .modelica_gen import (
     MODELICA_CLASS_NAME,
     TEMPLATE_MO_PATH,
@@ -45,7 +43,10 @@ from .modelica_gen import (
     get_template_mo_text_and_sha256,
 )
 from .reference_solver import downsample_series, mission_duration, simulate_mission_rk4
-from .versions import current_version_id, sync_sim_artifacts_to_current_version
+from .versions import (
+    ensure_current_version_matches_sysml,
+    sync_sim_artifacts_to_current_version,
+)
 
 FLIGHT_SVG_FILENAME = "flight_profile.svg"
 TRAJECTORY_JSON_FILENAME = "trajectory.json"
@@ -230,30 +231,66 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
-def _read_compile_lock_info(lock_path: Path) -> tuple[int | None, float]:
-    """Read ``(owner_pid_or_none, age_seconds)`` from ``.compile.lock``."""
+def _read_compile_lock_record(
+    lock_path: Path,
+) -> tuple[int | None, float, str, str, tuple[int, int, int] | None]:
+    """Read ``(pid, age_s, token, raw_text, stat_sig)`` from ``.compile.lock``."""
     now = time.time()
     try:
         st = lock_path.stat()
+        stat_sig = (int(st.st_ino), int(st.st_mtime_ns), int(st.st_size))
         mtime_age = max(0.0, now - st.st_mtime)
         raw = lock_path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
-        return None, 0.0
+        return None, 0.0, "", "", None
     if not raw:
-        return None, mtime_age
+        return None, mtime_age, "", "", stat_sig
     if raw.startswith("{"):
         try:
             data = json.loads(raw)
             pid = int(data.get("pid")) if data.get("pid") is not None else None
             created = float(data.get("created_at", st.st_mtime))
-            return pid, max(0.0, now - created)
+            token = str(data.get("token") or "")
+            return pid, max(0.0, now - created), token, raw, stat_sig
         except (ValueError, TypeError):
-            return None, mtime_age
+            return None, mtime_age, "", raw, stat_sig
     first_line = raw.splitlines()[0].strip()
     try:
-        return int(first_line), mtime_age
+        return int(first_line), mtime_age, "", raw, stat_sig
     except ValueError:
-        return None, mtime_age
+        return None, mtime_age, "", raw, stat_sig
+
+
+def _read_compile_lock_info(lock_path: Path) -> tuple[int | None, float]:
+    """Read ``(owner_pid_or_none, age_seconds)`` from ``.compile.lock``."""
+    pid, age_s, _tok, _raw, _sig = _read_compile_lock_record(lock_path)
+    return pid, age_s
+
+
+def _is_lock_record_stale(
+    pid: int | None,
+    age_s: float,
+    *,
+    stale_timeout_s: float,
+    min_empty_grace_s: float,
+) -> bool:
+    if pid is not None:
+        return (not _is_pid_alive(pid)) or (age_s > stale_timeout_s)
+    return age_s >= min_empty_grace_s
+
+
+def _release_compile_lock(lock_path: Path, owner_token: str) -> None:
+    """Unlink ``lock_path`` ONLY if its stored token still matches *owner_token*."""
+    if not owner_token:
+        return
+    try:
+        if not lock_path.is_file():
+            return
+        _pid, _age, tok, _raw, _sig = _read_compile_lock_record(lock_path)
+        if tok == owner_token:
+            lock_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _try_reclaim_stale_compile_lock(
@@ -262,39 +299,77 @@ def _try_reclaim_stale_compile_lock(
     stale_timeout_s: float = 600.0,
     min_empty_grace_s: float = 2.0,
 ) -> bool:
-    """Reclaim ``.compile.lock`` if its owner PID is dead or the lock has exceeded ``stale_timeout_s``."""
+    """Race-safe stale ``.compile.lock`` reclamation via serialized ``.reclaim`` guard + re-read verification."""
     if not lock_path.exists():
         return False
-    pid, age_s = _read_compile_lock_info(lock_path)
-    is_stale = False
-    if pid is not None:
-        if not _is_pid_alive(pid):
-            is_stale = True
-        elif age_s > stale_timeout_s:
-            is_stale = True
-    else:
-        if age_s >= min_empty_grace_s:
-            is_stale = True
-
-    if not is_stale:
+    pid, age_s, _tok, orig_raw, orig_sig = _read_compile_lock_record(lock_path)
+    if orig_sig is None or not _is_lock_record_stale(
+        pid, age_s, stale_timeout_s=stale_timeout_s, min_empty_grace_s=min_empty_grace_s
+    ):
         return False
 
-    tmp_stale = lock_path.with_name(f".compile.lock.stale.{os.getpid()}.{time.time_ns()}")
-    try:
-        os.replace(str(lock_path), str(tmp_stale))
-    except FileNotFoundError:
-        return True
-    except OSError:
+    reclaim_guard = lock_path.with_name(f"{lock_path.name}.reclaim")
+    guard_token = uuid.uuid4().hex
+    guard_acquired = False
+    for attempt in range(2):
         try:
-            lock_path.unlink(missing_ok=True)
-            return True
+            fd = os.open(str(reclaim_guard), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(
+                    fd,
+                    (json.dumps({"pid": os.getpid(), "created_at": time.time(), "token": guard_token}) + "\n").encode("utf-8"),
+                )
+            finally:
+                os.close(fd)
+            guard_acquired = True
+            break
+        except FileExistsError:
+            g_pid, g_age, _gt, _gr, _gs = _read_compile_lock_record(reclaim_guard)
+            if attempt == 0 and _is_lock_record_stale(g_pid, g_age, stale_timeout_s=10.0, min_empty_grace_s=2.0):
+                try:
+                    reclaim_guard.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
+            return False
         except OSError:
             return False
+
+    if not guard_acquired:
+        return False
+
     try:
-        tmp_stale.unlink(missing_ok=True)
-    except OSError:
-        pass
-    return True
+        if not lock_path.exists():
+            return True
+        # Re-read under exclusive reclaim guard: refuse to touch if replaced by a new live owner
+        pid2, age2, _tok2, raw2, sig2 = _read_compile_lock_record(lock_path)
+        if sig2 is None:
+            return True
+        if raw2 != orig_raw or sig2 != orig_sig:
+            return False
+        if not _is_lock_record_stale(
+            pid2, age2, stale_timeout_s=stale_timeout_s, min_empty_grace_s=min_empty_grace_s
+        ):
+            return False
+
+        tmp_stale = lock_path.with_name(f".compile.lock.stale.{os.getpid()}.{time.time_ns()}")
+        try:
+            os.replace(str(lock_path), str(tmp_stale))
+        except FileNotFoundError:
+            return True
+        except OSError:
+            try:
+                lock_path.unlink(missing_ok=True)
+                return True
+            except OSError:
+                return False
+        try:
+            tmp_stale.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return True
+    finally:
+        _release_compile_lock(reclaim_guard, guard_token)
 
 
 def _acquire_compile_lock(
@@ -304,17 +379,19 @@ def _acquire_compile_lock(
     stale_timeout_s: float = 600.0,
     poll_interval_s: float = 0.2,
     on_wait_check: Any = None,
+    owner_token: str | None = None,
 ) -> tuple[bool, Any]:
     """Acquire exclusive ``.compile.lock`` with dead-PID & stale-lock recovery.
 
     Returns ``(acquired, early_result)``. If *on_wait_check* returns a non-None value while
     waiting, returns ``(False, early_result)``.
     """
+    tok = owner_token or uuid.uuid4().hex
     deadline = time.monotonic() + timeout_s
     while True:
         try:
             fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            payload = json.dumps({"pid": os.getpid(), "created_at": time.time()}) + "\n"
+            payload = json.dumps({"pid": os.getpid(), "created_at": time.time(), "token": tok}) + "\n"
             try:
                 os.write(fd, payload.encode("utf-8"))
             finally:
@@ -341,39 +418,51 @@ def _ensure_cached_omc_template_exe(
     _, tpl_sha = get_template_mo_text_and_sha256()
     cache_dir = (OMC_WORK_ROOT / f"uav_tpl_{tpl_sha[:12]}").resolve()
     cache_dir.mkdir(parents=True, exist_ok=True)
-    exe_candidate = cache_dir / f"{MODELICA_CLASS_NAME}.exe"
-    if not exe_candidate.is_file():
-        exe_alt = cache_dir / MODELICA_CLASS_NAME
-        if exe_alt.is_file():
-            exe_candidate = exe_alt
-
     meta_file = cache_dir / "cache_meta.json"
 
-    def _check_ready() -> tuple[Path, dict[str, Any]] | None:
-        if not recompile and exe_candidate.is_file() and exe_candidate.stat().st_size > 0 and meta_file.is_file():
-            try:
-                meta = json.loads(meta_file.read_text(encoding="utf-8"))
-                if meta.get("template_sha256") == tpl_sha:
-                    return exe_candidate.resolve(), {
-                        "cache_hit": True,
-                        "cache_dir": str(cache_dir),
-                        "template_sha256": tpl_sha,
-                        "exe_path": str(exe_candidate.resolve()),
-                    }
-            except (OSError, ValueError):
-                pass
+    def _resolve_cached_exe(meta: dict[str, Any]) -> Path | None:
+        candidates: list[Path] = []
+        ename = str(meta.get("exe_name") or "").strip()
+        if ename and "/" not in ename and "\\" not in ename and ".." not in ename:
+            candidates.append(cache_dir / ename)
+        candidates.append(cache_dir / f"{MODELICA_CLASS_NAME}.exe")
+        candidates.append(cache_dir / MODELICA_CLASS_NAME)
+        for cand in candidates:
+            if cand.is_file() and cand.stat().st_size > 0:
+                return cand.resolve()
         return None
+
+    def _check_ready() -> tuple[Path, dict[str, Any]] | None:
+        if recompile or not meta_file.is_file():
+            return None
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(meta, dict) or meta.get("template_sha256") != tpl_sha:
+            return None
+        exe_found = _resolve_cached_exe(meta)
+        if exe_found is None:
+            return None
+        return exe_found, {
+            "cache_hit": True,
+            "cache_dir": str(cache_dir),
+            "template_sha256": tpl_sha,
+            "exe_path": str(exe_found),
+        }
 
     ready_now = _check_ready()
     if ready_now is not None:
         return ready_now
 
     lock_path = cache_dir / ".compile.lock"
+    owner_token = uuid.uuid4().hex
     acquired, early_ready = _acquire_compile_lock(
         lock_path,
         timeout_s=compile_timeout_s,
         stale_timeout_s=max(compile_timeout_s * 2.0, 600.0),
         on_wait_check=_check_ready,
+        owner_token=owner_token,
     )
     if early_ready is not None:
         return early_ready
@@ -386,6 +475,11 @@ def _ensure_cached_omc_template_exe(
         }
 
     try:
+        # Double-check after acquiring lock in case another process finished just before us
+        ready_after_lock = _check_ready()
+        if ready_after_lock is not None:
+            return ready_after_lock
+
         comp = compile_modelica_once(
             TEMPLATE_MO_PATH,
             MODELICA_CLASS_NAME,
@@ -403,7 +497,8 @@ def _ensure_cached_omc_template_exe(
                 "error": comp.message,
                 "template_sha256": tpl_sha,
             }
-        meta_file.write_text(
+        meta_tmp = cache_dir / f".cache_meta.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        meta_tmp.write_text(
             json.dumps(
                 {
                     "template_sha256": tpl_sha,
@@ -414,6 +509,7 @@ def _ensure_cached_omc_template_exe(
             ) + "\n",
             encoding="utf-8",
         )
+        os.replace(str(meta_tmp), str(meta_file))
         return comp.exe_path.resolve(), {
             "cache_hit": False,
             "cache_dir": str(cache_dir),
@@ -422,10 +518,7 @@ def _ensure_cached_omc_template_exe(
             "compile_elapsed_s": comp.elapsed_s,
         }
     finally:
-        try:
-            lock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        _release_compile_lock(lock_path, owner_token)
 
 
 def _scenario_to_metrics(res: dict[str, Any], tip_clearance_m: float) -> dict[str, Any]:
@@ -463,13 +556,19 @@ def render_flight_profile_svg(
     redlines: dict[str, float],
     out_path: Path,
 ) -> Path:
-    """Render zero-dependency 4-panel offline flight profile SVG (Altitude, V_cell, SOC, I_esc)."""
-    width, height = 1240, 820
+    """Render zero-dependency 4-panel offline flight profile SVG (Altitude, V_cell, SOC, I_esc & I_pack + R7/R8 summary)."""
+    width, height = 1240, 846
+    i_bat_max_redline = redlines.get("i_bat_max_a")
+    panel4_title = (
+        f"4. 电流剖面 I_esc(t) / I_pack(t) [A]（R4={redlines['i_esc_max_a']:.1f} A, R8={float(i_bat_max_redline):.1f} A）"
+        if i_bat_max_redline is not None and float(i_bat_max_redline) > 0.0
+        else f"4. 单路电调电流 I_esc(t) [A]（红线 = {redlines['i_esc_max_a']:.1f} A）"
+    )
     panels = [
-        (72, 78, 520, 295, "1. 五段任务高度剖面 z(t) [m]"),
-        (670, 78, 520, 295, f"2. 单节动态端电压 V_cell(t) [V]（红线 = {redlines['v_cutoff_cell_v']:.2f} V）"),
-        (72, 452, 520, 295, f"3. 电池剩余电量 SOC(t) [%]（红线 = {redlines['min_soc_end']*100:.0f}%）"),
-        (670, 452, 520, 295, f"4. 单路电调电流 I_esc(t) [A]（红线 = {redlines['i_esc_max_a']:.1f} A）"),
+        (72, 100, 520, 295, "1. 五段任务高度剖面 z(t) [m]"),
+        (670, 100, 520, 295, f"2. 单节动态端电压 V_cell(t) [V]（红线 = {redlines['v_cutoff_cell_v']:.2f} V）"),
+        (72, 474, 520, 295, f"3. 电池剩余电量 SOC(t) [%]（红线 = {redlines['min_soc_end']*100:.0f}%）"),
+        (670, 474, 520, 295, panel4_title),
     ]
 
     def _esc(s: str) -> str:
@@ -492,6 +591,34 @@ def render_flight_profile_svg(
         f"静态推重比 {title_meta.get('twr_static', 0):.2f} | 版本 {title_meta.get('version_id', 'v1')} | "
         f"主裁口径：标称前飞下界 + 上界保守汇总（含 CdA ±20% 敏感性包络）"
     )
+    dyn_ratio = title_meta.get("dynamic_thrust_ratio")
+    if dyn_ratio is None:
+        dyn_ratio = min(
+            float(scenario_results["mission_lower"].get("dynamic_thrust_ratio", 1.0)),
+            float(scenario_results["mission_upper"].get("dynamic_thrust_ratio", 1.0)),
+        )
+    i_pack_peak = title_meta.get("i_pack_max_a")
+    if i_pack_peak is None:
+        i_pack_peak = max(
+            float(scenario_results["mission_lower"].get("i_pack_max_a", 0.0)),
+            float(scenario_results["mission_upper"].get("i_pack_max_a", 0.0)),
+        )
+    r7_st = str(title_meta.get("r7_status") or ("PASS" if float(dyn_ratio) >= 1.0 else "FAIL"))
+    r8_st = str(
+        title_meta.get("r8_status")
+        or (
+            "PASS"
+            if (i_bat_max_redline is None or float(i_pack_peak) <= float(i_bat_max_redline) + 1e-9)
+            else "FAIL"
+        )
+    )
+    r7_r8_ok = (r7_st == "PASS" and r8_st == "PASS")
+    r7_r8_color = "#15803d" if r7_r8_ok else "#b91c1c"
+    r8_limit_txt = f"{float(i_bat_max_redline):.1f} A" if i_bat_max_redline is not None else "-"
+    r7_r8_line = (
+        f"R7 动态推力裕度 = {float(dyn_ratio):.3f}（红线 >= 1.00）[{r7_st}]  |  "
+        f"R8 整包母线峰值电流 = {float(i_pack_peak):.2f} A（红线 <= {r8_limit_txt}）[{r8_st}]"
+    )
 
     svg: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
@@ -500,6 +627,7 @@ def render_flight_profile_svg(
         '  text { font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif; fill: #0f172a; }',
         "  .title { font-size: 18px; font-weight: 700; }",
         "  .subtitle { font-size: 12px; fill: #475569; }",
+        "  .r78bar { font-size: 12px; font-weight: 600; }",
         "  .ptitle { font-size: 13.5px; font-weight: 700; }",
         "  .tick { font-size: 11px; fill: #475569; }",
         "  .legend { font-size: 11px; }",
@@ -507,8 +635,9 @@ def render_flight_profile_svg(
         "  .axis { stroke: #334155; stroke-width: 1.2; fill: none; }",
         "  .redline { stroke: #dc2626; stroke-width: 1.5; stroke-dasharray: 6,4; }",
         "</style>",
-        f'<text x="72" y="34" class="title" fill="{v_color}">{_esc(header_line)}</text>',
-        f'<text x="72" y="54" class="subtitle">{_esc(sub_line)}</text>',
+        f'<text x="72" y="32" class="title" fill="{v_color}">{_esc(header_line)}</text>',
+        f'<text x="72" y="52" class="subtitle">{_esc(sub_line)}</text>',
+        f'<text x="72" y="72" class="r78bar" fill="{r7_r8_color}">{_esc(r7_r8_line)}</text>',
     ]
 
     low_tr = scenario_results["mission_lower"].get("trajectory") or []
@@ -530,6 +659,7 @@ def render_flight_profile_svg(
         y_label: str,
         series: list[tuple[str, str, str, list[float], list[float]]],
         hline: tuple[float, str] | None = None,
+        extra_hlines: list[tuple[float, str, str]] | None = None,
     ) -> None:
         svg.append(f'<text x="{px}" y="{py - 10}" class="ptitle">{_esc(title)}</text>')
         svg.append(f'<rect x="{px}" y="{py}" width="{pw}" height="{ph}" fill="#f8fafc" class="axis"/>')
@@ -558,13 +688,20 @@ def render_flight_profile_svg(
             f'transform="rotate(-90 {px - 46} {py + ph / 2:.1f})" class="tick">{_esc(y_label)}</text>'
         )
 
+        all_hlines: list[tuple[float, str, str]] = []
         if hline is not None:
-            hy_val, h_lbl = hline
+            all_hlines.append((hline[0], hline[1], "#dc2626"))
+        if extra_hlines:
+            all_hlines.extend(extra_hlines)
+        for hy_val, h_lbl, h_col in all_hlines:
             if y_min <= hy_val <= y_max:
                 yy = sy(hy_val)
-                svg.append(f'<line x1="{px}" y1="{yy:.1f}" x2="{px + pw}" y2="{yy:.1f}" class="redline"/>')
                 svg.append(
-                    f'<text x="{px + pw - 6}" y="{yy - 4:.1f}" text-anchor="end" class="tick" fill="#dc2626">{_esc(h_lbl)}</text>'
+                    f'<line x1="{px}" y1="{yy:.1f}" x2="{px + pw}" y2="{yy:.1f}" '
+                    f'stroke="{h_col}" stroke-width="1.5" stroke-dasharray="6,4"/>'
+                )
+                svg.append(
+                    f'<text x="{px + pw - 6}" y="{yy - 4:.1f}" text-anchor="end" class="tick" fill="{h_col}">{_esc(h_lbl)}</text>'
                 )
 
         for label, color, dash, xs, ys in series:
@@ -577,7 +714,7 @@ def render_flight_profile_svg(
         lx = px + 10
         lh = 16 * len(series) + 8
         ly = py + ph - lh - 8
-        svg.append(f'<rect x="{lx}" y="{ly}" width="215" height="{lh}" rx="4" fill="#ffffff" fill-opacity="0.90" stroke="#cbd5e1"/>')
+        svg.append(f'<rect x="{lx}" y="{ly}" width="230" height="{lh}" rx="4" fill="#ffffff" fill-opacity="0.90" stroke="#cbd5e1"/>')
         for idx, (label, color, dash, _, _) in enumerate(series):
             yy = ly + 15 + idx * 16
             dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
@@ -632,20 +769,33 @@ def render_flight_profile_svg(
         hline=(redlines["min_soc_end"] * 100.0, f"R2 落地电量红线 {redlines['min_soc_end']*100:.0f}%"),
     )
 
-    # Panel 4: ESC Current
+    # Panel 4: ESC Current (R4) & Pack Current (R8)
     i_vals = [pt["i_esc"] for tr in (low_tr, up_tr, cd_hi_tr) for pt in tr] or [1.0]
-    i_hi = max(max(i_vals) * 1.15, redlines["i_esc_max_a"] * 1.12, 5.0)
+    i_pack_vals = [pt["i_pack"] for pt in up_tr if "i_pack" in pt]
+    p4_series: list[tuple[str, str, str, list[float], list[float]]] = [
+        ("I_esc 前飞下界 (mission_lower)", "#16a34a", "5,3", *_xy(low_tr, "i_esc")),
+        ("I_esc 前飞上界 (mission_upper)", "#ea580c", "", *_xy(up_tr, "i_esc")),
+        ("I_esc CdA +20% (上界)", "#dc2626", "4,2", *_xy(cd_hi_tr, "i_esc")),
+    ]
+    extra_p4_hlines: list[tuple[float, str, str]] = []
+    i_peak_candidates = [max(i_vals) * 1.15, redlines["i_esc_max_a"] * 1.12, 5.0]
+    if i_pack_vals:
+        p4_series.append(("I_pack 整包母线 (mission_upper)", "#7c3aed", "", *_xy(up_tr, "i_pack")))
+        i_peak_candidates.append(max(i_pack_vals) * 1.15)
+    if i_bat_max_redline is not None and float(i_bat_max_redline) > 0.0:
+        extra_p4_hlines.append(
+            (float(i_bat_max_redline), f"R8 整包持续红线 {float(i_bat_max_redline):.1f} A", "#7c3aed")
+        )
+        i_peak_candidates.append(float(i_bat_max_redline) * 1.12)
+    i_hi = max(i_peak_candidates)
     _draw_panel(
         *panels[3],
         0.0,
         i_hi,
-        "单路电调电流 I_esc [A]",
-        [
-            ("前飞下界 (mission_lower)", "#16a34a", "5,3", *_xy(low_tr, "i_esc")),
-            ("前飞上界 (mission_upper)", "#ea580c", "", *_xy(up_tr, "i_esc")),
-            ("CdA +20% (上界)", "#dc2626", "4,2", *_xy(cd_hi_tr, "i_esc")),
-        ],
+        "电流 I_esc / I_pack [A]",
+        p4_series,
         hline=(redlines["i_esc_max_a"], f"R4 电调持续额定 {redlines['i_esc_max_a']:.1f} A"),
+        extra_hlines=extra_p4_hlines,
     )
 
     svg.append("</svg>")
@@ -667,8 +817,13 @@ def run_uav_simulation(
     safe_dir = assert_writable_project_dir(project_dir)
     t0 = time.monotonic()
 
-    # Step 1: Assemble (enforces confirmation receipt matching current model.sysml SHA-256)
-    asm = assemble_uav_modelica(safe_dir, require_confirmed=True, catalog=catalog)
+    # Step 1: Assemble & cache parsed sysml_bytes/sysml_text/ir once (eliminating post-sim TOCTOU re-read)
+    asm = assemble_uav_modelica(
+        safe_dir,
+        require_confirmed=True,
+        catalog=catalog,
+        return_parsed_state=True,
+    )
     if asm["status"] == "CONFIRMATION_REQUIRED":
         return {
             "status": "CONFIRMATION_REQUIRED",
@@ -681,12 +836,16 @@ def run_uav_simulation(
             },
         }
     if asm["status"] != "PASS":
+        asm_clean = {k: v for k, v in asm.items() if not str(k).startswith("_")}
         return {
             "status": "ERROR",
-            "issues": asm.get("issues") or ["Modelica 装配失败。"],
-            "details": asm,
+            "issues": asm_clean.get("issues") or ["Modelica 装配失败。"],
+            "details": asm_clean,
         }
 
+    ir = asm.pop("_ir")
+    sysml_bytes: bytes = asm.pop("_sysml_bytes")
+    _sysml_text: str = asm.pop("_sysml_text")
     manifest = asm["manifest"]
     sysml_sha = asm["sysml_sha256"]
     scenarios_overrides: dict[str, dict[str, Any]] = manifest["scenarios"]
@@ -730,7 +889,8 @@ def run_uav_simulation(
             }
 
         proj_hash = hashlib.sha256(f"{safe_dir.as_posix()}::{sysml_sha}".encode("utf-8")).hexdigest()[:12]
-        run_dir = (OMC_WORK_ROOT / f"uav_run_{proj_hash}").resolve()
+        run_nonce = f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
+        run_dir = (OMC_WORK_ROOT / f"uav_run_{proj_hash}_{run_nonce}").resolve()
         run_dir.mkdir(parents=True, exist_ok=True)
         work_dir_used = run_dir
 
@@ -769,10 +929,7 @@ def run_uav_simulation(
                 tip_clearance_m=tip_clear,
             )
 
-    # Evaluate R1..R6 via mbse_core.eids.judge_eval
-    ensure_parser_warmed(announce=False)
-    ir = extract_generic_ir(parse_sysml((safe_dir / "model.sysml").read_text(encoding="utf-8-sig")))
-
+    # Evaluate R1..R8 via mbse_core.eids.judge_eval using Step-1 cached IR (zero second disk read)
     nominal_inputs = [
         ScenarioJudgeInput(
             scenario_id="mission_lower",
@@ -835,7 +992,11 @@ def run_uav_simulation(
     )
     extrap_warn = any(bool(r["voltage_extrapolation_warn"]) for r in (low_m, up_m))
 
-    vid = current_version_id(safe_dir)
+    vid, _derived_ver = ensure_current_version_matches_sysml(
+        safe_dir,
+        reason="simulate_modified_sysml",
+        sysml_bytes=sysml_bytes,
+    )
     judge_payload: dict[str, Any] = {
         "schema_version": "v15-uav-judge-1.0",
         "generated_at": _utc_now(),
@@ -905,6 +1066,9 @@ def run_uav_simulation(
         "min_soc_end": float(derived_summary["redlines"]["min_soc_end"]),
         "v_cutoff_cell_v": float(derived_summary["redlines"]["v_cutoff_cell_v"]),
         "i_esc_max_a": float(derived_summary["redlines"]["i_esc_max_a"]),
+        "i_bat_max_a": float(
+            derived_summary["redlines"].get("i_bat_max_a", manifest["base_params"]["i_bat_max"])
+        ),
     }
     svg_path = render_flight_profile_svg(
         scenario_results,
@@ -912,13 +1076,17 @@ def run_uav_simulation(
             "verdict": overall_verdict,
             "backend": eff_backend,
             "version_id": vid,
+            "dynamic_thrust_ratio": metrics_by_key["propulsion.dynamic_thrust_ratio"],
+            "i_pack_max_a": metrics_by_key["battery.i_pack_max_a"],
+            "r7_status": nominal_outcomes["R7"].status if "R7" in nominal_outcomes else "N/A",
+            "r8_status": nominal_outcomes["R8"].status if "R8" in nominal_outcomes else "N/A",
             **derived_summary,
         },
         redlines=redlines_for_svg,
         out_path=safe_dir / FLIGHT_SVG_FILENAME,
     )
 
-    sync_sim_artifacts_to_current_version(safe_dir)
+    sync_sim_artifacts_to_current_version(safe_dir, version_id=vid, expected_sha=sysml_sha)
 
     passed_scenarios = sum(
         1

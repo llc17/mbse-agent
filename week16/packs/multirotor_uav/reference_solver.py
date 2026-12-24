@@ -342,10 +342,11 @@ def simulate_battery_step(
     v_oc = n_cells * ocv_cell_lipo(soc, bp_s, bp_v)
     delta = v_oc * v_oc - 4.0 * r_pack * p_load
     if delta <= 1.0e-3:
-        i_sc = (v_oc - math.sqrt(delta)) / (2.0 * r_pack) if delta > 1.0e-6 else v_oc / (2.0 * r_pack)
+        i_sc = (2.0 * p_load) / (v_oc + math.sqrt(delta)) if delta > 1.0e-6 else v_oc / (2.0 * r_pack)
         v_bus = v_oc - i_sc * r_pack
         return (v_oc, delta, i_sc, v_bus, True)
-    i_pack = (v_oc - math.sqrt(delta)) / (2.0 * r_pack)
+    # Rationalized quadratic root eliminates catastrophic cancellation when r_pack is very small
+    i_pack = (2.0 * p_load) / (v_oc + math.sqrt(delta))
     v_bus = v_oc - i_pack * r_pack
     return (v_oc, delta, i_pack, v_bus, False)
 

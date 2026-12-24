@@ -21,7 +21,6 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.render.diagram_cli import render_generic_sysml_artifacts
 from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
@@ -31,7 +30,7 @@ from mbse_core.runtime.project_store import (
 from mbse_core.sysml.generic_extractor import extract_generic_ir
 from mbse_core.sysml.generic_patcher import GenericPatchEdit, patch_generic_scalars
 from mbse_core.sysml.generic_validator import validate_generic_ir
-from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
+from mbse_core.sysml.parser import SysMLSyntaxError, ensure_parser_warmed, parse_sysml
 from packs.protocol import (
     CommandSpec,
     ConfirmResult,
@@ -60,7 +59,7 @@ from .eids_rules import (
     project_and_check_uav_eids,
 )
 from .ids_override import apply_ids_override
-from .interface_rules import evaluate_eids_view_interface_rules
+from .interface_rules import validate_ir_write_gate
 from .modelica_gen import assemble_uav_modelica
 from .preflight import run_preflight
 from .simulator import (
@@ -82,6 +81,7 @@ from .sysml_builder import build_and_validate_sysml, read_back_canonical_state_f
 from .versions import (
     apply_design_decision,
     current_version_id,
+    ensure_current_version_matches_sysml,
     list_versions,
     snapshot_version,
     switch_kit,
@@ -459,6 +459,17 @@ class MultirotorUavPack:
                 errors=tuple(errors),
             )
 
+        gate_errs = validate_ir_write_gate(ir)
+        if gate_errs:
+            return SysmlBuildResult(
+                status="error",
+                sysml_path=sysml_out,
+                parse_mode=parse_mode,
+                ir_kind="generic_v15",
+                package_name=ir.package_name,
+                errors=tuple(gate_errs),
+            )
+
         new_sha = hashlib.sha256(sysml_text.encode("utf-8")).hexdigest()
         last_built_sha = ""
         try:
@@ -505,7 +516,17 @@ class MultirotorUavPack:
             except Exception:
                 pass
         if not list_versions(safe_dir):
-            snapshot_version(safe_dir, reason="initial_build_sysml", version_id="v1", include_matching_artifacts=False)
+            vid, _ = snapshot_version(
+                safe_dir,
+                reason="initial_build_sysml",
+                version_id="v1",
+                include_matching_artifacts=False,
+            )
+        else:
+            vid, _ = ensure_current_version_matches_sysml(
+                safe_dir,
+                reason="build_sysml_force_overwrite" if force else "build_sysml_rebuild",
+            )
 
         rendered_ok = False
         layout_report: dict[str, Any] | None = None
@@ -535,6 +556,7 @@ class MultirotorUavPack:
             errors=(),
             details={
                 "backend_hint": ir.backend_hint,
+                "version_id": vid,
                 "sysml_sha256": _sha256_file(sysml_out),
                 "layout_report": layout_report,
             },
@@ -609,10 +631,15 @@ class MultirotorUavPack:
                 details={"eids": eids_res.to_dict()},
             )
 
+        vid, _ = ensure_current_version_matches_sysml(
+            safe_dir,
+            reason="confirm_modified_sysml",
+            sysml_bytes=raw_bytes,
+        )
         receipt = {
             "schema_version": "v15-uav-confirm-receipt-1.0",
             "domain": self.domain_id,
-            "version_id": current_version_id(safe_dir),
+            "version_id": vid,
             "confirmed_at": _utc_now(),
             "actor": actor,
             "note": note,
@@ -657,11 +684,30 @@ class MultirotorUavPack:
             if layout_overrides_path is not None
             else (pdir / "layout.json" if (pdir / "layout.json").is_file() else None)
         )
-        eff_judge = (
+        cand_judge = (
             Path(judge_path)
             if judge_path is not None
             else (pdir / JUDGE_JSON_FILENAME if (pdir / JUDGE_JSON_FILENAME).is_file() else None)
         )
+        eff_judge = cand_judge
+        judge_stale = False
+        ignored_stale_judge: str | None = None
+        if cand_judge is not None and cand_judge.is_file():
+            sysml_sha = _sha256_file(sysml_path)
+            try:
+                raw_j = json.loads(cand_judge.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                raw_j = None
+            j_sha = (
+                str(raw_j.get("model_sha256") or (raw_j.get("details") or {}).get("model_sha256") or "").strip()
+                if isinstance(raw_j, dict)
+                else ""
+            )
+            if not isinstance(raw_j, dict) or not j_sha or j_sha != sysml_sha:
+                eff_judge = None
+                judge_stale = True
+                ignored_stale_judge = str(cand_judge)
+
         rep = render_generic_sysml_artifacts(
             sysml_path,
             target_out,
@@ -672,6 +718,9 @@ class MultirotorUavPack:
             eids_policy=self._eids_policy,
             domain=self.domain_id,
         )
+        rep["judge_stale"] = judge_stale
+        if ignored_stale_judge is not None:
+            rep["ignored_stale_judge"] = ignored_stale_judge
         if rep["status"] == "validation_failed":
             return RenderViewsResult(
                 status="error",
@@ -774,7 +823,53 @@ class MultirotorUavPack:
                 metrics_by_key={},
                 task_conclusion="项目尚未执行动态仿真（缺少 judge.json）。",
             )
-        data = json.loads(judge_path.read_text(encoding="utf-8-sig"))
+        try:
+            data = json.loads(judge_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            return JudgeResult(
+                status="ERROR",
+                metrics_by_key={},
+                task_conclusion=f"judge.json 读取或解析失败：{exc}",
+                judge_json_path=judge_path.resolve(),
+                credibility_status="ERROR",
+            )
+        if not isinstance(data, dict):
+            return JudgeResult(
+                status="ERROR",
+                metrics_by_key={},
+                task_conclusion="judge.json 格式非法（顶层须为 JSON 对象）。",
+                judge_json_path=judge_path.resolve(),
+                credibility_status="ERROR",
+            )
+
+        sysml_path = pdir / "model.sysml"
+        if sysml_path.is_file():
+            sysml_sha = _sha256_file(sysml_path)
+            j_sha = str(
+                data.get("model_sha256")
+                or (data.get("details") or {}).get("model_sha256")
+                or ""
+            ).strip()
+            if not j_sha or j_sha != sysml_sha:
+                return JudgeResult(
+                    status="NOT_RUN",
+                    metrics_by_key={},
+                    task_conclusion=(
+                        f"当前 judge.json 已过期（judge={j_sha[:12] or '缺失'} != "
+                        f"model.sysml={sysml_sha[:12]}），请重新确认并仿真。"
+                    ),
+                    judge_json_path=judge_path.resolve(),
+                    credibility_status="STALE",
+                    details={
+                        "stale": True,
+                        "judge_stale": True,
+                        "model_sha256": sysml_sha,
+                        "judge_model_sha256": j_sha or None,
+                        "stale_verdict": data.get("verdict"),
+                        "stale_version_id": data.get("version_id"),
+                    },
+                )
+
         return JudgeResult(
             status=str(data.get("verdict") or "ERROR"),
             metrics_by_key=dict(data.get("metrics_by_key") or {}),
@@ -928,7 +1023,7 @@ class MultirotorUavPack:
                     },
                     {
                         "name": "cruise_speed_mps",
-                        "label": "巡航速度 [m/s] (2~18)",
+                        "label": "巡航速度 [m/s]（调速范围 2~18，未改则保留原值）",
                         "type": "number",
                         "current_value": cur_speed,
                     },
@@ -964,6 +1059,10 @@ class MultirotorUavPack:
             wb = float(wb_raw) if wb_raw not in (None, "") else None
             return switch_rotor_config(safe_dir, rotor_config=rcfg, wheelbase_m=wb)
         if action_id == "apply_design_decision":
+            if "action" not in p or p.get("action") in (None, ""):
+                p["action"] = "apply_design_decision"
+            if "rationale" not in p or p.get("rationale") in (None, ""):
+                p["rationale"] = "studio_manual_apply_design_decision"
             return apply_design_decision(safe_dir, p)
         if action_id == "confirm_design":
             actor = str(p.get("actor") or "studio_user").strip() or "studio_user"
@@ -1219,9 +1318,17 @@ class MultirotorUavPack:
             parser.add_argument("--expected-sha256", dest="expected_sha", default=None)
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            target = assert_writable_project_dir(pdir or Path(args.project))
-            sysml_path = target / "model.sysml"
-            raw_bytes = sysml_path.read_bytes()
+            try:
+                target = assert_writable_project_dir(pdir or Path(args.project))
+                sysml_path = target / "model.sysml"
+                if not sysml_path.is_file():
+                    raise FileNotFoundError(f"缺少规范源模型：{sysml_path}")
+                raw_bytes = sysml_path.read_bytes()
+            except (FileNotFoundError, OSError, ValueError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
             cur_sha = hashlib.sha256(raw_bytes).hexdigest()
             if args.expected_sha and args.expected_sha != cur_sha:
                 print(f"错误：SHA-256 冲突（期望 {args.expected_sha[:12]}，当前 {cur_sha[:12]}）。", file=sys.stderr)
@@ -1234,25 +1341,47 @@ class MultirotorUavPack:
                 k, v = item.split("=", 1)
                 edits.append(GenericPatchEdit(path=k.strip(), new_value=v.strip()))
             ensure_parser_warmed(announce=False)
-            res = patch_generic_scalars(raw_bytes.decode("utf-8-sig"), edits, unlock_confirmed=args.unlock, validate=True)
+            try:
+                res = patch_generic_scalars(
+                    raw_bytes.decode("utf-8-sig"),
+                    edits,
+                    unlock_confirmed=args.unlock,
+                    validate=True,
+                )
+            except (SysMLSyntaxError, UnicodeDecodeError, ValueError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
             guard_errors: list[str] = []
             if res.status == "ok" and res.patched_source is not None and res.ir is not None:
-                cand_view = project_generic_ir_to_eids(res.ir, domain=self.domain_id)
-                cand_findings = evaluate_eids_view_interface_rules(cand_view)
-                guard_errors = [
-                    f"[{f.rule_id}] {f.message}"
-                    for f in cand_findings
-                    if f.severity == "ERROR" and f.rule_id in ("EIDS-03-BOUNDS", "EIDS-03-CONSIST")
-                ]
+                guard_errors = validate_ir_write_gate(res.ir, extra_rule_ids=("EIDS-03-REQSYNC",))
+            new_vid: str | None = None
             if res.status == "ok" and not guard_errors and res.patched_source is not None:
                 sysml_path.write_text(res.patched_source, encoding="utf-8", newline="\n")
+                new_vid, _ = ensure_current_version_matches_sysml(
+                    target,
+                    reason="cli_patch:" + ",".join(item["path"] for item in res.applied),
+                )
             eff_status = "bounds_blocked" if guard_errors else res.status
             eff_errors = list(res.errors) + guard_errors
             if args.as_json:
-                print(json.dumps({"status": eff_status, "applied": res.applied if not guard_errors else [], "errors": eff_errors, "locked_items": res.locked_items}, ensure_ascii=False, indent=2))
+                print(
+                    json.dumps(
+                        {
+                            "status": eff_status,
+                            "version_id": new_vid,
+                            "applied": res.applied if not guard_errors else [],
+                            "errors": eff_errors,
+                            "locked_items": res.locked_items,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
             else:
-                print(f"[patch] {eff_status}")
-                for gerr in guard_errors:
+                print(f"[patch] {eff_status}" + (f" ({new_vid})" if new_vid else ""))
+                for gerr in eff_errors:
                     print(f"  - {gerr}", file=sys.stderr)
             return 0 if eff_status == "ok" else 1
 
@@ -1269,10 +1398,13 @@ class MultirotorUavPack:
             parser.add_argument("--rationale", default=None)
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            dec_payload: dict[str, Any] | None = None
-            if args.decision_file is not None:
-                dec_payload = json.loads(Path(args.decision_file).read_text(encoding="utf-8-sig"))
             try:
+                dec_payload: dict[str, Any] | None = None
+                if args.decision_file is not None:
+                    dpath = Path(args.decision_file)
+                    if not dpath.is_file():
+                        raise FileNotFoundError(f"找不到决策 JSON 文件：{dpath}")
+                    dec_payload = json.loads(dpath.read_text(encoding="utf-8-sig"))
                 res = apply_design_decision(
                     pdir or Path(args.project),
                     dec_payload,
@@ -1284,11 +1416,10 @@ class MultirotorUavPack:
                     wheelbase_m=args.wheelbase,
                     rationale=args.rationale,
                 )
-            except (ValueError, FileNotFoundError, KeyError) as exc:
+            except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
                 if args.as_json:
                     print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
-                else:
-                    print(f"错误：{exc}", file=sys.stderr)
                 return 1
             if args.as_json:
                 print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -1304,12 +1435,18 @@ class MultirotorUavPack:
             parser.add_argument("--wheelbase", type=float, default=None)
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            res = switch_kit(
-                pdir or Path(args.project),
-                kit_id=args.kit,
-                battery_id=args.battery,
-                wheelbase_m=args.wheelbase,
-            )
+            try:
+                res = switch_kit(
+                    pdir or Path(args.project),
+                    kit_id=args.kit,
+                    battery_id=args.battery,
+                    wheelbase_m=args.wheelbase,
+                )
+            except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
             if args.as_json:
                 print(json.dumps(res, ensure_ascii=False, indent=2))
             else:
@@ -1323,11 +1460,17 @@ class MultirotorUavPack:
             parser.add_argument("--wheelbase", type=float, default=None)
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            res = switch_rotor_config(
-                pdir or Path(args.project),
-                rotor_config=args.config,
-                wheelbase_m=args.wheelbase,
-            )
+            try:
+                res = switch_rotor_config(
+                    pdir or Path(args.project),
+                    rotor_config=args.config,
+                    wheelbase_m=args.wheelbase,
+                )
+            except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
             if args.as_json:
                 print(json.dumps(res, ensure_ascii=False, indent=2))
             else:
@@ -1344,13 +1487,19 @@ class MultirotorUavPack:
             parser.add_argument("--note", default="")
             parser.add_argument("--json", dest="as_json", action="store_true")
             args = parser.parse_args(argv)
-            res = apply_ids_override(
-                pdir or Path(args.project),
-                args.override_file,
-                confirm=bool(args.confirm and not args.preview),
-                actor=args.actor,
-                note=args.note,
-            )
+            try:
+                res = apply_ids_override(
+                    pdir or Path(args.project),
+                    args.override_file,
+                    confirm=bool(args.confirm and not args.preview),
+                    actor=args.actor,
+                    note=args.note,
+                )
+            except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
             if args.as_json:
                 print(json.dumps(res, ensure_ascii=False, indent=2))
             else:

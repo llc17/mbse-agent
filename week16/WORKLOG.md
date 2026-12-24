@@ -300,3 +300,30 @@
   - **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py"`：**`168 / 168 PASS`（7 项 OMC 跳过，共 175 项，515.015 s，`exit 0`）**，新增 `test_11`–`test_15` 全覆盖 P0/P1/M3 防回归，R1–R8 8 需求 ELK 5/5 几何硬检全绿；
   - **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`7 / 7 PASS`（165.298 s，`exit 0`）**，刷新 `results/m2_omc_verification_report.json`（11 组工况含第 3 档 `kit_6s_18in_heavy` + 22Ah/16Ah/3.7Ah 新电池 + R7/R8 实测、40 组非崩溃场景 × 11 指标全局最大偏差 **`0.165906%` < 0.5%**、R1–R8 100% 一致、模板热缓存命中 `exe_mtime_unchanged=true`）；
   - **前端/红线/隐私扫描**：`node --check studio_assets/v15/app.js` **PASS**；受保护只读目录/文件 `0` 改动；隐私/密钥/个人路径/敏感文件 `0` 命中；暂停等待用户确认后执行本地 `git commit`。
+
+
+---
+
+## 2026-12-24 · Phase M2.2-fix：二审残余漏洞清零与并发/谱系加固（0 API 费用）
+
+- **范围与红线**：仅修改 `packs/multirotor_uav/`（8 个 `.py` 文件）、`tests/test_m2_multirotor_uav.py`、`mbse_core/studio/server.py`（`+53 / -0` 行纯领域无关 `_sim_lock` 保护 `patch`/`undo`/`redo`，0 无人机逻辑）、`WORKLOG.md` 与 `V15-CURRENT-STATE.md`，并刷新 `results/m2_omc_verification_report.json`（已被 `.gitignore` 屏蔽）；`kits.json`（冻结 L0 SHA-256 `94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9`）、`templates/MultirotorMissionProbe.mo`（SHA-256 `062ba0b0f7206b82ea964b689911d3673dc4f80e076edca366fe42390f1983e3`）、`week16/v14_sysml/`、`week16/v15.py`、`studio_assets/v15/`、`studio_assets/studio.{html,js}`、`week15/`、`week14/` **100% 零改动**。
+- **P0-A 彻底堵死过期 `judge.json` 污染**：
+  - `diagnoser.py`、`pack.py:judge(recompute=False)` 与 `pack.py:render_views()` 统一校验 `judge.json.model_sha256 == sha256(model.sysml)`；过期或缺失/损坏时 `diagnose()` 返回 `root_cause_code="STALE_JUDGE"`（绝不混用旧指标与新红线误报 `PASS_COMPLETE`），`judge()` 返回 `status="NOT_RUN"` + `credibility_status="STALE"` + 空指标，`render_views()` 忽略过期 `judge.json` 并标记 `judge_stale=True`，不再将旧版 PASS 徽章画到新版图上。
+- **P0-B 统一写入口原子门禁**：
+  - `interface_rules.py` 抽取共享 `ATOMIC_WRITE_GATE_RULES`（`EIDS-03-BOUNDS / VOLT / CURR / TIP / CONSIST`）与 `validate_ir_write_gate()`；
+  - 接入 `versions.py`（`apply_design_decision` 补齐 `EIDS-03-CURR`；`switch_kit` 与 `switch_rotor_config` 补齐正有限 `wheelbase_m` 校验与全量接口守卫，且延后基线归档至校验通过后）、`ids_override.py`（`preview_ids_override` 与 `apply_ids_override` 补齐 `EIDS-03-TIP`）以及 `pack.py`（`build_sysml` 与 CLI `patch`），杜绝任意写入口落盘非法 `model.sysml` 或派生损坏 `versions/vN/`。
+- **P0-C 堵死极小 `rPackOhm` 浮点相消伪 PASS**：
+  - `interface_rules.py` 与 `modelica_gen.py` 新增 `battery.rPackOhm >= 1e-3 Ohm`（`MIN_R_PACK_OHM`）物理下限；
+  - `reference_solver.py` 将闭式电流公式有理化为 `2.0 * p_load / (v_oc + math.sqrt(delta))`，彻底消除大数相减精度损失；`MultirotorMissionProbe.mo` 保持零改动以复用现有模板 SHA 与 OMC 编译缓存。
+- **P1 一致性与并发清零**：
+  - `simulator.py` + `modelica_gen.py`：Step 1 一次性缓存解析后的 `sysml_bytes`/`sysml_text`/`ir` 消除仿真后二次读盘 TOCTOU；OMC 运行目录升级为 `uav_run_<hash>_<pid>_<nonce>` 防并发互删 CSV；`.compile.lock` 补齐串行 `.reclaim` 互斥守卫 + 二次复读核验 + 持锁 token 校验释放，同时 `_check_ready()` 每次轮询动态探测 POSIX 无 `.exe` 可执行文件并原子写 `cache_meta.json`；
+  - `versions.py` + `pack.py`：修复 Studio 表单提交未变更的合法 `cruiseSpeedMps`（`[0.5, 25.0]`）被 `[2.0, 18.0]` 误拒问题；新增 `ensure_current_version_matches_sysml`，在 `build-sysml` 覆盖已有版本、`patch`（CLI/Studio）改数后确认与仿真时正确派生新版本并归档产物，消除 `judge.json` 顶旧 `version_id` 与静默丢归档；
+  - `interface_rules.py` / `ids_override.py` / `diagnoser.py`：`EIDS-03-REQSYNC` 通过 AST 校验比较运算符方向、防恒真/指标键篡改并强制校验 R1–R8 必需需求完整存在；`ids_override.py` 禁改与 NNLS 曲线绑定的 `propGroup.diameterM` / `pitchM` / `motorGroup.kv`；`diagnoser.py` 遇语法或物理边界非法正本前置返回结构化错误（`INVALID_MODEL` / `INVALID_MODEL_BOUNDS`）不崩异常；
+  - `mbse_core/studio/server.py`：新增 `_run_while_not_simulating`（`+53 / -0` 行，0 无人机逻辑）为 `apply_patch`、`undo`、`redo` 统一加 `_sim_lock` 互斥保护（仿真运行期返回 HTTP 409）。
+- **P2 轻量收口**：
+  - `versions.py:apply_design_decision` 严格校验非空字符串 `rationale` 与 `action`/字段一致性（`stop_infeasible` 禁带变更字段、`adjust_cruise_speed`/`switch_rotor_config`/`switch_kit` 禁混带越界字段）；`pack.py` CLI（`apply-decision`/`patch`/`switch-kit`/`switch-rotor`/`import-ids`）捕获坏 JSON/文件缺失/参数错误返回清晰 `stderr + rc=1`；
+  - `diagnoser.py` 新增轻量同硬件降巡航速度扫描提示（`cruise_speed_hint`，衔接 M3 `adjust_cruise_speed`）；`simulator.py` 离线 `flight_profile.svg` 补齐顶部 R7/R8 判定摘要条与面板 4 整包电流 `I_pack(t)` 曲线及 R8 红线展示。
+- **全量实测验收（0 API 费用）**：
+  - **默认离线全量测试** `python -X utf8 -B -m unittest discover -s tests -p "test_*.py" -v`：**`173 / 173 PASS`（7 项 OMC 跳过，共 180 项，579.18 s，`exit 0`）**，新增 `test_16`–`test_20` 全覆盖 P0/P1/P2 与 Studio `_sim_lock` 防回归；
+  - **真实 OpenModelica 门控测试** `$env:V15_RUN_OMC="1"; python -X utf8 -B -m unittest tests.test_m2_multirotor_uav_omc -v`：**`7 / 7 PASS`（164.20 s，`exit 0`）**，刷新 `results/m2_omc_verification_report.json`（11 组工况 / 40 非崩溃场景 × 11 指标全局最大偏差 **`0.165906%` < 0.5%**、R1–R8 100% 一致、热缓存 `warm_cache_hit=true` & `exe_mtime_unchanged=true`）；
+  - **前端/红线/隐私扫描**：`node --check studio_assets/v15/app.js` **PASS**；受保护只读目录/文件 `0` 改动；`mbse_core/` 无人机专属逻辑 `0` 行；隐私/密钥/个人路径/敏感文件 `0` 命中；暂停等待用户确认后执行本地 `git commit`。

@@ -23,11 +23,10 @@ from typing import Any
 
 from openpyxl import load_workbook
 
-from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.runtime.project_store import assert_writable_project_dir
 
 from .catalog import LoadedCatalog, load_catalog
-from .interface_rules import evaluate_eids_view_interface_rules
+from .interface_rules import validate_ir_write_gate
 from .spec_io import unescape_excel_string
 from .sysml_builder import (
     UNIT_INSTANCE_SCALARS,
@@ -49,6 +48,9 @@ FORBIDDEN_OVERRIDE_FIELDS = frozenset({
     "tMaxRefN",
     "vRefV",
     "iMaxRefA",
+    "diameterM",
+    "pitchM",
+    "kv",
     "minTwr",
     "minSocEnd",
 })
@@ -204,7 +206,9 @@ def preview_ids_override(
         val = entry["value"]
 
         if fk in FORBIDDEN_OVERRIDE_FIELDS:
-            errors.append(f"字段 {uid}.{fk} 属于只读红线或库标定参数，禁止通过真件覆写修改。")
+            errors.append(
+                f"字段 {uid}.{fk} 属于只读红线或与动力 NNLS 标定曲线绑定的库参数，禁止通过真件覆写单独修改（如需更换电机/螺旋桨请使用 switch-kit 换档）。"
+            )
             continue
         if uid not in UNIT_INSTANCE_SCALARS or fk not in UNIT_INSTANCE_SCALARS[uid]:
             errors.append(f"不支持覆写的单机参数路径：{uid}.{fk}")
@@ -266,7 +270,7 @@ def preview_ids_override(
                 "origin_ref": item["origin_ref"],
             }
 
-        # Validate escGroup.contCurrentMaxA against escGroup.burstCurrentMaxA and full-throttle motor current
+        # Shared atomic pre-write gate across EIDS-03-BOUNDS / VOLT / CURR / TIP / CONSIST
         _sysml_cand, _pm, cand_ir, sem_errs = build_and_validate_sysml(
             state["spec"],
             catalog=cat,
@@ -276,16 +280,7 @@ def preview_ids_override(
         if sem_errs:
             errors.extend(sem_errs)
         else:
-            cand_view = project_generic_ir_to_eids(cand_ir, domain="multirotor_uav")
-            cand_findings = evaluate_eids_view_interface_rules(cand_view)
-            for f in cand_findings:
-                if f.severity == "ERROR" and f.rule_id in (
-                    "EIDS-03-BOUNDS",
-                    "EIDS-03-CURR",
-                    "EIDS-03-VOLT",
-                    "EIDS-03-CONSIST",
-                ):
-                    errors.append(f"[{f.rule_id}] {f.message}")
+            errors.extend(validate_ir_write_gate(cand_ir))
 
     return {
         "status": "ok" if not errors else "error",
@@ -327,7 +322,6 @@ def apply_ids_override(
 
     cat = catalog or load_catalog()
     sysml_path = safe_dir / "model.sysml"
-    parent_vid = _ensure_baseline_v1_archived(safe_dir)
     state = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
 
     merged_overrides: dict[str, dict[str, dict[str, Any]]] = {
@@ -345,7 +339,7 @@ def apply_ids_override(
             "origin_ref": item["origin_ref"],
         }
 
-    sysml_text, parse_mode, _ir, errors = build_and_validate_sysml(
+    sysml_text, parse_mode, cand_ir, errors = build_and_validate_sysml(
         state["spec"],
         catalog=cat,
         package_name=state["package_name"],
@@ -357,7 +351,15 @@ def apply_ids_override(
             "errors": errors,
             "preview": preview,
         }
+    gate_errs = validate_ir_write_gate(cand_ir)
+    if gate_errs:
+        return {
+            "status": "error",
+            "errors": gate_errs,
+            "preview": preview,
+        }
 
+    parent_vid = _ensure_baseline_v1_archived(safe_dir)
     before_sha = _sha256_file(sysml_path)
     sysml_path.write_text(sysml_text, encoding="utf-8", newline="\n")
     after_sha = _sha256_file(sysml_path)

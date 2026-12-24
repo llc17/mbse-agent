@@ -25,9 +25,10 @@ Rules (single source of truth):
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import ast
 import math
 import re
-from typing import Any
+from typing import Any, Sequence
 
 from mbse_core.eids.model import EidsValidationFinding, EidsView
 
@@ -39,11 +40,50 @@ from .catalog import (
 )
 
 _REQ_NUM_RE = re.compile(r"([<>]=?)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
+_BOOL_TRUE_RE = re.compile(r"\btrue\b")
+_BOOL_FALSE_RE = re.compile(r"\bfalse\b")
+MIN_R_PACK_OHM = 1.0e-3
 _CRUISE_SPEED_MIN_MPS = 0.5
 _CRUISE_SPEED_MAX_MPS = 25.0
 _HARD_FLOOR_MIN_TWR = 1.5
 _HARD_FLOOR_MIN_SOC = 0.10
 _HARD_FLOOR_V_CUTOFF_CELL_V = 3.20
+
+ATOMIC_WRITE_GATE_RULES: frozenset[str] = frozenset({
+    "EIDS-03-BOUNDS",
+    "EIDS-03-VOLT",
+    "EIDS-03-CURR",
+    "EIDS-03-TIP",
+    "EIDS-03-CONSIST",
+})
+
+REQUIRED_UAV_REQUIREMENTS: tuple[tuple[str, str, str], ...] = (
+    ("R1", "propulsion.twr", "R1:ThrustWeightRatioReq"),
+    ("R2", "battery.soc_end", "R2:LandingSocReq"),
+    ("R3", "battery.v_cell_min", "R3:MinCellVoltageReq"),
+    ("R4", "esc.i_max_a", "R4:MaxEscCurrentReq"),
+    ("R5", "geometry.tip_clearance_m", "R5:TipClearanceReq"),
+    ("R6", "mission.completed", "R6:MissionCompletionReq"),
+    ("R7", "propulsion.dynamic_thrust_ratio", "R7:DynamicThrustMarginReq"),
+    ("R8", "battery.i_pack_max_a", "R8:MaxPackCurrentReq"),
+)
+
+_AST_CMP_TO_STR: dict[type[ast.cmpop], str] = {
+    ast.Gt: ">",
+    ast.GtE: ">=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+}
+_FLIP_OP: dict[str, str] = {
+    ">": "<",
+    ">=": "<=",
+    "<": ">",
+    "<=": ">=",
+    "==": "==",
+    "!=": "!=",
+}
 
 
 @dataclass(frozen=True)
@@ -67,7 +107,68 @@ class InterfaceRuleFinding:
         return asdict(self)
 
 
+def _extract_ast_const(node: ast.AST) -> float | bool | None:
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool):
+            return node.value
+        if isinstance(node.value, (int, float)) and math.isfinite(float(node.value)):
+            return float(node.value)
+        return None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        inner = _extract_ast_const(node.operand)
+        if isinstance(inner, float):
+            return -inner if isinstance(node.op, ast.USub) else inner
+    return None
+
+
+def _is_ast_var_ref(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id not in ("True", "False", "None")
+    if isinstance(node, ast.Attribute):
+        return _is_ast_var_ref(node.value)
+    return False
+
+
+def _parse_simple_req_constraint(expr: str) -> tuple[str | None, float | bool | None]:
+    """Parse a single-sided ``var <op> const`` (or ``const <op> var``) constraint expression.
+
+    Returns canonical ``(op, const_val)`` normalized to ``var <op> const`` so flipped
+    inequalities, boolean inversions, and tautologies (e.g. ``twr >= twr`` or ``true``)
+    are detected reliably.
+    """
+    text = str(expr or "").strip()
+    if not text:
+        return None, None
+    norm = _BOOL_TRUE_RE.sub("True", text)
+    norm = _BOOL_FALSE_RE.sub("False", norm)
+    norm = norm.replace("&&", " and ").replace("||", " or ")
+    try:
+        tree = ast.parse(norm, mode="eval")
+    except SyntaxError:
+        return None, None
+    body = tree.body
+    if not isinstance(body, ast.Compare) or len(body.ops) != 1 or len(body.comparators) != 1:
+        return None, None
+    op_str = _AST_CMP_TO_STR.get(type(body.ops[0]))
+    if op_str is None:
+        return None, None
+    left = body.left
+    right = body.comparators[0]
+    if _is_ast_var_ref(left):
+        cval = _extract_ast_const(right)
+        if cval is not None:
+            return op_str, cval
+    if _is_ast_var_ref(right):
+        cval = _extract_ast_const(left)
+        if cval is not None:
+            return _FLIP_OP[op_str], cval
+    return None, None
+
+
 def _extract_threshold_from_constraint(expr: str) -> float | None:
+    _op, val = _parse_simple_req_constraint(expr)
+    if isinstance(val, float):
+        return val
     m = _REQ_NUM_RE.search(str(expr or ""))
     if not m:
         return None
@@ -149,7 +250,15 @@ def validate_physical_bounds(
 
     if battery_cells is not None and (isinstance(battery_cells, bool) or int(battery_cells) <= 0):
         _err("battery.cells", f"电池串联电芯数 battery.cells={battery_cells!r} 必须为正整数。")
-    _check_pos("battery.rPackOhm", "整回路等效内阻（防除零崩溃）", battery_r_pack_ohm)
+    if battery_r_pack_ohm is not None and (
+        not _is_finite_num(battery_r_pack_ohm) or float(battery_r_pack_ohm) < MIN_R_PACK_OHM
+    ):
+        _err(
+            "battery.rPackOhm",
+            f"物理下限越界：整回路等效内阻（battery.rPackOhm={battery_r_pack_ohm!r}）必须 >= {MIN_R_PACK_OHM} Ohm"
+            "（1 mΩ，防极小内阻除零与浮点相消伪 PASS）。",
+            f"battery.rPackOhm={battery_r_pack_ohm!r}, min={MIN_R_PACK_OHM}",
+        )
     _check_pos("battery.capacityAh", "电池标称容量", battery_capacity_ah)
     _check_pos("battery.contCRate", "电池持续放电倍率", battery_cont_c_rate)
     _check_pos("battery.massKg", "电池质量", battery_mass_kg)
@@ -331,6 +440,7 @@ def evaluate_multirotor_interface_rules(
     r4_threshold_a: float | None = None,
     r7_threshold: float | None = None,
     r8_threshold_a: float | None = None,
+    requirements_spec: dict[str, dict[str, Any]] | None = None,
     cda_plus20_sensitive: bool = False,
 ) -> list[InterfaceRuleFinding]:
     """Run all unified UAV physical-bounds and cross-unit interface rules and return typed findings."""
@@ -659,8 +769,126 @@ def evaluate_multirotor_interface_rules(
                     )
                 )
 
-    # 5. EIDS-03-REQSYNC: R3 / R4 / R7 / R8 requirement thresholds synced with unit attributes & physical floors
-    if r3_threshold_v is not None and battery_v_cutoff_cell_v is not None:
+    # 5. EIDS-03-REQSYNC: Mandatory R1..R8 presence, operator direction, and synced thresholds
+    invalid_req_ops: set[str] = set()
+    if requirements_spec is not None:
+        for req_id, expected_metric_key, target_label in REQUIRED_UAV_REQUIREMENTS:
+            spec_entry = requirements_spec.get(req_id)
+            if spec_entry is None:
+                invalid_req_ops.add(req_id)
+                findings.append(
+                    InterfaceRuleFinding(
+                        rule_id="EIDS-03-REQSYNC",
+                        severity="ERROR",
+                        target=target_label,
+                        message=f"缺少必需安全需求 {req_id}（{expected_metric_key}），禁止删除需求逃逸主裁。",
+                    )
+                )
+                continue
+
+            actual_mkey = str(spec_entry.get("judge_metric_key") or "").strip()
+            if actual_mkey != expected_metric_key:
+                invalid_req_ops.add(req_id)
+                findings.append(
+                    InterfaceRuleFinding(
+                        rule_id="EIDS-03-REQSYNC",
+                        severity="ERROR",
+                        target=target_label,
+                        message=(
+                            f"需求 {req_id} 绑定指标键篡改：期望 {expected_metric_key!r}，实际 {actual_mkey!r}。"
+                        ),
+                    )
+                )
+                continue
+
+            if not bool(spec_entry.get("auto_verifiable", True)):
+                invalid_req_ops.add(req_id)
+                findings.append(
+                    InterfaceRuleFinding(
+                        rule_id="EIDS-03-REQSYNC",
+                        severity="ERROR",
+                        target=target_label,
+                        message=f"需求 {req_id} 必须保持 autoVerifiable = true，禁止关闭自动判定。",
+                    )
+                )
+                continue
+
+            expr = str(spec_entry.get("constraint_expr") or "").strip()
+            op, rhs_val = _parse_simple_req_constraint(expr)
+            if op is None or rhs_val is None:
+                invalid_req_ops.add(req_id)
+                findings.append(
+                    InterfaceRuleFinding(
+                        rule_id="EIDS-03-REQSYNC",
+                        severity="ERROR",
+                        target=target_label,
+                        message=f"需求 {req_id} 约束表达式非法或含恒真逃逸：{expr!r}。",
+                    )
+                )
+                continue
+
+            if req_id in ("R1", "R2", "R3", "R7"):
+                if op not in (">=", ">") or isinstance(rhs_val, bool):
+                    invalid_req_ops.add(req_id)
+                    findings.append(
+                        InterfaceRuleFinding(
+                            rule_id="EIDS-03-REQSYNC",
+                            severity="ERROR",
+                            target=target_label,
+                            message=(
+                                f"需求 {req_id} 比较运算符方向非法：期望 >= 或 >（下限约束），"
+                                f"实际表达式为 {expr!r}。"
+                            ),
+                        )
+                    )
+            elif req_id in ("R4", "R8"):
+                if op not in ("<=", "<") or isinstance(rhs_val, bool):
+                    invalid_req_ops.add(req_id)
+                    findings.append(
+                        InterfaceRuleFinding(
+                            rule_id="EIDS-03-REQSYNC",
+                            severity="ERROR",
+                            target=target_label,
+                            message=(
+                                f"需求 {req_id} 比较运算符方向非法：期望 <= 或 <（上限约束），"
+                                f"实际表达式为 {expr!r}。"
+                            ),
+                        )
+                    )
+            elif req_id == "R5":
+                r5_ok = (
+                    (not isinstance(rhs_val, bool))
+                    and ((op == ">" and float(rhs_val) >= 0.0) or (op == ">=" and float(rhs_val) > 0.0))
+                )
+                if not r5_ok:
+                    invalid_req_ops.add(req_id)
+                    findings.append(
+                        InterfaceRuleFinding(
+                            rule_id="EIDS-03-REQSYNC",
+                            severity="ERROR",
+                            target=target_label,
+                            message=(
+                                f"需求 R5 桨尖间隙约束非法：必须严格保证正间隙（如 tipClearanceM > 0.0），"
+                                f"实际表达式为 {expr!r}。"
+                            ),
+                        )
+                    )
+            elif req_id == "R6":
+                r6_ok = (op == "==" and rhs_val is True) or (op == "!=" and rhs_val is False)
+                if not r6_ok:
+                    invalid_req_ops.add(req_id)
+                    findings.append(
+                        InterfaceRuleFinding(
+                            rule_id="EIDS-03-REQSYNC",
+                            severity="ERROR",
+                            target=target_label,
+                            message=(
+                                f"需求 R6 任务完成约束非法：必须要求 completed == true，实际表达式为 {expr!r}。"
+                            ),
+                        )
+                    )
+
+    if "R3" not in invalid_req_ops and r3_threshold_v is not None and battery_v_cutoff_cell_v is not None:
         if not math.isclose(float(r3_threshold_v), float(battery_v_cutoff_cell_v), rel_tol=1e-6, abs_tol=1e-4):
             findings.append(
                 InterfaceRuleFinding(
@@ -673,7 +901,7 @@ def evaluate_multirotor_interface_rules(
                     ),
                 )
             )
-    if r4_threshold_a is not None:
+    if "R4" not in invalid_req_ops and r4_threshold_a is not None:
         if not math.isclose(float(r4_threshold_a), float(esc_cont_current_a), rel_tol=1e-6, abs_tol=1e-3):
             findings.append(
                 InterfaceRuleFinding(
@@ -686,7 +914,7 @@ def evaluate_multirotor_interface_rules(
                     ),
                 )
             )
-    if r7_threshold is not None and float(r7_threshold) < 1.0 - 1e-6:
+    if "R7" not in invalid_req_ops and r7_threshold is not None and float(r7_threshold) < 1.0 - 1e-6:
         findings.append(
             InterfaceRuleFinding(
                 rule_id="EIDS-03-REQSYNC",
@@ -695,7 +923,7 @@ def evaluate_multirotor_interface_rules(
                 message=f"动态推力红线越界：R7 动态可用推力裕度约束阈值 {r7_threshold:.3f} 不得低于 1.0。",
             )
         )
-    if r8_threshold_a is not None:
+    if "R8" not in invalid_req_ops and r8_threshold_a is not None:
         expected_i_bat_max = min(float(pdb_cont_current_a), bat_c_limit)
         if battery_max_cont_a is not None and float(battery_max_cont_a) > 0.0:
             expected_i_bat_max = min(expected_i_bat_max, float(battery_max_cont_a))
@@ -810,7 +1038,16 @@ def evaluate_eids_view_interface_rules(view: EidsView) -> list[EidsValidationFin
     r4_thresh: float | None = None
     r7_thresh: float | None = None
     r8_thresh: float | None = None
+    req_spec: dict[str, dict[str, Any]] = {}
+    metric_to_req_id = {mkey: rid for rid, mkey, _ in REQUIRED_UAV_REQUIREMENTS}
     for req in view.requirements:
+        rid_key = req.req_id if req.req_id in {r[0] for r in REQUIRED_UAV_REQUIREMENTS} else metric_to_req_id.get(req.judge_metric_key, "")
+        if rid_key and rid_key not in req_spec:
+            req_spec[rid_key] = {
+                "constraint_expr": req.constraint_expr,
+                "judge_metric_key": req.judge_metric_key,
+                "auto_verifiable": req.auto_verifiable,
+            }
         if req.req_id == "R1" or req.judge_metric_key == "propulsion.twr":
             r1_thresh = _extract_threshold_from_constraint(req.constraint_expr)
         elif req.req_id == "R2" or req.judge_metric_key == "battery.soc_end":
@@ -890,14 +1127,41 @@ def evaluate_eids_view_interface_rules(view: EidsView) -> list[EidsValidationFin
         r4_threshold_a=r4_thresh,
         r7_threshold=r7_thresh,
         r8_threshold_a=r8_thresh,
+        requirements_spec=req_spec,
         cda_plus20_sensitive=cda_sens,
     )
     return [f.to_eids_finding() for f in findings]
 
 
+def validate_ir_write_gate(
+    ir: Any,
+    *,
+    domain: str = "multirotor_uav",
+    extra_rule_ids: Sequence[str] = (),
+) -> list[str]:
+    """Shared pre-write atomic gate across ``EIDS-03-BOUNDS / VOLT / CURR / TIP / CONSIST`` (+ optional extras).
+
+    Called BEFORE mutating canonical ``model.sysml`` or deriving ``versions/vN/`` across all write entrypoints.
+    """
+    from mbse_core.eids.projector import project_generic_ir_to_eids
+
+    allowed = ATOMIC_WRITE_GATE_RULES | frozenset(extra_rule_ids)
+    cand_view = project_generic_ir_to_eids(ir, domain=domain)
+    findings = evaluate_eids_view_interface_rules(cand_view)
+    return [
+        f"[{f.rule_id}] {f.message}"
+        for f in findings
+        if f.severity == "ERROR" and f.rule_id in allowed
+    ]
+
+
 __all__ = [
+    "ATOMIC_WRITE_GATE_RULES",
     "InterfaceRuleFinding",
+    "MIN_R_PACK_OHM",
+    "REQUIRED_UAV_REQUIREMENTS",
     "evaluate_eids_view_interface_rules",
     "evaluate_multirotor_interface_rules",
+    "validate_ir_write_gate",
     "validate_physical_bounds",
 ]

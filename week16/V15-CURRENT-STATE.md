@@ -1,31 +1,30 @@
 # V15 当前热状态（单屏覆写）
 
-更新时间：2026-12-24（Phase M2.1-fix 审计漏洞闭环加固与第 3 档真 OMC 实测全绿完成：168/168 离线 + 7/7 真实 OMC 全通过，红线/隐私扫描全绿，`WORKLOG.md` 已追加，暂停等待用户确认 `git commit`）
-总纲锚点：规划或启动任一阶段前先只读 [V15-总体规划.md](V15-总体规划.md) 与 [V15-M2-实施方案.md](V15-M2-实施方案.md)。
+更新时间：2026-12-24（M2.2-fix 全绿待本地提交；Phase M3 实施方案定稿并拆为 **M3a → M3b → M3c → M3d 四窗轻量化执行**，就绪启动窗口 1 **M3a**）
+总纲锚点：规划或启动任一阶段前先只读 [V15-总体规划.md](V15-总体规划.md) 与 [V15-M3-实施方案.md](V15-M3-实施方案.md)。
 
 ## 1. 当前目标与阶段
-- **当前阶段**：**Phase M2.1-fix（M2 审计漏洞闭环加固 + M3 原子决策接口 + 第 3 档真 OMC 实测）全部验收通过 → 待用户确认执行本地 `git commit`**（未进入 M3）。
-- **下步目标**：获用户确认后执行 M2.1-fix 本地 `git commit`；是否开启 M3 由用户明确指令拍板。
+- **阶段**：**Phase M2.2-fix 全绿待提交（`173/173` 离线 + `7/7` 真 OMC PASS）**；**Phase M3 实施方案已定稿批准**，拆为 4 个轻量窗口执行，代码尚未开工：
+  - **M3a**：核心 LLM 客户端 + 无人机防剧透修复闭环 + 定向离线单测（`US\$0.00`）
+  - **M3b**：8 题真 OMC 标定 + 4 组评测引擎 + 全栈冻结 SHA-256 + 全量离线回归（`US\$0.00`）
+  - **M3c**：受控联网评测（烟雾测试停点 → 8 题正式跑分 → `replay` 复核 + `M3评测报告.md`，上限 `US\$10.00`）
+  - **M3d**：脱敏离线归档 + `README.md` / `V15结项总结.md` + 终审收口（`US\$0.00`）
+- **目标**：先在新窗口确认锁定 M2.2-fix 本地基线，再以 `US\$0.00` 专注完成 **窗口 1：M3a** 后干净交接。
 
 ## 2. 已完成里程碑与单测基线
-- [x] **历史基线**：M0 (`8b33779`) → R2-fix (`e784f87`) → M2 (`c398bc6`，163 离线 + 5 真 OMC，冻结 L0 SHA-256 `94bd4e68ed36a61f9eaff6032d8bbc759e2cf412c32b826ccdf15178b097aed9` 零改动）。
-- [x] **M2.1-fix P0-1 / P0-2 / P0-3 闭环**：
-  - 新增 **R7（动态推力裕度 `>= 1.0`，同时拦截 `thrust_saturated` 与 `twr_min_dynamic < 1.0`）**与 **R8（整包母线峰值电流 `<= i_bat_max`）**纳入主裁及 `EIDS-03-REQSYNC`，同步补齐 `diagnoser.py`（`THRUST_SATURATED` / `PACK_OVERCURRENT`）与 `catalog.py` 扫描器；
-  - `interface_rules.py` 与 `modelica_gen.py` 补齐共享物理正性与合法值域守卫（`EIDS-03-BOUNDS` 防除零/负值）、`wheelbaseM` 与 L0 机架质量脱节拦截（`EIDS-03-CONSIST`）及 `escGroup.contCurrentMaxA` 覆写越界校验；
-  - 修复 `catalog.py` `"i_max_ref_n"` 拼写残留，扫描器升级为粗筛 + `dt=0.05 s` RK4 双界复算确认并透传未换单机覆写（如 `fc.avionicsPowerW`）。
-- [x] **M2.1-fix P1 清零 + M3 原子决策执行器**：
-  - `versions.py` 派生快照禁拷旧版过期仿真/确认产物；`eids_rules.py` 校验 `judge.model_sha256 == source_sha` 杜绝过期 `EIDS-03-SENS`；`simulator.py` `.compile.lock` 增 Windows/POSIX PID 存活探测与陈旧锁回收；`chat_shell.py` 选项 9 补齐 `export-eids-db` 且捕获异常不崩壳；`build-sysml` 防手工修改静默覆盖（支持 `--force`）；
-  - `versions.py` / `pack.py` 落地原子复合决策执行器 `apply_design_decision`（一步调整套件/电池/构型/巡航速度仅派生 1 个新版本，对齐 `M3_DESIGN_DECISION_SCHEMA` 含 `adjust_cruise_speed` 与 `stop_infeasible`，严格排除红线）。
-- [x] **M2.1-fix 终验实测结果**：
-  - **默认离线全量测试**（`unittest discover -s tests -p "test_*.py"`）：**`168 / 168 PASS`（7 项 OMC 跳过，共 175 项，515.02 s，`exit 0`）**，R1–R8 ELK 5/5 硬检全绿；
-  - **真实 OpenModelica 门控测试**（`V15_RUN_OMC=1`）：**`7 / 7 PASS`（165.30 s，`exit 0`）**，刷新 `results/m2_omc_verification_report.json`（11 组工况含第 3 档 `kit_6s_18in_heavy` + 22Ah/16Ah/3.7Ah 新电池 + R7/R8 实测，40 组非崩溃场景 × 11 指标全局最大偏差 **`0.165906%` < 0.5%**，R1–R8 100% 一致，热缓存 `exe_mtime_unchanged=true`）；
-  - **前端/红线/隐私扫描**：`node --check studio_assets/v15/app.js` **PASS**；`kits.json` / `mbse_core/` / `studio_assets/` / `v14_sysml/` / `v15.py` / `week15/` / `week14/` **100% 零改动**；隐私/密钥/个人路径/敏感文件 **0 命中**。
+- [x] **已提交基线**：M0 (`8b33779`) → R2-fix (`e784f87`) → M2 (`c398bc6`) → M2.1-fix (`bd93113`)。
+- [x] **M2.2-fix 已验全绿（12 个已跟踪文件待本地 `git commit`）**：
+  - 默认离线全量回归：`173 / 173 PASS`（7 项 OMC 跳过，共 180 项）；真实 OMC 门控：`7 / 7 PASS`（RK4 vs OMC 最大偏差 `0.165906%` < 0.5%）；`node --check` PASS；红线与隐私扫描 0 命中。
+- [x] **Phase M3 方案定稿**（[V15-M3-实施方案.md](V15-M3-实施方案.md)）：锁定 `deepseek-flash` 官方 `max_tokens = 393216`、单总账本 `US\$10.00` + 保守结算解锁阀、流式空闲超时、巡航速留空/填写规则、禁传 `wheelbase_m`、防剧透白名单、8 题 × 4 组对照（含自然语言硬约束题 + 2 纯修复题 + 规则基线）、防伪重缓存键与全栈冻结 SHA-256。
 
 ## 3. 阻塞与待确认（硬停靠点）
-- **无代码/验证阻塞**；待用户确认后执行 M2.1-fix 范围本地 `git commit`（共 18 个 `week16/` 已跟踪文件，不执行 `git push`，不进入 M3）。
+- **前置提交确认**：M3a 修改源码前，须先经用户确认执行 M2.2-fix 12 个文件的本地 `git commit`（不 `git push`）。
+- **M3c 联网硬停点**：M3a 与 M3b 严禁发起任何真实付费 API 调用；首次付费前与独立烟雾测试后均须停下向用户确认。
 
 ## 4. 预算与已用额度
-- **M2.1-fix 阶段预算**：US\$0.00 | **累计已用额度**：US\$0.00（全程 0 API 费用）。
+- **M3a / M3b / M3d 阶段预算**：US\$0.00。
+- **M3c 授权预算硬上限**：US\$10.00（`max_requests = 60`，`max_output_tokens_per_req = 393216`，尚未动用）。
+- **累计已用额度**：US\$0.00（M0 → M2.2-fix 全程 0 费用）。
 
 ## 5. 下一步唯一动作
-- 等待用户明确确认后，执行 Phase M2.1-fix 本地 `git commit`（仅提交 `week16/` 范围 18 个已修改文件，不 `git push`、不开启 M3）。
+- 开新窗口读取 [V15-总体规划.md](V15-总体规划.md)、[V15-CURRENT-STATE.md](V15-CURRENT-STATE.md) 与 [V15-M3-实施方案.md](V15-M3-实施方案.md)，**只执行窗口 1：M3a**（确认提交 M2.2-fix → 落地核心 LLM 客户端与防剧透闭环 → 跑通定向离线单测 → 更新热状态并交接 M3b）。

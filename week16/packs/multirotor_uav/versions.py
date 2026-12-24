@@ -14,12 +14,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
 from typing import Any
 
-from mbse_core.eids.projector import project_generic_ir_to_eids
 from mbse_core.runtime.project_store import (
     assert_writable_project_dir,
     read_project_manifest,
@@ -33,7 +33,7 @@ from .catalog import (
     rotor_config_from_count,
     rotor_count_from_config,
 )
-from .interface_rules import evaluate_eids_view_interface_rules
+from .interface_rules import validate_ir_write_gate
 from .sysml_builder import (
     build_and_validate_sysml,
     read_back_canonical_state_from_sysml,
@@ -67,6 +67,20 @@ _DECISION_ALLOWED_ACTIONS = frozenset({
 })
 _DECISION_SPEED_MIN_MPS = 2.0
 _DECISION_SPEED_MAX_MPS = 18.0
+_LEGAL_CRUISE_SPEED_MIN_MPS = 0.5
+_LEGAL_CRUISE_SPEED_MAX_MPS = 25.0
+
+
+def _parse_positive_wheelbase(raw: Any, field_name: str = "wheelbase_m") -> float:
+    if isinstance(raw, bool):
+        raise ValueError(f"{field_name} 必须为正数值，禁止布尔值。")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} 无法解析为数值：{raw!r}") from exc
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"{field_name} 必须为大于 0 的有限数值：{raw!r}")
+    return val
 
 
 def _utc_now() -> str:
@@ -168,6 +182,7 @@ def snapshot_version(
     dropped_overrides: dict[str, Any] | None = None,
     extra_meta: dict[str, Any] | None = None,
     include_matching_artifacts: bool = True,
+    sysml_bytes: bytes | None = None,
 ) -> tuple[str, Path]:
     """Create an immutable snapshot under ``versions/vN/`` and update ``project.json``.
 
@@ -179,15 +194,19 @@ def snapshot_version(
     """
     safe_dir = assert_writable_project_dir(project_dir)
     sysml_path = safe_dir / "model.sysml"
-    if not sysml_path.is_file():
+    if sysml_bytes is None and not sysml_path.is_file():
         raise FileNotFoundError(f"缺少 model.sysml，无法归档版本快照：{sysml_path}")
 
     vid = version_id or _next_version_id(safe_dir)
     vdir = safe_dir / VERSIONS_DIRNAME / vid
     vdir.mkdir(parents=True, exist_ok=True)
 
-    sysml_sha = _sha256_file(sysml_path)
-    shutil.copy2(sysml_path, vdir / "model.sysml")
+    if sysml_bytes is not None:
+        sysml_sha = hashlib.sha256(sysml_bytes).hexdigest()
+        (vdir / "model.sysml").write_bytes(sysml_bytes)
+    else:
+        sysml_sha = _sha256_file(sysml_path)
+        shutil.copy2(sysml_path, vdir / "model.sysml")
     if include_matching_artifacts:
         for fname in ("judge.json", "trajectory.json", "flight_profile.svg", "eids_view.json", "confirm_receipt.json"):
             if _artifact_matches_sysml_sha(safe_dir, fname, sysml_sha):
@@ -213,14 +232,74 @@ def snapshot_version(
     return vid, vdir
 
 
-def sync_sim_artifacts_to_current_version(project_dir: Path) -> None:
+def ensure_current_version_matches_sysml(
+    project_dir: Path,
+    *,
+    reason: str = "sysml_modified_sync",
+    sysml_bytes: bytes | None = None,
+    extra_meta: dict[str, Any] | None = None,
+) -> tuple[str, bool]:
+    """Ensure active ``versions/vN/model.sysml`` matches current ``model.sysml`` SHA-256.
+
+    If ``model.sysml`` was modified via ``build-sysml``, ``patch``, or Studio ``/api/patch``
+    so its SHA-256 differs from the active snapshot, derives a fresh ``versions/vN/`` with
+    proper ``parent_version`` lineage and updates ``project.json`` so ``judge.json`` never
+    carries a stale ``version_id`` or silently drops archived simulation artifacts.
+    """
+    safe_dir = assert_writable_project_dir(project_dir)
+    if sysml_bytes is None:
+        sysml_path = safe_dir / "model.sysml"
+        if not sysml_path.is_file():
+            raise FileNotFoundError(f"缺少 model.sysml，无法对齐版本谱系：{sysml_path}")
+        cur_bytes = sysml_path.read_bytes()
+    else:
+        cur_bytes = sysml_bytes
+    cur_sha = hashlib.sha256(cur_bytes).hexdigest()
+
+    vers = list_versions(safe_dir)
+    if not vers:
+        vid, _ = snapshot_version(
+            safe_dir,
+            reason=reason,
+            version_id="v1",
+            include_matching_artifacts=False,
+            extra_meta=extra_meta,
+            sysml_bytes=cur_bytes,
+        )
+        return vid, True
+
+    cur_vid = current_version_id(safe_dir)
+    v_sysml = safe_dir / VERSIONS_DIRNAME / cur_vid / "model.sysml"
+    if v_sysml.is_file() and _sha256_file(v_sysml) == cur_sha:
+        return cur_vid, False
+
+    new_vid, _ = snapshot_version(
+        safe_dir,
+        reason=reason,
+        parent_version=cur_vid,
+        include_matching_artifacts=False,
+        extra_meta=extra_meta,
+        sysml_bytes=cur_bytes,
+    )
+    return new_vid, True
+
+
+def sync_sim_artifacts_to_current_version(
+    project_dir: Path,
+    *,
+    version_id: str | None = None,
+    expected_sha: str | None = None,
+) -> None:
     """Copy latest simulation artifacts (judge, trajectory, SVG) into the active version snapshot ONLY when SHA matches."""
     safe_dir = assert_writable_project_dir(project_dir)
-    sysml_path = safe_dir / "model.sysml"
-    if not sysml_path.is_file():
-        return
-    cur_sha = _sha256_file(sysml_path)
-    vid = current_version_id(safe_dir)
+    if expected_sha is not None and str(expected_sha).strip():
+        cur_sha = str(expected_sha).strip()
+    else:
+        sysml_path = safe_dir / "model.sysml"
+        if not sysml_path.is_file():
+            return
+        cur_sha = _sha256_file(sysml_path)
+    vid = version_id or current_version_id(safe_dir)
     vdir = safe_dir / VERSIONS_DIRNAME / vid
     if not vdir.is_dir():
         snapshot_version(safe_dir, reason="initial_sim_archive", version_id=vid, include_matching_artifacts=True)
@@ -263,7 +342,10 @@ def switch_kit(
         raise FileNotFoundError(f"缺少规范源模型 {sysml_path}，请先运行 build-sysml。")
 
     cat = catalog or load_catalog()
-    parent_vid = _ensure_baseline_v1_archived(safe_dir)
+
+    explicit_wb: float | None = None
+    if wheelbase_m is not None:
+        explicit_wb = _parse_positive_wheelbase(wheelbase_m)
 
     state = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
     old_spec = dict(state["spec"])
@@ -296,8 +378,8 @@ def switch_kit(
     new_spec = dict(old_spec)
     new_spec["kit_id"] = new_kit_id
     new_spec["battery_id"] = new_bat_id
-    if wheelbase_m is not None:
-        new_spec["wheelbase_m"] = round(float(wheelbase_m), 4)
+    if explicit_wb is not None:
+        new_spec["wheelbase_m"] = round(explicit_wb, 4)
         new_spec["wheelbase_auto_derived"] = False
     elif kit_changed:
         new_spec["wheelbase_m"] = recommend_wheelbase_m(new_kit, n_rotors)
@@ -308,7 +390,7 @@ def switch_kit(
         changed_units.update({"airframe", "pdb", "escGroup", "motorGroup", "propGroup"})
     if bat_changed:
         changed_units.add("battery")
-    if wheelbase_m is not None:
+    if explicit_wb is not None:
         changed_units.add("airframe")
 
     preserved: dict[str, dict[str, dict[str, Any]]] = {}
@@ -328,6 +410,11 @@ def switch_kit(
     if errors:
         raise ValueError("换档重建 SysML 语义校验失败：" + "; ".join(errors))
 
+    gate_errs = validate_ir_write_gate(ir)
+    if gate_errs:
+        raise ValueError("换档物理/接口校验未通过，已原子中止：" + "; ".join(gate_errs))
+
+    parent_vid = _ensure_baseline_v1_archived(safe_dir)
     sysml_path.write_text(sysml_text, encoding="utf-8", newline="\n")
     new_vid, vdir = snapshot_version(
         safe_dir,
@@ -378,7 +465,10 @@ def switch_rotor_config(
     cat = catalog or load_catalog()
     new_n = rotor_count_from_config(rotor_config)
     new_cfg = rotor_config_from_count(new_n)
-    parent_vid = _ensure_baseline_v1_archived(safe_dir)
+
+    explicit_wb: float | None = None
+    if wheelbase_m is not None:
+        explicit_wb = _parse_positive_wheelbase(wheelbase_m)
 
     state = read_back_canonical_state_from_sysml(sysml_path.read_text(encoding="utf-8-sig"), catalog=cat)
     old_spec = dict(state["spec"])
@@ -388,8 +478,8 @@ def switch_rotor_config(
     kit = cat.get_kit(old_spec["kit_id"])
     new_spec = dict(old_spec)
     new_spec["rotor_config"] = new_cfg
-    if wheelbase_m is not None:
-        new_spec["wheelbase_m"] = round(float(wheelbase_m), 4)
+    if explicit_wb is not None:
+        new_spec["wheelbase_m"] = round(explicit_wb, 4)
         new_spec["wheelbase_auto_derived"] = False
     else:
         new_spec["wheelbase_m"] = recommend_wheelbase_m(kit, new_n)
@@ -404,7 +494,7 @@ def switch_rotor_config(
         else:
             preserved[uname] = attrs
 
-    sysml_text, parse_mode, _ir, errors = build_and_validate_sysml(
+    sysml_text, parse_mode, cand_ir, errors = build_and_validate_sysml(
         new_spec,
         catalog=cat,
         package_name=state["package_name"],
@@ -413,6 +503,11 @@ def switch_rotor_config(
     if errors:
         raise ValueError("切换旋翼构型重建 SysML 语义校验失败：" + "; ".join(errors))
 
+    gate_errs = validate_ir_write_gate(cand_ir)
+    if gate_errs:
+        raise ValueError("切换旋翼构型物理/接口校验未通过，已原子中止：" + "; ".join(gate_errs))
+
+    parent_vid = _ensure_baseline_v1_archived(safe_dir)
     sysml_path.write_text(sysml_text, encoding="utf-8", newline="\n")
     new_vid, vdir = snapshot_version(
         safe_dir,
@@ -494,23 +589,92 @@ def apply_design_decision(
     if unknown_keys:
         raise ValueError(f"决策载荷包含非法附加字段（违反 M3_DESIGN_DECISION_SCHEMA）：{unknown_keys}")
 
-    eff_action = str(payload.get("action") or "apply_design_decision").strip()
+    raw_action = payload.get("action")
+    if decision is not None and action is None:
+        if not isinstance(raw_action, str) or not raw_action.strip():
+            raise ValueError("decision 字典必须显式提供非空字符串字段 action（符合 M3_DESIGN_DECISION_SCHEMA）。")
+        eff_action = raw_action.strip()
+    else:
+        if raw_action is not None and not isinstance(raw_action, str):
+            raise ValueError(f"action 必须为字符串：{raw_action!r}")
+        eff_action = str(raw_action or "apply_design_decision").strip()
     if eff_action not in _DECISION_ALLOWED_ACTIONS:
         raise ValueError(
             f"不支持的决策 action={eff_action!r}（可选：{sorted(_DECISION_ALLOWED_ACTIONS)}）。"
         )
-    eff_rationale = str(payload.get("rationale") or "").strip()
+
+    raw_rationale = payload.get("rationale")
+    if not isinstance(raw_rationale, str) or not raw_rationale.strip():
+        raise ValueError("决策载荷必须提供非空字符串 rationale（决策依据，符合 M3_DESIGN_DECISION_SCHEMA）。")
+    eff_rationale = raw_rationale.strip()
+
+    for str_k in ("kit_id", "battery_id", "rotor_config"):
+        val_s = payload.get(str_k)
+        if val_s is not None and not isinstance(val_s, str):
+            raise ValueError(f"字段 {str_k} 必须为字符串：{val_s!r}")
+
+    req_kit = payload["kit_id"].strip() if isinstance(payload.get("kit_id"), str) and payload["kit_id"].strip() else None
+    req_bat = payload["battery_id"].strip() if isinstance(payload.get("battery_id"), str) and payload["battery_id"].strip() else None
+    req_cfg = payload["rotor_config"].strip() if isinstance(payload.get("rotor_config"), str) and payload["rotor_config"].strip() else None
+    req_speed_raw = payload.get("cruise_speed_mps")
+    req_wb_raw = payload.get("wheelbase_m")
+
+    present_mut_fields = [
+        name
+        for name, val in (
+            ("kit_id", req_kit),
+            ("battery_id", req_bat),
+            ("rotor_config", req_cfg),
+            ("cruise_speed_mps", None if req_speed_raw in (None, "") else req_speed_raw),
+            ("wheelbase_m", None if req_wb_raw in (None, "") else req_wb_raw),
+        )
+        if val is not None
+    ]
 
     if eff_action == "stop_infeasible":
+        if present_mut_fields:
+            raise ValueError(
+                f"action='stop_infeasible' 严禁同时携带模型修改字段 {present_mut_fields}。"
+            )
         pdir = Path(project_dir)
         return {
             "status": "stopped_infeasible",
             "action": "stop_infeasible",
             "version_id": current_version_id(pdir),
             "model_modified": False,
-            "rationale": eff_rationale or "task_infeasible",
-            "message": f"已执行早停（stop_infeasible），未改动模型：{eff_rationale or '全菜单无可行解'}。",
+            "rationale": eff_rationale,
+            "message": f"已执行早停（stop_infeasible），未改动模型：{eff_rationale}。",
         }
+
+    if eff_action == "adjust_cruise_speed":
+        if req_speed_raw in (None, ""):
+            raise ValueError("action='adjust_cruise_speed' 必须提供 cruise_speed_mps。")
+        disallowed = [f for f in present_mut_fields if f != "cruise_speed_mps"]
+        if disallowed:
+            raise ValueError(
+                f"action='adjust_cruise_speed' 仅允许调整 cruise_speed_mps，不得携带字段 {disallowed}"
+                "（复合修改请使用 action='apply_design_decision'）。"
+            )
+    elif eff_action == "switch_rotor_config":
+        if req_cfg is None:
+            raise ValueError("action='switch_rotor_config' 必须提供 rotor_config（X4 或 X6）。")
+        disallowed = [f for f in present_mut_fields if f not in ("rotor_config", "wheelbase_m")]
+        if disallowed:
+            raise ValueError(
+                f"action='switch_rotor_config' 仅允许指定 rotor_config/wheelbase_m，不得携带字段 {disallowed}"
+                "（复合修改请使用 action='apply_design_decision'）。"
+            )
+    elif eff_action == "switch_kit":
+        if req_kit is None and req_bat is None:
+            raise ValueError("action='switch_kit' 至少须提供 kit_id 或 battery_id。")
+        disallowed = [f for f in present_mut_fields if f not in ("kit_id", "battery_id", "wheelbase_m")]
+        if disallowed:
+            raise ValueError(
+                f"action='switch_kit' 仅允许指定 kit_id/battery_id/wheelbase_m，不得携带字段 {disallowed}"
+                "（复合修改请使用 action='apply_design_decision'）。"
+            )
+    elif not present_mut_fields:
+        raise ValueError("apply_design_decision 至少需指定 kit_id / battery_id / rotor_config / cruise_speed_mps / wheelbase_m 之一。")
 
     safe_dir = assert_writable_project_dir(project_dir)
     sysml_path = safe_dir / "model.sysml"
@@ -526,19 +690,6 @@ def apply_design_decision(
     old_speed = float(old_spec["cruise_speed_mps"])
     old_wb = float(old_spec["wheelbase_m"])
     old_overrides: dict[str, dict[str, dict[str, Any]]] = state["unit_overrides"]
-
-    req_kit = str(payload["kit_id"]).strip() if payload.get("kit_id") not in (None, "") else None
-    req_bat = str(payload["battery_id"]).strip() if payload.get("battery_id") not in (None, "") else None
-    req_cfg = str(payload["rotor_config"]).strip() if payload.get("rotor_config") not in (None, "") else None
-    req_speed_raw = payload.get("cruise_speed_mps")
-    req_wb_raw = payload.get("wheelbase_m")
-
-    if eff_action == "adjust_cruise_speed" and req_speed_raw in (None, ""):
-        raise ValueError("action='adjust_cruise_speed' 必须提供 cruise_speed_mps。")
-    if eff_action == "switch_rotor_config" and req_cfg is None:
-        raise ValueError("action='switch_rotor_config' 必须提供 rotor_config（X4 或 X6）。")
-    if all(x in (None, "") for x in (req_kit, req_bat, req_cfg, req_speed_raw, req_wb_raw)):
-        raise ValueError("apply_design_decision 至少需指定 kit_id / battery_id / rotor_config / cruise_speed_mps / wheelbase_m 之一。")
 
     new_kit_id = req_kit or old_kit_id
     if new_kit_id not in cat.kits_by_id:
@@ -566,23 +717,24 @@ def apply_design_decision(
             new_speed = float(req_speed_raw)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"cruise_speed_mps 无法解析为数值：{req_speed_raw!r}") from exc
-        if not (new_speed == new_speed) or not (_DECISION_SPEED_MIN_MPS <= new_speed <= _DECISION_SPEED_MAX_MPS):
+        if not math.isfinite(new_speed):
+            raise ValueError(f"cruise_speed_mps 必须为有限数值：{req_speed_raw!r}")
+        speed_changed_req = abs(new_speed - old_speed) > 1e-6
+        if speed_changed_req or eff_action == "adjust_cruise_speed":
+            if not (_DECISION_SPEED_MIN_MPS <= new_speed <= _DECISION_SPEED_MAX_MPS):
+                raise ValueError(
+                    f"cruise_speed_mps={new_speed} 超出 M3 决策允许区间 [{_DECISION_SPEED_MIN_MPS}, {_DECISION_SPEED_MAX_MPS}] m/s。"
+                )
+        elif not (_LEGAL_CRUISE_SPEED_MIN_MPS <= new_speed <= _LEGAL_CRUISE_SPEED_MAX_MPS):
             raise ValueError(
-                f"cruise_speed_mps={new_speed} 超出 M3 决策允许区间 [{_DECISION_SPEED_MIN_MPS}, {_DECISION_SPEED_MAX_MPS}] m/s。"
+                f"cruise_speed_mps={new_speed} 超出物理合法区间 [{_LEGAL_CRUISE_SPEED_MIN_MPS}, {_LEGAL_CRUISE_SPEED_MAX_MPS}] m/s。"
             )
     else:
         new_speed = old_speed
 
     explicit_wb: float | None = None
     if req_wb_raw not in (None, ""):
-        if isinstance(req_wb_raw, bool):
-            raise ValueError("wheelbase_m 必须为正数值，禁止布尔值。")
-        try:
-            explicit_wb = float(req_wb_raw)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"wheelbase_m 无法解析为数值：{req_wb_raw!r}") from exc
-        if not (explicit_wb == explicit_wb) or explicit_wb <= 0.0:
-            raise ValueError(f"wheelbase_m 必须大于 0：{req_wb_raw!r}")
+        explicit_wb = _parse_positive_wheelbase(req_wb_raw)
 
     kit_changed = new_kit_id != old_kit_id
     bat_changed = new_bat_id != old_bat_id
@@ -629,14 +781,8 @@ def apply_design_decision(
     if sem_errors:
         raise ValueError("复合决策重建 SysML 语义校验失败：" + "; ".join(sem_errors))
 
-    # Atomically reject illegal voltage/geometry/bounds combinations BEFORE modifying model.sysml or versions/
-    cand_view = project_generic_ir_to_eids(cand_ir, domain="multirotor_uav")
-    cand_findings = evaluate_eids_view_interface_rules(cand_view)
-    blocking_errs = [
-        f"[{f.rule_id}] {f.message}"
-        for f in cand_findings
-        if f.severity == "ERROR" and f.rule_id in ("EIDS-03-BOUNDS", "EIDS-03-VOLT", "EIDS-03-TIP", "EIDS-03-CONSIST")
-    ]
+    # Atomically reject illegal bounds/voltage/current/geometry/consistency BEFORE mutating disk
+    blocking_errs = validate_ir_write_gate(cand_ir)
     if blocking_errs:
         raise ValueError("复合决策物理/接口校验未通过，已原子中止：" + "; ".join(blocking_errs))
 
@@ -715,6 +861,7 @@ __all__ = [
     "VERSIONS_DIRNAME",
     "apply_design_decision",
     "current_version_id",
+    "ensure_current_version_matches_sysml",
     "list_versions",
     "snapshot_version",
     "switch_kit",

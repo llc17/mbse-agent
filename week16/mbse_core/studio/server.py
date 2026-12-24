@@ -534,7 +534,46 @@ class GenericStudioSession:
                 "studio_artifacts": list(snap.studio_artifacts),
             }
 
+    def _run_while_not_simulating(
+        self,
+        expected_sha256: str | None,
+        op_label: str,
+        fn: Any,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if self.readonly:
+                raise StudioReadonlyError(self.readonly_reason or f"只读模式下禁止{op_label}。")
+            pre_sha = self._check_optimistic_lock(expected_sha256)
+        if not self._sim_lock.acquire(blocking=False):
+            raise StudioConflictError(
+                f"仿真正在运行期间禁止{op_label}，请等待仿真完成后重试。",
+                expected_sha256=pre_sha,
+                current_sha256=pre_sha,
+            )
+        try:
+            with self._lock:
+                return fn()
+        finally:
+            self._sim_lock.release()
+
     def apply_patch(
+        self,
+        *,
+        edits: list[GenericPatchEdit] | dict[str, Any],
+        expected_sha256: str | None = None,
+        unlock_confirmed: bool = False,
+    ) -> dict[str, Any]:
+        return self._run_while_not_simulating(
+            expected_sha256,
+            "修改标量参数",
+            lambda: self._apply_patch_locked(
+                edits=edits,
+                expected_sha256=expected_sha256,
+                unlock_confirmed=unlock_confirmed,
+            ),
+        )
+
+    def _apply_patch_locked(
         self,
         *,
         edits: list[GenericPatchEdit] | dict[str, Any],
@@ -602,6 +641,13 @@ class GenericStudioSession:
             }
 
     def undo(self, *, expected_sha256: str | None = None) -> dict[str, Any]:
+        return self._run_while_not_simulating(
+            expected_sha256,
+            "Undo",
+            lambda: self._undo_locked(expected_sha256=expected_sha256),
+        )
+
+    def _undo_locked(self, *, expected_sha256: str | None = None) -> dict[str, Any]:
         with self._lock:
             if self.readonly:
                 raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止 Undo。")
@@ -644,6 +690,13 @@ class GenericStudioSession:
             }
 
     def redo(self, *, expected_sha256: str | None = None) -> dict[str, Any]:
+        return self._run_while_not_simulating(
+            expected_sha256,
+            "Redo",
+            lambda: self._redo_locked(expected_sha256=expected_sha256),
+        )
+
+    def _redo_locked(self, *, expected_sha256: str | None = None) -> dict[str, Any]:
         with self._lock:
             if self.readonly:
                 raise StudioReadonlyError(self.readonly_reason or "只读模式下禁止 Redo。")

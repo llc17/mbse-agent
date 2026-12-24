@@ -29,7 +29,7 @@ from mbse_core.sysml.parser import ensure_parser_warmed, parse_sysml
 
 from .catalog import LoadedCatalog, load_catalog
 from .derivation import derive_from_sysml_ir
-from .interface_rules import evaluate_eids_view_interface_rules
+from .interface_rules import MIN_R_PACK_OHM, evaluate_eids_view_interface_rules
 from .reference_solver import compute_dynamic_stop_time
 
 TEMPLATE_MO_PATH = Path(__file__).resolve().parent / "templates" / "MultirotorMissionProbe.mo"
@@ -109,8 +109,13 @@ def validate_sim_params_bounds(params: dict[str, Any]) -> list[str]:
             return None
         return v
 
+    r_pack_val = _f("r_pack")
+    if r_pack_val is not None and r_pack_val < MIN_R_PACK_OHM:
+        issues.append(
+            f"物理下限越界：整回路内阻 r_pack（r_pack={r_pack_val}）必须 >= {MIN_R_PACK_OHM} Ohm（1 mΩ，防极小内阻除零与浮点相消）。"
+        )
+
     for key, label in (
-        ("r_pack", "整回路内阻 r_pack（防除零）"),
         ("c_eff_ah", "有效电池容量 c_eff_ah"),
         ("m_total", "起飞总重 m_total"),
         ("cd_a", "等效阻力面积 cd_a"),
@@ -245,6 +250,7 @@ def assemble_uav_modelica(
     *,
     require_confirmed: bool = True,
     catalog: LoadedCatalog | None = None,
+    return_parsed_state: bool = False,
 ) -> dict[str, Any]:
     """Assemble ``model.mo`` and ``manifest.json`` from canonical ``model.sysml`` without touching ``model.sysml``."""
     safe_dir = assert_writable_project_dir(project_dir)
@@ -284,7 +290,8 @@ def assemble_uav_modelica(
             }
 
     ensure_parser_warmed(announce=False)
-    parsed = parse_sysml(sysml_bytes.decode("utf-8-sig"))
+    sysml_text = sysml_bytes.decode("utf-8-sig")
+    parsed = parse_sysml(sysml_text)
     ir = extract_generic_ir(parsed)
 
     # Enforce shared physical-bounds & L0 airframe/ESC consistency checks even if require_confirmed=False
@@ -363,7 +370,7 @@ def assemble_uav_modelica(
 
     # Verify canonical model.sysml untouched byte-for-byte
     untouched = _sha256_bytes(sysml_path.read_bytes()) == sysml_sha
-    return {
+    out_dict: dict[str, Any] = {
         "status": "PASS",
         "backend": "V15MultirotorOMC",
         "modelica_path": str(mo_path.resolve()),
@@ -376,6 +383,11 @@ def assemble_uav_modelica(
         "issues": [],
         "manifest": manifest_payload,
     }
+    if return_parsed_state:
+        out_dict["_sysml_bytes"] = sysml_bytes
+        out_dict["_sysml_text"] = sysml_text
+        out_dict["_ir"] = ir
+    return out_dict
 
 
 __all__ = [
