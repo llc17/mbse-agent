@@ -1,5 +1,5 @@
 {
-  "schema_version": "v15-demo-archive-manifest-1.0",
+  "schema_version": "v15-demo-archive-manifest-1.1",
   "created_at": "2026-12-24",
   "source_commit": "104f484",
   "benchmark_freeze_sha256": "146048ff3fa74f6281732069c8697e297eea568516aa682a57d9cbd5458b11fd",
@@ -39,6 +39,119 @@
       "total_cost_usd": "0.0273051",
       "sanitized_llm_audit_files": [
         "llm_audit/round_0_sanitized.json"
+      ],
+      "provenance_summary": {
+        "total_files": 21,
+        "byte_identical_count": 16,
+        "post_processed_count": 5,
+        "canonical_sysml_byte_identical": true
+      },
+      "byte_identical_files": [
+        {
+          "relative_path": "confirm_receipt.json",
+          "sha256": "11d223a09443a20ec417a2ea7d3e045a350c2cb3a212305b606907c99a3797ae"
+        },
+        {
+          "relative_path": "flight_profile.svg",
+          "sha256": "55c495077b4217fb2c4b5f549b43b76998227e53c7494c95864f5d2a7e6a9cec"
+        },
+        {
+          "relative_path": "m3_design_trace.json",
+          "sha256": "4e3bcf762f885942b76ec7db45347e6d61331f7cc57e736a94113aa44e061bac"
+        },
+        {
+          "relative_path": "manifest.json",
+          "sha256": "bff7c45fcebd423754bc9bbf3d5fef524ff788dec71c5aa52ebb9b2049be7b5d"
+        },
+        {
+          "relative_path": "model.mo",
+          "sha256": "56c058bec9481805b1b6b9131f459e1dbe632623fbbf8537fd20b15166db27f9"
+        },
+        {
+          "relative_path": "model.sysml",
+          "sha256": "2e583c93583fbd87f69cb4ff7e406148e85334d4b922da14028d649d08d681a3"
+        },
+        {
+          "relative_path": "spec_record.json",
+          "sha256": "bc10446ebc78c176e2a8501459aff91d51689a41cc5366a36edfed7b78f0e9eb"
+        },
+        {
+          "relative_path": "trajectory.json",
+          "sha256": "f31f7a9d1fb907e24dce65b2360a4ec0d3a72f0c68d72de4db374ebeb350e638"
+        },
+        {
+          "relative_path": "versions/v1/confirm_receipt.json",
+          "sha256": "11d223a09443a20ec417a2ea7d3e045a350c2cb3a212305b606907c99a3797ae"
+        },
+        {
+          "relative_path": "versions/v1/eids_view.json",
+          "sha256": "d750f1f78f9f3ba944be4ac452840858335a04b05e10afb6ac53538bfa08072f"
+        },
+        {
+          "relative_path": "versions/v1/flight_profile.svg",
+          "sha256": "55c495077b4217fb2c4b5f549b43b76998227e53c7494c95864f5d2a7e6a9cec"
+        },
+        {
+          "relative_path": "versions/v1/model.sysml",
+          "sha256": "2e583c93583fbd87f69cb4ff7e406148e85334d4b922da14028d649d08d681a3"
+        },
+        {
+          "relative_path": "versions/v1/trajectory.json",
+          "sha256": "f31f7a9d1fb907e24dce65b2360a4ec0d3a72f0c68d72de4db374ebeb350e638"
+        },
+        {
+          "relative_path": "versions/v1/version_meta.json",
+          "sha256": "acbcab0053c5031dea5e3aeba540b23f5d604cff37b96dfa7a6f31a702874ffa"
+        },
+        {
+          "relative_path": "任务需求.txt",
+          "sha256": "fd015d6a6a51cb89048b7a1e5d6285549268e97d07eea291c21d3f317a19e323"
+        },
+        {
+          "relative_path": "无人机任务简表.xlsx",
+          "sha256": "1c9893b0a8d8dce993fb8f60104db90ed7b85e91f240aa91311774bd9c1d73aa"
+        }
+      ],
+      "post_processed_files": [
+        {
+          "relative_path": "eids_view.json",
+          "source_ref": "results/m3_eval/runs/T02/v15_agent/eids_view.json",
+          "source_sha256": "d750f1f78f9f3ba944be4ac452840858335a04b05e10afb6ac53538bfa08072f",
+          "archived_sha256": "4a21afba7901d44458727b79d0eeff50b94fdaf8434c3a819062c878f7100d5a",
+          "transformation": "eids_view_refreshed_post_simulation (reflects final judge_stale=false and EIDS-03-CONFIRM WARN)"
+        },
+        {
+          "relative_path": "judge.json",
+          "source_ref": "results/m3_eval/runs/T02/v15_agent/judge.json",
+          "source_sha256": "d733607dc4c59ff8c0534a589e37748874cd76e113f66ded3fe53ef6e647a9d5",
+          "archived_sha256": "f40ac5c3bdb1024c3bcf15cfb5a665383338a2eac6a8b8c3df334366b92688b3",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        },
+        {
+          "relative_path": "llm_audit/round_0_sanitized.json",
+          "source_ref": "results/m3_eval/budget_records/T02/v15_agent/slot-0001",
+          "source_files_sha256": {
+            "request_audit.json": "56b705db1a370286f58aa9c7482dbc5ac071bf547ebc56a2292b9961d0379f4a",
+            "response_audit.json": "c632827f82993422a345891c8635519f3a9147d5558442d6e3b4509965b59178",
+            "receipt.json": "58787c25142d00fee879a829393872655a1a17d1d7b5c89c76de7141c1913f8f"
+          },
+          "archived_sha256": "926e0555511f4d711cfd81fa5162198dc5c03b99a181f943de8bb814b5ed050d",
+          "transformation": "derived_sanitized_llm_audit (merged from budget_records request_audit/response_audit/receipt, Authorization redacted, raw CoT omitted)"
+        },
+        {
+          "relative_path": "project.json",
+          "source_ref": "results/m3_eval/runs/T02/v15_agent/project.json",
+          "source_sha256": "2548e7e98554b0d1ed0a8c4347df8c496cd9ad850a7aad5926c93e7c36a44035",
+          "archived_sha256": "55e3256ccf0d3ea10fe85d8a4615d574131ba6489c3f7653252673e5f647b005",
+          "transformation": "project_metadata_updated_and_reformatted (project_name/archived_from/readonly_demo)"
+        },
+        {
+          "relative_path": "versions/v1/judge.json",
+          "source_ref": "results/m3_eval/runs/T02/v15_agent/versions/v1/judge.json",
+          "source_sha256": "d733607dc4c59ff8c0534a589e37748874cd76e113f66ded3fe53ef6e647a9d5",
+          "archived_sha256": "f40ac5c3bdb1024c3bcf15cfb5a665383338a2eac6a8b8c3df334366b92688b3",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        }
       ]
     },
     {
@@ -72,6 +185,161 @@
       "sanitized_llm_audit_files": [
         "llm_audit/round_0_sanitized.json",
         "llm_audit/repair_1_sanitized.json"
+      ],
+      "provenance_summary": {
+        "total_files": 29,
+        "byte_identical_count": 22,
+        "post_processed_count": 7,
+        "canonical_sysml_byte_identical": true
+      },
+      "byte_identical_files": [
+        {
+          "relative_path": "confirm_receipt.json",
+          "sha256": "408d077bf366ed261111cb195dda8ec92cfa684685be1717ab2c06816b7ed30f"
+        },
+        {
+          "relative_path": "flight_profile.svg",
+          "sha256": "aa0ddc12d55c4737507dbf1cc9af4dd066203b4da453424a6621659de3b8b2a3"
+        },
+        {
+          "relative_path": "m3_design_trace.json",
+          "sha256": "05c86ea0ca160111da6ee0c21edd5b5ece66898e8852a9f372ab024323ea1d30"
+        },
+        {
+          "relative_path": "manifest.json",
+          "sha256": "6d7bbdf806ff9eb4bcc8b1a5010a092d4d3a12da349720d709e507f5c56fdfe2"
+        },
+        {
+          "relative_path": "model.mo",
+          "sha256": "281c38e891b3139d265f159a5bda8e7f1ffe14d7b84eda06bcd577cfe118034f"
+        },
+        {
+          "relative_path": "model.sysml",
+          "sha256": "0be63035ab1f2371113d84370d7d6925917c45f59dcde0fc17a79b49355fc091"
+        },
+        {
+          "relative_path": "spec_record.json",
+          "sha256": "9236cd829c386caea1f5425acb305c9b5e36397ce7636664c50e5e2b299c0202"
+        },
+        {
+          "relative_path": "trajectory.json",
+          "sha256": "5c8d862689ce044819742865e36d1a33d66dcafcfd7346d6a76440a7994571a4"
+        },
+        {
+          "relative_path": "versions/v1/confirm_receipt.json",
+          "sha256": "1551e783dce3d5dc6edff68f46273612defe2c512a79cf7f9dcebc7024360e2b"
+        },
+        {
+          "relative_path": "versions/v1/eids_view.json",
+          "sha256": "92a76788d8decd5d115b604002eb1f7ec66c50b6935002aced926ad1161ee577"
+        },
+        {
+          "relative_path": "versions/v1/flight_profile.svg",
+          "sha256": "72a8e0d17b719f2932479f66cab7d78dc622696179121ea54092c68bba93ab39"
+        },
+        {
+          "relative_path": "versions/v1/model.sysml",
+          "sha256": "5f8f77dd64594edf858c96a1626a482d10cb576bebc2e5a560d9475da9c95c68"
+        },
+        {
+          "relative_path": "versions/v1/trajectory.json",
+          "sha256": "f2defe0cab45d4459b4424839be55361f2664aae2ed4246b36c3264bd11701f6"
+        },
+        {
+          "relative_path": "versions/v1/version_meta.json",
+          "sha256": "4e6d5d525c3f9090edfdd01e3d4d10fb638637eb3f7fb19b41f59fcba809a0c3"
+        },
+        {
+          "relative_path": "versions/v2/confirm_receipt.json",
+          "sha256": "408d077bf366ed261111cb195dda8ec92cfa684685be1717ab2c06816b7ed30f"
+        },
+        {
+          "relative_path": "versions/v2/eids_view.json",
+          "sha256": "a785b9ccbca683b1e908ebdb37d54172bf8827c75f47525dcf3308891874c83c"
+        },
+        {
+          "relative_path": "versions/v2/flight_profile.svg",
+          "sha256": "aa0ddc12d55c4737507dbf1cc9af4dd066203b4da453424a6621659de3b8b2a3"
+        },
+        {
+          "relative_path": "versions/v2/model.sysml",
+          "sha256": "0be63035ab1f2371113d84370d7d6925917c45f59dcde0fc17a79b49355fc091"
+        },
+        {
+          "relative_path": "versions/v2/trajectory.json",
+          "sha256": "5c8d862689ce044819742865e36d1a33d66dcafcfd7346d6a76440a7994571a4"
+        },
+        {
+          "relative_path": "versions/v2/version_meta.json",
+          "sha256": "59bb5b4df27ed2daa469f8ef0a8b371e8bc117b7edb6e00b807b416d6b27f744"
+        },
+        {
+          "relative_path": "任务需求.txt",
+          "sha256": "2ad67a4811ba222b21b463bad9a2e714a26fac48f9dd692e85f6aba4a7c6c1db"
+        },
+        {
+          "relative_path": "无人机任务简表.xlsx",
+          "sha256": "d88fbe2cb7d2855baaff7e499c7faaba9f3857eea07cfc6d6115603a888760a3"
+        }
+      ],
+      "post_processed_files": [
+        {
+          "relative_path": "eids_view.json",
+          "source_ref": "results/m3_eval/runs/T03/v15_agent/eids_view.json",
+          "source_sha256": "a785b9ccbca683b1e908ebdb37d54172bf8827c75f47525dcf3308891874c83c",
+          "archived_sha256": "af0bc229f97dfa59a72dbaaca4773d4d04a2c91610e857cda84f503d46fc3313",
+          "transformation": "eids_view_refreshed_post_simulation (reflects final judge_stale=false and EIDS-03-CONFIRM WARN)"
+        },
+        {
+          "relative_path": "judge.json",
+          "source_ref": "results/m3_eval/runs/T03/v15_agent/judge.json",
+          "source_sha256": "a93fcd26a9b47bba12c7a1908132ca2337221ff672ad90f019372d70ab1809c0",
+          "archived_sha256": "a2de59abb4566f2ac604785602a32f69aadbff39d7f75a542517c9f370395b40",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        },
+        {
+          "relative_path": "llm_audit/repair_1_sanitized.json",
+          "source_ref": "results/m3_eval/budget_records/T03/v15_agent/slot-0002",
+          "source_files_sha256": {
+            "request_audit.json": "8c6f43a2240e0e84360bc9f20563e04e2696681d8d448ecf1249afce70b67a82",
+            "response_audit.json": "31f192264a813bc5212f5e1e3cb794f74916c996a170f29a40e3c54cce151052",
+            "receipt.json": "29db4b990edd1d4aa6cd964ee475683558d5192497f806531b502855377ab37c"
+          },
+          "archived_sha256": "cd14b5d8e9644af12148261c9066d7f31f070f5bcfb2731b7e41495aac0a7912",
+          "transformation": "derived_sanitized_llm_audit (merged from budget_records request_audit/response_audit/receipt, Authorization redacted, raw CoT omitted)"
+        },
+        {
+          "relative_path": "llm_audit/round_0_sanitized.json",
+          "source_ref": "results/m3_eval/budget_records/T03/v15_agent/slot-0001",
+          "source_files_sha256": {
+            "request_audit.json": "f50f39ec6df027ffe845dc93a33c3eb3773d03c2bfcf6d2bdc2ceb198057b1d2",
+            "response_audit.json": "28b55ebb60b01bbe3f6a659a6a73baca61a86f8071ab0a13d54413d81159846f",
+            "receipt.json": "5a5962db67be8d52e18aebaf32314743a7daa65b53224d94a74ac93fc397be3c"
+          },
+          "archived_sha256": "802ff12b72712ec4a103dee693e89b8e0f0ccc78ab97dbb5f3792fee9ea14416",
+          "transformation": "derived_sanitized_llm_audit (merged from budget_records request_audit/response_audit/receipt, Authorization redacted, raw CoT omitted)"
+        },
+        {
+          "relative_path": "project.json",
+          "source_ref": "results/m3_eval/runs/T03/v15_agent/project.json",
+          "source_sha256": "714c159d635c8dd4cbd7b2b6cd73fa6bb6b796f95c52f4cbff18db7dc24a8873",
+          "archived_sha256": "e3ec86d3236e14cc3fc65725d8441fe2d2793cf956774fdb1eb54146845846b3",
+          "transformation": "project_metadata_updated_and_reformatted (project_name/archived_from/readonly_demo)"
+        },
+        {
+          "relative_path": "versions/v1/judge.json",
+          "source_ref": "results/m3_eval/runs/T03/v15_agent/versions/v1/judge.json",
+          "source_sha256": "c0e612d9b2e157c86ef65d0b9430a0c390a79d0ef33f4b9373b956065a65b27a",
+          "archived_sha256": "e34df99fc07c10727717ccfbedd7c4acbfee7943e36790084d143e4e62783dd6",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        },
+        {
+          "relative_path": "versions/v2/judge.json",
+          "source_ref": "results/m3_eval/runs/T03/v15_agent/versions/v2/judge.json",
+          "source_sha256": "a93fcd26a9b47bba12c7a1908132ca2337221ff672ad90f019372d70ab1809c0",
+          "archived_sha256": "a2de59abb4566f2ac604785602a32f69aadbff39d7f75a542517c9f370395b40",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        }
       ]
     },
     {
@@ -104,7 +372,152 @@
       "total_cost_usd": "0.0157071",
       "sanitized_llm_audit_files": [
         "llm_audit/repair_1_sanitized.json"
+      ],
+      "provenance_summary": {
+        "total_files": 28,
+        "byte_identical_count": 22,
+        "post_processed_count": 6,
+        "canonical_sysml_byte_identical": true
+      },
+      "byte_identical_files": [
+        {
+          "relative_path": "confirm_receipt.json",
+          "sha256": "5bb1d54b0093ba6d63870fcf2ace2930c7f3b99aae67b2ac9966f39a461f417e"
+        },
+        {
+          "relative_path": "flight_profile.svg",
+          "sha256": "6018c0343c378dd191ddd00ce6488d02f59db6a8d1156e265c1f85d4642be80a"
+        },
+        {
+          "relative_path": "m3_design_trace.json",
+          "sha256": "f62e073604cef482f8afb51d07afdfb21bee12ae7b69745c253ef2c197c751e5"
+        },
+        {
+          "relative_path": "manifest.json",
+          "sha256": "475afad2bf0876348bee8f2c43910103eb80ee0a11053087be83bf9d1b883ac7"
+        },
+        {
+          "relative_path": "model.mo",
+          "sha256": "ea9cd9318a9134025d530a80f754ab901d968108167ec3de6593c86e6d2be570"
+        },
+        {
+          "relative_path": "model.sysml",
+          "sha256": "982265a2f5faf02f442bd193ea7f3493fc7341b3aaf8059c22fafe88bbca9bbb"
+        },
+        {
+          "relative_path": "spec_record.json",
+          "sha256": "c501b608ec36f794b62cc09418ea72afe219fea616184bb1263d00d19a17b365"
+        },
+        {
+          "relative_path": "trajectory.json",
+          "sha256": "9729387dc063939e18e34c05fd8b7bce647a7be1448ea006f2633d157c5a96c6"
+        },
+        {
+          "relative_path": "versions/v1/confirm_receipt.json",
+          "sha256": "af97513cfc9ab9c018969948fcd1918789725ea4e73a929f4921413a0f32235a"
+        },
+        {
+          "relative_path": "versions/v1/eids_view.json",
+          "sha256": "613abaddc2877ec3dc375ea060bad90f8c777033fbfa75a6c0d902e7b50a312b"
+        },
+        {
+          "relative_path": "versions/v1/flight_profile.svg",
+          "sha256": "94e52b77b09417cc72407f7d92e8778ad278e9e72c02d23ba51e2f17d5ead582"
+        },
+        {
+          "relative_path": "versions/v1/model.sysml",
+          "sha256": "6b1940831de95d88271a9813cc376bb8d4b47089108f72a8301db23079e5c000"
+        },
+        {
+          "relative_path": "versions/v1/trajectory.json",
+          "sha256": "04f5a873672266a3079e5c6700e11adf32c96b677ed073f0b7626a25b8a95f92"
+        },
+        {
+          "relative_path": "versions/v1/version_meta.json",
+          "sha256": "c3cc54be08c078ee307b8e2e7b39f824b78e1a5781f462351eef772af3cf5e92"
+        },
+        {
+          "relative_path": "versions/v2/confirm_receipt.json",
+          "sha256": "5bb1d54b0093ba6d63870fcf2ace2930c7f3b99aae67b2ac9966f39a461f417e"
+        },
+        {
+          "relative_path": "versions/v2/eids_view.json",
+          "sha256": "7b625f828f9f05a0a6653ba654cf3ff1c62f21c9ac50b01268485cde922e09b0"
+        },
+        {
+          "relative_path": "versions/v2/flight_profile.svg",
+          "sha256": "6018c0343c378dd191ddd00ce6488d02f59db6a8d1156e265c1f85d4642be80a"
+        },
+        {
+          "relative_path": "versions/v2/model.sysml",
+          "sha256": "982265a2f5faf02f442bd193ea7f3493fc7341b3aaf8059c22fafe88bbca9bbb"
+        },
+        {
+          "relative_path": "versions/v2/trajectory.json",
+          "sha256": "9729387dc063939e18e34c05fd8b7bce647a7be1448ea006f2633d157c5a96c6"
+        },
+        {
+          "relative_path": "versions/v2/version_meta.json",
+          "sha256": "13ee02e71aa4e8473aea6ad5087623e498603e67b95b0ae93916b73c82bc43e0"
+        },
+        {
+          "relative_path": "任务需求.txt",
+          "sha256": "3553d586e40b20e8c0e216d7bd2528825e342eda9eee86e11f8541463cef8ab8"
+        },
+        {
+          "relative_path": "无人机任务简表.xlsx",
+          "sha256": "3431798957582a10dae06d9721b11912d328645565e5b7805ab9514ed1196db2"
+        }
+      ],
+      "post_processed_files": [
+        {
+          "relative_path": "eids_view.json",
+          "source_ref": "results/m3_eval/runs/T06/v15_agent/eids_view.json",
+          "source_sha256": "7b625f828f9f05a0a6653ba654cf3ff1c62f21c9ac50b01268485cde922e09b0",
+          "archived_sha256": "8ecfc7246b2eca2d95113511f22803cc25630e518c2bde2e430477ed8e196798",
+          "transformation": "eids_view_refreshed_post_simulation (reflects final judge_stale=false and EIDS-03-CONFIRM WARN)"
+        },
+        {
+          "relative_path": "judge.json",
+          "source_ref": "results/m3_eval/runs/T06/v15_agent/judge.json",
+          "source_sha256": "84b01b57dcee2f217fc248839b870ae30623379415d19cbc30e34f9136e5e659",
+          "archived_sha256": "6d0c68032b0e2c592f11585a12b97604dde473cfd93d7cff154eac4986782f0a",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        },
+        {
+          "relative_path": "llm_audit/repair_1_sanitized.json",
+          "source_ref": "results/m3_eval/budget_records/T06/v15_agent/slot-0001",
+          "source_files_sha256": {
+            "request_audit.json": "8f46318be98f1a792e72ec848e83c9ae54d857440fb898b8477d28cef412d838",
+            "response_audit.json": "7266f3e89e0f58b615e8f5a9ccbaedb38018767d32232b2573b906cbe4099f40",
+            "receipt.json": "5bf0a2c2d8dc502d3a945eecfcbd2aa877fe2efb189415d8d4bd50a4b088b67b"
+          },
+          "archived_sha256": "ff382180468b095ab7a00ce235e0774670aff863357eb28e8b04533c2c926ae9",
+          "transformation": "derived_sanitized_llm_audit (merged from budget_records request_audit/response_audit/receipt, Authorization redacted, raw CoT omitted)"
+        },
+        {
+          "relative_path": "project.json",
+          "source_ref": "results/m3_eval/runs/T06/v15_agent/project.json",
+          "source_sha256": "7fbb7de44b1471e4c07d98a3baac3c535ba5a27b68422e796bd6c9c5309a239a",
+          "archived_sha256": "c7941be8720fd476574abbc1651041c6922212c3cd9e02cad6d4e963e6e607c4",
+          "transformation": "project_metadata_updated_and_reformatted (project_name/archived_from/readonly_demo)"
+        },
+        {
+          "relative_path": "versions/v1/judge.json",
+          "source_ref": "results/m3_eval/runs/T06/v15_agent/versions/v1/judge.json",
+          "source_sha256": "ed5a7b5b85b6073dd5a896d92b0ba046ff0511673cea964d0fcd87f5e7147ece",
+          "archived_sha256": "348d3890e5d56fffc1b440bf9ce52c101b165cd51dca7bb72257585d4ac79ff2",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        },
+        {
+          "relative_path": "versions/v2/judge.json",
+          "source_ref": "results/m3_eval/runs/T06/v15_agent/versions/v2/judge.json",
+          "source_sha256": "84b01b57dcee2f217fc248839b870ae30623379415d19cbc30e34f9136e5e659",
+          "archived_sha256": "6d0c68032b0e2c592f11585a12b97604dde473cfd93d7cff154eac4986782f0a",
+          "transformation": "json_path_relativized_and_reformatted (compile_info.cache_dir/exe_path relativized)"
+        }
       ]
     }
-  ]
+  ],
+  "post_processing_disclosure": "归档保留唯一正本 model.sysml（含 versions/v*/model.sysml）、model.mo、flight_profile.svg、任务需求.txt 与 无人机任务简表.xlsx 与 M3c 实机原件 100% 逐字节一致；其余 JSON 经路径相对化/规范化格式化，根 eids_view.json 经仿真后刷新以反映 judge_stale=false 与 EIDS-03-CONFIRM WARN，project.json 补充归档元信息，llm_audit/* 由 budget_records 脱敏汇总生成。每个后处理文件均在 post_processed_files 中同时记录原件与归档件 SHA-256。"
 }
