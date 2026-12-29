@@ -26,6 +26,7 @@ from mbse_core.render.diagram_cli import render_generic_sysml_artifacts
 from mbse_core.runtime.budget import (
     BudgetError,
     BudgetPolicy,
+    DEFAULT_MAX_INPUT_TOKENS_PER_REQ,
     inspect_budget,
     settle_unresolved_slot_conservatively,
     write_budget_policy,
@@ -84,6 +85,7 @@ from .eids_rules import (
     register_project_dir_for_confirm_lookup,
 )
 from .ids_override import apply_ids_override
+from .interactive_propose import run_uav_llm_interactive_propose
 from .interface_rules import validate_ir_write_gate
 from .llm_designer import (
     AUTO_LOOP_CONFIRM_ACTOR,
@@ -129,6 +131,7 @@ MULTIROTOR_UAV_COMMANDS: tuple[str, ...] = (
     "authorize",
     "budget-status",
     "settle-budget-slot",
+    "propose",
     "design",
     "auto-design",
     "eval-m3",
@@ -190,6 +193,24 @@ MULTIROTOR_UAV_COMMAND_SPECS: tuple[CommandSpec, ...] = (
         readonly=False,
         value_flags=("--slot", "--actor", "--note", "--policy"),
         description="人工显式保守结算未明回执预算槽位（按预留额全额计账解锁）",
+    ),
+    CommandSpec(
+        "propose",
+        readonly=False,
+        value_flags=(
+            "--model",
+            "--base-url",
+            "--api-key-env",
+            "--cache-dir",
+            "--cache-mode",
+            "--policy",
+            "--budget-dir",
+            "--task-id",
+            "--arm",
+            "--idle-timeout",
+            "--wall-timeout",
+        ),
+        description="阶段 1 交互式 LLM 自由选型提案（仅完善简表并建 model.sysml v1，不自动确认/装配/仿真）",
     ),
     CommandSpec(
         "design",
@@ -357,7 +378,15 @@ class MultirotorUavPack:
         if spec_overrides:
             spec_vals.update(spec_overrides)
 
-        xlsx_path = write_spec_xlsx(safe_dir / SPEC_XLSX_FILENAME, spec_vals, catalog=cat, need=need)
+        effective_need_for_xlsx = "\n".join(
+            ln for ln in need.splitlines() if not ln.lstrip().startswith("#")
+        ).strip()
+        xlsx_path = write_spec_xlsx(
+            safe_dir / SPEC_XLSX_FILENAME,
+            spec_vals,
+            catalog=cat,
+            need=effective_need_for_xlsx,
+        )
         (safe_dir / TASK_TEXT_FILENAME).write_text(
             (need.strip() or "多旋翼任务无人机常规巡检任务（默认 4S 10 寸 X4 基准）。") + "\n",
             encoding="utf-8",
@@ -414,7 +443,8 @@ class MultirotorUavPack:
             )
 
         need_path = safe_dir / TASK_TEXT_FILENAME
-        need_txt = need_path.read_text(encoding="utf-8-sig").strip() if need_path.is_file() else ""
+        raw_need_lines = need_path.read_text(encoding="utf-8-sig").splitlines() if need_path.is_file() else []
+        need_txt = "\n".join(ln for ln in raw_need_lines if not ln.lstrip().startswith("#")).strip()
         rec_path = save_spec_record(
             safe_dir,
             norm,
@@ -1055,6 +1085,46 @@ class MultirotorUavPack:
             details={k: v for k, v in res.items() if k not in ("brief_text", "evidence_path")},
         )
 
+    # --- M3 Stage-1 Human-in-the-Loop Interactive Proposal ---
+
+    def propose_design(
+        self,
+        project_dir: Path,
+        *,
+        llm_client: OpenAICompatibleLlmClient | None = None,
+        budget_project_dir: Path | str | None = None,
+        policy_path: Path | str | None = None,
+        task_id: str | None = None,
+        arm: str = "v15_interactive_propose",
+        cache_dir: Path | str | None = None,
+        cache_mode: str = "read_write",
+    ) -> dict[str, Any]:
+        target = assert_writable_project_dir(project_dir)
+        client = llm_client
+        if client is None:
+            cfg = LlmProviderConfig(
+                base_url=DEFAULT_BASE_URL,
+                api_key_env=DEFAULT_API_KEY_ENV,
+                model=DEFAULT_MODEL,
+                thinking_type=DEFAULT_THINKING_TYPE,
+                reasoning_effort=DEFAULT_REASONING_EFFORT,
+                max_tokens=DEFAULT_MAX_TOKENS,
+                idle_timeout_s=float(DEFAULT_IDLE_TIMEOUT_S),
+                wall_timeout_s=float(DEFAULT_WALL_TIMEOUT_S),
+            )
+            client = OpenAICompatibleLlmClient(cfg)
+        eff_budget_dir = budget_project_dir if budget_project_dir is not None else target
+        return run_uav_llm_interactive_propose(
+            target,
+            llm_client=client,
+            budget_project_dir=eff_budget_dir,
+            policy_path=policy_path,
+            task_id=task_id,
+            arm=arm,
+            cache_dir=cache_dir,
+            cache_mode=cache_mode,  # type: ignore[arg-type]
+        )
+
     # --- M3 Precursor Atomic Composite Decision Executor ---
 
     def apply_design_decision(
@@ -1347,6 +1417,9 @@ class MultirotorUavPack:
                 print(json.dumps(sr.to_dict(), ensure_ascii=False, indent=2))
             else:
                 print(f"[read] {sr.status} ({sr.filled_fields}/{sr.total_fields})")
+                if sr.status != "ok":
+                    for warn in sr.warnings:
+                        print(f"  - {warn}", file=sys.stderr)
             return 0 if sr.status == "ok" else 1
 
         if command == "preflight":
@@ -1414,7 +1487,7 @@ class MultirotorUavPack:
             parser.add_argument("--max-cost", dest="max_cost", default="2.00")
             parser.add_argument("--max-requests", dest="max_requests", type=int, default=40)
             parser.add_argument("--max-repairs", dest="max_repairs", type=int, default=DEFAULT_MAX_REPAIR_ROUNDS)
-            parser.add_argument("--max-input-tokens", dest="max_input_tokens", type=int, default=128000)
+            parser.add_argument("--max-input-tokens", dest="max_input_tokens", type=int, default=DEFAULT_MAX_INPUT_TOKENS_PER_REQ)
             parser.add_argument("--max-output-tokens", dest="max_output_tokens", type=int, default=DEFAULT_MAX_TOKENS)
             parser.add_argument("--model", default=DEFAULT_MODEL)
             parser.add_argument("--input-price", dest="input_price", default=str(DEFAULT_INPUT_USD_PER_M))
@@ -1472,7 +1545,7 @@ class MultirotorUavPack:
                 print(
                     f"[authorize] 已授权预算：{out_path}（model={policy.model}, "
                     f"max_cost=US${policy.max_cost_usd}, max_requests={policy.max_requests}, "
-                    f"max_output_tokens={policy.max_output_tokens_per_req}）"
+                    f"输出 Token 按官方最大 {policy.max_output_tokens_per_req} 放开，仅以金额与次数为护栏）"
                 )
             return 0
 
@@ -1498,6 +1571,7 @@ class MultirotorUavPack:
                 print(
                     f"[budget-status] {insp.status} | 已用请求 {insp.requests_used}/{insp.max_requests} | "
                     f"已用 US${insp.spent_cost_usd:.6f} / US${insp.max_cost_usd} | "
+                    f"输出 Token 上限 {insp.max_output_tokens_per_req or DEFAULT_MAX_TOKENS}（官方最大 {DEFAULT_MAX_TOKENS}） | "
                     f"未明槽位 {len(insp.unresolved_slots)}"
                 )
                 if insp.message and insp.message != "ok":
@@ -1535,6 +1609,60 @@ class MultirotorUavPack:
                     f"当前预算状态={after.status}，剩余未明槽位={len(after.unresolved_slots)}"
                 )
             return 0
+
+        if command == "propose":
+            parser = argparse.ArgumentParser(prog="v15 propose")
+            parser.add_argument("project")
+            parser.add_argument("--model", default=DEFAULT_MODEL)
+            parser.add_argument("--base-url", dest="base_url", default=DEFAULT_BASE_URL)
+            parser.add_argument("--api-key-env", dest="api_key_env", default=DEFAULT_API_KEY_ENV)
+            parser.add_argument("--cache-dir", dest="cache_dir", type=Path, default=None)
+            parser.add_argument("--cache-mode", dest="cache_mode", choices=("off", "read_write", "replay_only"), default="read_write")
+            parser.add_argument("--policy", type=Path, default=None)
+            parser.add_argument("--budget-dir", dest="budget_dir", type=Path, default=None)
+            parser.add_argument("--task-id", dest="task_id", default=None)
+            parser.add_argument("--arm", default="v15_interactive_propose")
+            parser.add_argument("--idle-timeout", dest="idle_timeout", type=float, default=DEFAULT_IDLE_TIMEOUT_S)
+            parser.add_argument("--wall-timeout", dest="wall_timeout", type=float, default=DEFAULT_WALL_TIMEOUT_S)
+            parser.add_argument("--json", dest="as_json", action="store_true")
+            args = parser.parse_args(argv)
+            try:
+                target = assert_writable_project_dir(pdir or Path(args.project))
+                cfg = LlmProviderConfig(
+                    base_url=str(args.base_url),
+                    api_key_env=str(args.api_key_env),
+                    model=str(args.model),
+                    thinking_type=DEFAULT_THINKING_TYPE,
+                    reasoning_effort=DEFAULT_REASONING_EFFORT,
+                    max_tokens=DEFAULT_MAX_TOKENS,
+                    idle_timeout_s=float(args.idle_timeout),
+                    wall_timeout_s=float(args.wall_timeout),
+                )
+                client = OpenAICompatibleLlmClient(cfg)
+                eff_budget_dir = args.budget_dir if args.budget_dir is not None else target
+                res = self.propose_design(
+                    target,
+                    llm_client=client,
+                    budget_project_dir=eff_budget_dir,
+                    policy_path=args.policy,
+                    task_id=args.task_id,
+                    arm=args.arm,
+                    cache_dir=args.cache_dir,
+                    cache_mode=args.cache_mode,
+                )
+            except (FileNotFoundError, ValueError, OSError, BudgetError, LlmClientError) as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                if args.as_json:
+                    print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False, indent=2))
+                return 1
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"[propose] {res['status']} | llm_calls={res['llm_calls']} | "
+                    f"cost=US${res['total_cost_usd']}\n  {res['message']}"
+                )
+            return 0 if res["status"] in ("PROPOSED", "EARLY_STOP_INFEASIBLE") else 1
 
         if command in ("design", "auto-design"):
             parser = argparse.ArgumentParser(prog=f"v15 {command}")

@@ -2720,6 +2720,887 @@ class TestM2MultirotorUavOffline(unittest.TestCase):
             sim_fixed = pack.run_simulation(p_spd, backend="rk4")
             self.assertEqual(sim_fixed.status, "PASS", sim_fixed.issues)
 
+    def test_22_uav_chat_shell_v14_layout_folding_guided_menus_and_studio(self) -> None:
+        """Issue 3 regression: spacious V14-aligned layout, stage folding, Enter recommended step, numbered kit picker, paid gate & Studio lifecycle."""
+        pack = MultirotorUavPack()
+        with tempfile.TemporaryDirectory(prefix="v15_uav_chat_ux_") as td:
+            pdir = Path(td) / "uav_ux_case"
+            pack.new_project(pdir)
+
+            # 1) Fresh project: compact stage-folded menu with header, status bar, ★ highlight & badges
+            shell = MultirotorChatShell(pack, pdir, input_fn=lambda _p: "")
+            m0 = shell.render_menu()
+            self.assertIn("V15 多旋翼无人机交互工作台", m0)
+            self.assertIn("当前项目：uav_ux_case", m0)
+            self.assertIn("共享预算：", m0)
+            self.assertIn("★ 【项目已就绪", m0)
+            self.assertIn("[★推荐 · 免费 · 直接回车] 读取 12 格任务简表", m0)
+            self.assertIn("已折叠", m0)
+            self.assertNotIn("[12]", m0)
+
+            # 2) Toggle `a` expands grouped full menu including [s] Studio and [10]-[12], second `a` collapses back
+            keep_exp, m_exp = shell.handle_choice("a")
+            self.assertTrue(keep_exp)
+            self.assertIn("【需求与模型正本】", m_exp)
+            self.assertIn("【工作台与受控演进】", m_exp)
+            self.assertIn("【仿真验证与交付】", m_exp)
+            self.assertIn("【在线 LLM 与预算】", m_exp)
+            self.assertIn("[12]", m_exp)
+            self.assertIn("[ s]", m_exp)
+            keep_col, m_col = shell.handle_choice("a")
+            self.assertTrue(keep_col)
+            self.assertIn("已折叠", m_col)
+
+            # 3) Bare Enter executes recommended FREE steps sequentially: read -> preflight -> build-sysml
+            keep_r, out_r = shell.handle_choice("")
+            self.assertTrue(keep_r)
+            self.assertIn("[2] read_spec -> ok", out_r)
+            self.assertIn("0 费用接口快筛", shell.render_menu())
+
+            keep_p, out_p = shell.handle_choice("")
+            self.assertTrue(keep_p)
+            self.assertIn("[3] preflight -> PASS", out_p)
+            self.assertIn("生成规范正本 model.sysml", shell.render_menu())
+
+            keep_b, out_b = shell.handle_choice("")
+            self.assertTrue(keep_b)
+            self.assertIn("[4] build_sysml -> ok", out_b)
+            self.assertIn("方案锁定确认并装配 model.mo", shell.render_menu())
+
+            # 4) Numbered kit picker in [5] works without memorizing English IDs (1=kit, 2=kit_6s_15in_medium, ""=auto battery)
+            inputs_kit = iter(["1", "2", ""])
+            shell.input_fn = lambda _p: next(inputs_kit)
+            buf_kit = StringIO()
+            with redirect_stdout(buf_kit):
+                keep_k, out_k = shell.handle_choice("5")
+            self.assertTrue(keep_k)
+            self.assertIn("[1] kit_4s_10in_light", buf_kit.getvalue())
+            self.assertIn("[2] kit_6s_15in_medium", buf_kit.getvalue())
+            self.assertIn("kit_6s_15in_medium", out_k)
+
+            # 5) Paid LLM option [11] requires explicit confirmation; non-yes cancels with 0 API calls
+            shell.input_fn = lambda _p: "n"
+            buf_paid = StringIO()
+            with redirect_stdout(buf_paid):
+                keep_paid, out_paid = shell.handle_choice("11")
+            self.assertTrue(keep_paid)
+            self.assertIn("【付费操作确认】", buf_paid.getvalue())
+            self.assertIn("已取消付费调用", out_paid)
+
+            # 6) In-process Studio start (`s`) & auto-stop on exit (`q`) releases .studio.lock cleanly
+            keep_s, out_s = shell.handle_choice("s")
+            self.assertTrue(keep_s)
+            self.assertIsNotNone(shell.studio_server)
+            self.assertIn("http://127.0.0.1:", out_s)
+            self.assertTrue((pdir / ".studio.lock").is_file())
+            self.assertIn("运行中", shell.render_menu())
+
+            keep_q, out_q = shell.handle_choice("q")
+            self.assertFalse(keep_q)
+            self.assertIsNone(shell.studio_server)
+            self.assertIn("已停止常驻工作台", out_q)
+            self.assertFalse((pdir / ".studio.lock").is_file())
+
+    def test_23_uav_chat_shell_powershell_readability_stepper_color_cross_step_and_open(self) -> None:
+        """PowerShell readability suite: stepper, compact result card + footer, ANSI colors, cross-step auto-prereq, conflict stop, one-click run, [o] open & all_done anti-loop."""
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+        with tempfile.TemporaryDirectory(prefix="v15_uav_ps_ux_") as td:
+            root = Path(td)
+
+            # 1) ANSI color toggle: plain text when color=False, ANSI escape codes when color=True
+            p1 = root / "uav_cross_step"
+            pack.new_project(p1)
+            opened_paths: list[Path] = []
+            sh_plain = MultirotorChatShell(pack, p1, color=False, open_fn=opened_paths.append, default_backend="rk4")
+            m_plain = sh_plain.render_menu()
+            self.assertNotIn("\x1b[", m_plain)
+            self.assertIn("进度：[● 1.读表]", m_plain)
+            sh_color = MultirotorChatShell(pack, p1, color=True, open_fn=opened_paths.append)
+            self.assertIn("\x1b[", sh_color.render_menu())
+
+            # [o] with numbered interactive menu opens 无人机任务简表.xlsx (pick "4"); [o dir] opens folder
+            sh_plain.input_fn = lambda _p: "4"
+            with redirect_stdout(StringIO()):
+                keep_o1, msg_o1 = sh_plain.handle_choice("o")
+            self.assertTrue(keep_o1)
+            self.assertEqual(opened_paths[-1].name, "无人机任务简表.xlsx")
+            self.assertIn("12 格任务简表", msg_o1)
+            keep_od, _ = sh_plain.handle_choice("o dir")
+            self.assertTrue(keep_od)
+            self.assertEqual(opened_paths[-1], p1.resolve())
+
+            # 2) Cross-step directly from fresh project -> "7" auto-fulfills read -> preflight -> build-sysml -> confirm&assemble -> sim
+            buf_cs = StringIO()
+            with redirect_stdout(buf_cs):
+                keep_7, out_7 = sh_plain.handle_choice("7")
+            self.assertTrue(keep_7)
+            self.assertIn("已自动补齐：", out_7)
+            self.assertIn("仿真完成", out_7)
+            self.assertIn("核心指标：", out_7)
+            self.assertIn("PASS", out_7)
+            self.assertTrue((p1 / "model.sysml").is_file())
+            self.assertTrue((p1 / "model.mo").is_file())
+            self.assertTrue((p1 / "judge.json").is_file())
+
+            # Compact footer stays short (<= 7 lines) and shows updated 7-step stepper
+            footer = sh_plain.render_step_footer()
+            self.assertLessEqual(len(footer.splitlines()), 7)
+            self.assertIn("[✓ 5.仿真PASS]", footer)
+            self.assertIn("[● 6.判读]", footer)
+
+            # 3) One-click `run` on fresh project completes full offline closed loop + exports, then bare Enter does NOT loop [8]
+            p2 = root / "uav_one_click_run"
+            pack.new_project(p2)
+            opened_p2: list[Path] = []
+            sh2 = MultirotorChatShell(pack, p2, color=False, open_fn=opened_p2.append, default_backend="rk4")
+            with redirect_stdout(StringIO()):
+                keep_run, out_run = sh2.handle_choice("run")
+            self.assertTrue(keep_run)
+            self.assertIn("一键离线闭环全部通过 PASS", out_run)
+            self.assertTrue((p2 / "单机IDS交付表.xlsx").is_file())
+            self.assertTrue((p2 / "eids_export.sqlite").is_file())
+            self.assertTrue((p2 / "preview.html").is_file())
+
+            # Terminal completion state: hides [run], bare Enter does NOT loop [8], and [o] numbered menu picks [5] model.mo
+            done_menu = sh2.render_menu()
+            self.assertIn("全部验证与交付已完成", done_menu)
+            self.assertNotIn("[run] 一键闭环", done_menu)
+            keep_enter, out_enter = sh2.handle_choice("")
+            self.assertTrue(keep_enter)
+            self.assertIn("无需重复执行", out_enter)
+            self.assertNotIn("judge=", out_enter)
+            sh2.input_fn = lambda _p: "5"
+            buf_o = StringIO()
+            with redirect_stdout(buf_o):
+                keep_o2, _ = sh2.handle_choice("o")
+            self.assertTrue(keep_o2)
+            self.assertIn("OMEdit", buf_o.getvalue())
+            self.assertEqual(opened_p2[-1].name, "model.mo")
+
+            # Help cheat sheet (`h`) & `cls` work cleanly off-TTY
+            keep_h, out_h = sh2.handle_choice("h")
+            self.assertTrue(keep_h)
+            self.assertIn("快捷命令速查表", out_h)
+            self.assertIn("7 omc", out_h)
+            keep_cls, out_cls = sh2.handle_choice("cls")
+            self.assertTrue(keep_cls)
+            self.assertIn("全部验证与交付已完成", out_cls)
+
+            # 4) V14-aligned OMC-default contract: when default_backend="omc", an rk4 judge.json MUST NOT mark step 5 done
+            sh_omc = MultirotorChatShell(pack, p2, color=False, default_backend="omc")
+            omc_menu = sh_omc.render_menu()
+            self.assertIn("[● 5.待OMC终验]", omc_menu)
+            self.assertIn("已完成 RK4 快速预演", omc_menu)
+            self.assertIn("[ 7] [★推荐 · 免费 · 直接回车] 运行本机 OpenModelica", omc_menu)
+
+            # 5) Explicit step [c] confirm + assemble model.mo works standalone
+            p_c = root / "uav_step_c"
+            pack.new_project(p_c)
+            sh_c = MultirotorChatShell(pack, p_c, color=False, default_backend="rk4")
+            with redirect_stdout(StringIO()):
+                keep_c, out_c = sh_c.handle_choice("c")
+            self.assertTrue(keep_c)
+            self.assertIn("已锁定确认并装配 model.mo", out_c)
+            self.assertTrue((p_c / "model.mo").is_file())
+            self.assertIn("[✓ 4.确认&.mo]", sh_c.render_step_footer())
+
+            # 6) Cross-step safety guard: conflicting 4S kit + 6S battery MUST be blocked by auto-preflight when typing "7"
+            p3 = root / "uav_conflict_cross"
+            pack.new_project(p3)
+            bad_spec = dict(default_spec_values(cat), kit_id="kit_4s_10in_light", battery_id="tattu_plus_6s_10000mah_25c")
+            write_spec_xlsx(p3 / SPEC_XLSX_FILENAME, bad_spec, catalog=cat)
+            sh3 = MultirotorChatShell(pack, p3, color=False, default_backend="rk4")
+            with redirect_stdout(StringIO()):
+                keep_bad, out_bad = sh3.handle_choice("7")
+            self.assertTrue(keep_bad)
+            self.assertIn("快筛被拦截", out_bad)
+            self.assertIn("EIDS-03-VOLT", out_bad)
+            self.assertFalse((p3 / "model.sysml").is_file())
+
+    def test_24_uav_fail_one_click_llm_blank_b_wizard_and_studio_handoff(self) -> None:
+        """Verify FAIL two-path guidance, one-confirm [11] auto-authorize, [3]/[4] Studio handoff, and blank-B wizard."""
+        from unittest import mock
+        from packs.bootstrap import create_default_registry
+        from packs.multirotor_uav.spec_io import blank_b_section_spec_values, read_spec_file_detailed
+        import v15_chat
+
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+        with tempfile.TemporaryDirectory(prefix="v15_uav_ux5_") as td:
+            root = Path(td)
+
+            # 1) [3] preflight PASS & [4] build-sysml cards clearly bridge to writable Studio [s]
+            p_std = root / "uav_handoff_std"
+            pack.new_project(p_std)
+            sh_std = MultirotorChatShell(pack, p_std, color=False, default_backend="rk4")
+            keep2, out2 = sh_std.handle_choice("2")
+            self.assertTrue(keep2)
+            self.assertIn("read_spec -> ok", out2)
+            keep3, out3 = sh_std.handle_choice("3")
+            self.assertTrue(keep3)
+            self.assertIn("model.sysml", out3)
+            self.assertIn("[s]", out3)
+            self.assertIn("可修改网页 Studio", out3)
+            with redirect_stdout(StringIO()):
+                keep4, out4 = sh_std.handle_choice("4")
+            self.assertTrue(keep4)
+            self.assertIn("可修改网页 Studio", out4)
+            self.assertIn("[s]", out4)
+
+            # 2) Simulation FAIL promotes Path 1 ([11] one-click LLM repair) & Path 2 ([5]/[s] free),
+            #    while bare Enter NEVER silently triggers paid [11]
+            p_fail = root / "uav_fail_oneclick"
+            pack.new_project(p_fail, spec_overrides=dict(cat.demo_cases["demo_dynamic_trap_4s_x4"]))
+            sh_fail = MultirotorChatShell(pack, p_fail, color=False, default_backend="rk4")
+            with redirect_stdout(StringIO()):
+                keep7, out7 = sh_fail.handle_choice("7")
+            self.assertTrue(keep7)
+            self.assertIn("FAIL", out7)
+            self.assertIn("推荐路径 1", out7)
+            self.assertIn("[11]", out7)
+            self.assertIn("路径 2", out7)
+            self.assertIn("[5]", out7)
+            self.assertIn("[s]", out7)
+
+            fail_footer = sh_fail.render_step_footer()
+            self.assertLessEqual(len(fail_footer.splitlines()), 7)
+            self.assertIn("推荐路径 1", fail_footer)
+            self.assertIn("[11]", fail_footer)
+            self.assertIn("路径 2", fail_footer)
+
+            # Bare Enter runs free [8] diagnose (NOT paid [11])
+            keep_ent, out_ent = sh_fail.handle_choice("")
+            self.assertTrue(keep_ent)
+            self.assertIn("[8] judge=FAIL", out_ent)
+            self.assertIn("推荐路径 1", out_ent)
+            self.assertFalse((p_fail / "budget_policy.json").exists())
+
+            # 3) One-confirm [11]: empty Enter cancels with $0 and creates NO budget policy
+            sh_omc_fail = MultirotorChatShell(pack, p_fail, color=False, default_backend="omc", input_fn=lambda _p: "")
+            with redirect_stdout(StringIO()):
+                keep_c11, out_c11 = sh_omc_fail.handle_choice("11")
+            self.assertTrue(keep_c11)
+            self.assertIn("已取消付费调用", out_c11)
+            self.assertFalse((p_fail / "budget_policy.json").exists())
+
+            # One-confirm [11] with "y": ONLY 1 prompt, auto-writes budget_policy.json (US$5.00 / 20 req),
+            # calls auto-design --backend omc directly, and formats a rich result card (0 real API calls)
+            prompts_seen: list[str] = []
+            cli_calls: list[tuple[str, list[str]]] = []
+            orig_dispatch = pack.dispatch_cli
+
+            def _spy_dispatch(cmd: str, argv: list[str], *, project_dir: Path | None = None) -> int:
+                cli_calls.append((cmd, list(argv)))
+                if cmd == "authorize":
+                    return orig_dispatch(cmd, argv, project_dir=project_dir)
+                if cmd == "auto-design":
+                    target_dir = Path(project_dir or argv[0])
+                    (target_dir / "m3_design_trace.json").write_text(
+                        json.dumps(
+                            {
+                                "mode": "repair_only",
+                                "status": "PASS",
+                                "version_id": "v2",
+                                "llm_calls": 2,
+                                "repair_rounds_used": 1,
+                                "sim_runs": 2,
+                                "total_cost_usd": "0.023400",
+                                "final_config": {
+                                    "rotor_config": "X4",
+                                    "kit_id": "kit_6s_18in_heavy",
+                                    "battery_id": "tattu_plus_6s_10000mah_25c",
+                                    "cruise_speed_mps": 9.0,
+                                    "m_total_kg": 4.982,
+                                },
+                                "last_crosscheck": {"crosscheck_status": "AGREED"},
+                                "message": "第 1 轮修复翻绿 PASS",
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                    (target_dir / "judge.json").write_text(
+                        json.dumps(
+                            {
+                                "verdict": "PASS",
+                                "backend": "omc",
+                                "requirements": {f"R{i}": {"status": "PASS"} for i in range(1, 9)},
+                                "metrics_by_key": {
+                                    "propulsion.twr": 2.42,
+                                    "battery.soc_end": 0.415,
+                                    "battery.v_cell_min": 3.682,
+                                },
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                    return 0
+                return orig_dispatch(cmd, argv, project_dir=project_dir)
+
+            def _single_yes(prompt: str) -> str:
+                prompts_seen.append(prompt)
+                return "y"
+
+            sh_omc_fail.input_fn = _single_yes
+            with mock.patch.object(pack, "dispatch_cli", side_effect=_spy_dispatch):
+                with redirect_stdout(StringIO()):
+                    keep_11, out_11 = sh_omc_fail.handle_choice("11")
+            self.assertTrue(keep_11)
+            self.assertEqual(len(prompts_seen), 1, f"[11] should ask only 1 confirmation prompt, got: {prompts_seen}")
+            self.assertEqual([c[0] for c in cli_calls], ["authorize", "auto-design"])
+            self.assertIn("--max-cost", cli_calls[0][1])
+            self.assertIn("5.00", cli_calls[0][1])
+            self.assertIn("--max-requests", cli_calls[0][1])
+            self.assertIn("20", cli_calls[0][1])
+            self.assertEqual(cli_calls[1][1], [str(p_fail.resolve()), "--backend", "omc"])
+            pol = json.loads((p_fail / "budget_policy.json").read_text(encoding="utf-8"))
+            self.assertEqual(pol["max_cost_usd"], "5.00")
+            self.assertEqual(int(pol["max_requests"]), 20)
+            self.assertIn("kit_6s_18in_heavy", out_11)
+            self.assertIn("修复轮数 1 轮", out_11)
+            self.assertIn("真 OpenModelica PASS 8/8 项 PASS", out_11)
+            self.assertIn("US$0.023400", out_11)
+
+            # 4) Excel guidance banners distinguish B-section blank vs prefilled draft without breaking read_spec
+            blank_vals = blank_b_section_spec_values(cat)
+            self.assertEqual(blank_vals["kit_id"], "")
+            self.assertEqual(default_spec_values(cat)["kit_id"], "kit_4s_10in_light")
+            wb_check = load_workbook(p_std / SPEC_XLSX_FILENAME, data_only=True)
+            try:
+                ws_g = wb_check["12格任务简表"]
+                sheet_text = "\n".join(
+                    str(c) for row in ws_g.iter_rows(values_only=True) for c in row if c is not None
+                )
+                self.assertIn("全部留空 = 交由 LLM 从零自由选型配机", sheet_text)
+                self.assertIn("填满 = 按你的初始草图先做离线验证", sheet_text)
+            finally:
+                wb_check.close()
+
+            # 5) v15 chat [n] wizard on multirotor_uav: [1] all-blank, [2] blank-B, [3]/Enter prefilled draft
+            reg = create_default_registry()
+            handed: list[tuple[str, str]] = []
+            proj_root = root / "chat_projects"
+            proj_root.mkdir()
+            v15_shell = v15_chat.V15ChatShell(
+                registry=reg,
+                projects_root=proj_root,
+                handoff_fn=lambda pk, pd: (handed.append((pk.domain_id, pd.name)) or 0),
+                color=False,
+            )
+            v15_shell.selected_domain_id = "multirotor_uav"
+
+            # Choice [1]: completely blank Section A + Section B
+            wiz_empty = iter(["uav_all_blank", "1"])
+            v15_shell.input_fn = lambda _p: next(wiz_empty)
+            buf_w0 = StringIO()
+            with redirect_stdout(buf_w0):
+                keep_w0, out_w0 = v15_shell.handle_line("n")
+            self.assertTrue(keep_w0)
+            self.assertIn("全新空白简表", buf_w0.getvalue())
+            self.assertIn("A+B 全留空", out_w0)
+            self.assertEqual(handed[-1], ("multirotor_uav", "uav_all_blank"))
+            p_empty = proj_root / "uav_all_blank"
+            _norm_e, errs_e, _w_e, filled_e, pres_e = read_spec_file_detailed(p_empty / SPEC_XLSX_FILENAME, catalog=cat)
+            self.assertEqual(filled_e, 0)
+            self.assertTrue(pres_e["a_section_incomplete"])
+            self.assertGreater(len(errs_e), 0)
+            self.assertTrue(any("A 区必填任务字段尚未填写" in e for e in errs_e))
+
+            # Choice [2]: default Section A + blank Section B for LLM from-scratch selection
+            wiz_blank = iter(["uav_blank_llm", "2"])
+            v15_shell.input_fn = lambda _p: next(wiz_blank)
+            buf_w1 = StringIO()
+            with redirect_stdout(buf_w1):
+                keep_w1, out_w1 = v15_shell.handle_line("n")
+            self.assertTrue(keep_w1)
+            self.assertIn("B 区留空", buf_w1.getvalue())
+            self.assertIn("B 区留空", out_w1)
+            self.assertEqual(handed[-1], ("multirotor_uav", "uav_blank_llm"))
+
+            p_blank = proj_root / "uav_blank_llm"
+            _norm_b, errs_b, _w_b, filled_b, pres_b = read_spec_file_detailed(p_blank / SPEC_XLSX_FILENAME, catalog=cat)
+            self.assertEqual(errs_b, [])
+            self.assertEqual(filled_b, 8)
+            self.assertTrue(pres_b["b_section_unspecified"])
+
+            # Verify blank-B project flows smoothly in MultirotorChatShell: [2] -> [3] PASS -> ready_for_llm_selection,
+            # and bare Enter does NOT silently trigger paid [11]
+            sh_blank = MultirotorChatShell(pack, p_blank, color=False, default_backend="rk4")
+            sh_blank.handle_choice("2")
+            keep_pf_b, out_pf_b = sh_blank.handle_choice("3")
+            self.assertTrue(keep_pf_b)
+            self.assertIn("全菜单可行域快筛通过", out_pf_b)
+            self.assertIn("[11]", out_pf_b)
+            keep_ent_b, out_ent_b = sh_blank.handle_choice("")
+            self.assertTrue(keep_ent_b)
+            self.assertIn("空回车绝不会静默触发付费调用", out_ent_b)
+
+            # Choice "" (default Enter) & "3": backward-compatible prefilled draft (12/12 fields)
+            wiz_def = iter(["uav_prefilled_default", ""])
+            v15_shell.input_fn = lambda _p: next(wiz_def)
+            with redirect_stdout(StringIO()):
+                keep_w2, out_w2 = v15_shell.handle_line("n")
+            self.assertTrue(keep_w2)
+            self.assertIn("预填完整初始草图", out_w2)
+            p_def = proj_root / "uav_prefilled_default"
+            _norm_d, errs_d, _w_d, filled_d, pres_d = read_spec_file_detailed(p_def / SPEC_XLSX_FILENAME, catalog=cat)
+            self.assertEqual(errs_d, [])
+            self.assertEqual(filled_d, 12)
+            self.assertFalse(pres_d["b_section_unspecified"])
+
+    def test_25_all_blank_guard_official_393216_budget_and_interactive_propose_studio(self) -> None:
+        """Verify: (1) all-blank Excel & strict A-section guard; (2) 393216 max output tokens & USD/req-only budget; (3) B-blank [11] Stage-1 propose + auto Studio without auto confirm/mo/sim."""
+        from unittest import mock
+        from mbse_core.runtime.budget import (
+            BudgetPolicy,
+            DEFAULT_MAX_INPUT_TOKENS_PER_REQ,
+            DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ,
+            inspect_budget,
+        )
+        from mbse_core.runtime.llm_client import (
+            DEFAULT_MAX_TOKENS,
+            LlmTransportResponse,
+            OpenAICompatibleLlmClient,
+        )
+        from packs.multirotor_uav.interactive_propose import (
+            PROPOSE_TRACE_FILENAME,
+            SPEC_BACKUP_FILENAME,
+            run_uav_llm_interactive_propose,
+        )
+        from packs.multirotor_uav.spec_io import (
+            A_SECTION_REQUIRED_KEYS,
+            TASK_TEXT_FILENAME,
+            blank_all_spec_values,
+            load_spec_record,
+            read_spec_file_detailed,
+        )
+        import v15_chat
+
+        pack = MultirotorUavPack()
+        cat = load_catalog()
+        reg = create_default_registry()
+
+        # ------------------------------------------------------------------
+        # Part 1: All-blank [n] option [1] & strict A-section validation
+        # ------------------------------------------------------------------
+        with tempfile.TemporaryDirectory(prefix="v15_uav_fix3_") as td:
+            root = Path(td)
+            proj_root = root / "projects"
+            proj_root.mkdir()
+            v15_shell = v15_chat.V15ChatShell(
+                registry=reg,
+                projects_root=proj_root,
+                handoff_fn=lambda _pk, _pd: 0,
+                color=False,
+            )
+            v15_shell.selected_domain_id = "multirotor_uav"
+            wiz1 = iter(["blank_from_zero", "1"])
+            v15_shell.input_fn = lambda _p: next(wiz1)
+            with redirect_stdout(StringIO()):
+                keep_n1, _out_n1 = v15_shell.handle_line("n")
+            self.assertTrue(keep_n1)
+
+            p_zero = proj_root / "blank_from_zero"
+            self.assertTrue((p_zero / SPEC_XLSX_FILENAME).is_file())
+            self.assertTrue((p_zero / TASK_TEXT_FILENAME).is_file())
+            self.assertIn("选填", (p_zero / TASK_TEXT_FILENAME).read_text(encoding="utf-8"))
+
+            # Verify ALL 12 value cells in Excel are blank and notes retain examples & hard floors
+            wb_z = load_workbook(p_zero / SPEC_XLSX_FILENAME, data_only=True)
+            try:
+                ws_z = wb_z["12格任务简表"]
+                field_rows = [r for r in ws_z.iter_rows(min_row=2, values_only=True) if r and r[1] in blank_all_spec_values()]
+                self.assertEqual(len(field_rows), 12)
+                for row in field_rows:
+                    self.assertIsNone(row[3], f"Expected blank value cell for {row[1]}, got {row[3]!r}")
+                    self.assertIn("示例参考", str(row[5] or ""))
+            finally:
+                wb_z.close()
+
+            # [2] read_spec MUST reject empty Section A without silently backfilling defaults or writing spec_record.json
+            sh_zero = MultirotorChatShell(pack, p_zero, color=False, default_backend="rk4")
+            keep_r0, out_r0 = sh_zero.handle_choice("2")
+            self.assertTrue(keep_r0)
+            self.assertIn("✗ [2] read_spec -> error", out_r0)
+            self.assertIn("A 区必填任务字段尚未填写", out_r0)
+            self.assertIn("o 4", out_r0)
+            self.assertFalse((p_zero / "spec_record.json").exists())
+
+            # Direct [11] on all-blank Excel also intercepts cleanly BEFORE any paid prompt (0 prompts, 0 budget)
+            paid_prompts: list[str] = []
+            sh_zero.input_fn = lambda p: (paid_prompts.append(p) or "y")
+            keep_11_z, out_11_z = sh_zero.handle_choice("11")
+            self.assertTrue(keep_11_z)
+            self.assertEqual(paid_prompts, [])
+            self.assertIn("A 区必填任务字段尚未填写", out_11_z)
+            self.assertFalse((p_zero / "budget_policy.json").exists())
+
+            # Partial A-section (missing cruise_alt_m & min_twr) is also rejected without silent backfill
+            partial_vals = blank_all_spec_values()
+            partial_vals.update({
+                "payload_mass_kg": 0.5,
+                "range_oneway_m": 800.0,
+                "target_hover_s": 120.0,
+                "min_soc_end": 0.20,
+                "v_cutoff_cell_v": 3.50,
+            })
+            write_spec_xlsx(p_zero / SPEC_XLSX_FILENAME, partial_vals, catalog=cat)
+            sr_part = pack.read_spec(p_zero)
+            self.assertEqual(sr_part.status, "error")
+            self.assertTrue(any("cruise_alt_m" in w and "min_twr" in w for w in sr_part.warnings))
+            self.assertFalse(any("cruise_speed_mps" in w and "共缺 3 项" in w for w in sr_part.warnings))
+
+            # Filling all 7 required A-section fields while leaving cruise_speed_mps & B-section blank SUCCEEDS!
+            a7_vals = blank_all_spec_values()
+            a7_vals.update({
+                "payload_mass_kg": 0.5,
+                "range_oneway_m": 800.0,
+                "cruise_alt_m": 35.0,
+                "target_hover_s": 120.0,
+                "min_twr": 2.0,
+                "min_soc_end": 0.20,
+                "v_cutoff_cell_v": 3.50,
+            })
+            write_spec_xlsx(p_zero / SPEC_XLSX_FILENAME, a7_vals, catalog=cat)
+            sr_ok7 = pack.read_spec(p_zero)
+            self.assertEqual(sr_ok7.status, "ok", sr_ok7.warnings)
+            self.assertEqual(sr_ok7.filled_fields, len(A_SECTION_REQUIRED_KEYS))
+            rec7 = load_spec_record(p_zero)
+            assert rec7 is not None
+            self.assertTrue(rec7["b_section_unspecified"])
+            self.assertTrue(rec7["cruise_speed_unspecified"])
+            # Template '#' comment lines in 任务需求.txt are ignored cleanly
+            self.assertEqual(rec7["need"], "")
+
+            # Direct dict validate_and_normalize_spec stays backward compatible (require_a_section=False default)
+            norm_compat, errs_compat, _ = validate_and_normalize_spec({"payload_mass_kg": 0.6}, catalog=cat)
+            self.assertEqual(errs_compat, [])
+            self.assertEqual(norm_compat["payload_mass_kg"], 0.6)
+
+            # ------------------------------------------------------------------
+            # Part 2: Official max_output_tokens = 393216 & USD/req-only budget
+            # ------------------------------------------------------------------
+            self.assertEqual(DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ, 393216)
+            self.assertEqual(DEFAULT_MAX_TOKENS, 393216)
+            self.assertEqual(DEFAULT_MAX_INPUT_TOKENS_PER_REQ, 1_000_000)
+
+            from datetime import datetime, timedelta, timezone
+            now_utc = datetime.now(timezone.utc)
+            default_bp = BudgetPolicy(
+                budget_id="bgt-def-tok",
+                project_name="x",
+                model="deepseek-flash",
+                start_utc=(now_utc - timedelta(minutes=1)).isoformat(),
+                stop_utc=(now_utc + timedelta(hours=1)).isoformat(),
+                approval_note="test",
+            )
+            self.assertEqual(default_bp.max_output_tokens_per_req, 393216)
+            self.assertEqual(default_bp.max_input_tokens_per_req, 1_000_000)
+
+            # Manual [10] authorize sets 393216 / 1_000_000 and only asks USD + requests + note
+            p_bgt = root / "uav_manual_bgt"
+            pack.new_project(p_bgt)
+            manual_prompts: list[str] = []
+            manual_answers = iter(["authorize", "3.00", "15", "manual_test_note"])
+            sh_bgt = MultirotorChatShell(
+                pack,
+                p_bgt,
+                color=False,
+                default_backend="rk4",
+                input_fn=lambda p: (manual_prompts.append(p) or next(manual_answers)),
+            )
+            with redirect_stdout(StringIO()):
+                keep_10, out_10 = sh_bgt.handle_choice("10")
+            self.assertTrue(keep_10)
+            self.assertIn("393216", out_10)
+            self.assertIn("仅以金额与次数为护栏", out_10)
+            self.assertFalse(any("token" in p.lower() for p in manual_prompts))
+            pol_manual = json.loads((p_bgt / "budget_policy.json").read_text(encoding="utf-8"))
+            self.assertEqual(int(pol_manual["max_output_tokens_per_req"]), 393216)
+            self.assertEqual(int(pol_manual["max_input_tokens_per_req"]), 1_000_000)
+            insp_manual = inspect_budget(p_bgt, auto_release_unsent=False)
+            self.assertEqual(insp_manual.max_output_tokens_per_req, 393216)
+            self.assertIn("输出 Token 按官方最大 393216 放开", sh_bgt.render_menu())
+
+            # Legacy low-token policy (e.g. 8192) is cleanly caught before calling LLM
+            pol_manual["max_output_tokens_per_req"] = 8192
+            (p_bgt / "budget_policy.json").write_text(json.dumps(pol_manual, ensure_ascii=False), encoding="utf-8")
+            keep_low, out_low = sh_bgt.handle_choice("11")
+            self.assertTrue(keep_low)
+            self.assertIn("8192", out_low)
+            self.assertIn("393216", out_low)
+
+            # ------------------------------------------------------------------
+            # Part 3: B-blank [11] -> Stage-1 propose + Excel update + auto Studio (NO confirm/mo/judge!)
+            # ------------------------------------------------------------------
+            seen_payloads: list[dict[str, Any]] = []
+
+            def _mock_propose_transport(url, headers, payload, idle_t, wall_t, conn_t):
+                seen_payloads.append(dict(payload))
+                self.assertEqual(payload["max_tokens"], 393216)
+                reply_json = json.dumps(
+                    {
+                        "action": "apply_design_decision",
+                        "rotor_config": "X4",
+                        "kit_id": "kit_4s_10in_light",
+                        "battery_id": "gens_ace_4s_5000mah_45c",
+                        "cruise_speed_mps": 8.5,
+                        "rationale": "0.5 kg 载荷与 800 m 航程优先选用轻量化 4S 10 寸 X4 + 5000mAh，兼顾总重与裕度。",
+                    },
+                    ensure_ascii=False,
+                )
+                sse = [
+                    "data: "
+                    + json.dumps(
+                        {"choices": [{"index": 0, "delta": {"content": reply_json}, "finish_reason": "stop"}]},
+                        ensure_ascii=False,
+                    )
+                    + "\n\n",
+                    "data: "
+                    + json.dumps(
+                        {
+                            "choices": [],
+                            "usage": {
+                                "prompt_tokens": 1600,
+                                "completion_tokens": 350,
+                                "total_tokens": 1950,
+                                "completion_tokens_details": {"reasoning_tokens": 200},
+                            },
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n\n",
+                    "data: [DONE]\n\n",
+                ]
+                return LlmTransportResponse(http_status=200, sse_chunks=sse)
+
+            mock_client = OpenAICompatibleLlmClient(transport=_mock_propose_transport)
+            opened_urls: list[str] = []
+            confirm_prompts_11: list[str] = []
+            sh_prop = MultirotorChatShell(
+                pack,
+                p_zero,
+                color=False,
+                default_backend="rk4",
+                input_fn=lambda p: (confirm_prompts_11.append(p) or "y"),
+                llm_client=mock_client,
+                browser_open_fn=opened_urls.append,
+            )
+            # Run [3] preflight PASS first -> ready_for_llm_selection
+            keep_p3, _out_p3 = sh_prop.handle_choice("3")
+            self.assertTrue(keep_p3)
+            self.assertEqual(sh_prop._inspect_state().stage, "ready_for_llm_selection")
+
+            try:
+                buf_p11 = StringIO()
+                with redirect_stdout(buf_p11):
+                    keep_p11, out_p11 = sh_prop.handle_choice("11")
+                self.assertTrue(keep_p11)
+                self.assertEqual(len(confirm_prompts_11), 1)
+                self.assertEqual(len(seen_payloads), 1)
+                self.assertEqual(seen_payloads[0]["max_tokens"], 393216)
+
+                # Confirmation prompt clearly states 393216 token policy & Stage-1 propose behavior
+                self.assertIn("393216", buf_p11.getvalue())
+                self.assertIn("仅以金额与次数为护栏", buf_p11.getvalue())
+                self.assertIn("propose", buf_p11.getvalue())
+                self.assertIn("11 auto", buf_p11.getvalue())
+
+                # Auto-authorized policy has max_output_tokens = 393216
+                pol_auto = json.loads((p_zero / "budget_policy.json").read_text(encoding="utf-8"))
+                self.assertEqual(int(pol_auto["max_output_tokens_per_req"]), 393216)
+                self.assertEqual(int(pol_auto["max_input_tokens_per_req"]), 1_000_000)
+
+                # Canonical model.sysml + v1 snapshot + updated Excel + backup + propose trace exist
+                self.assertTrue((p_zero / "model.sysml").is_file())
+                self.assertEqual(list_versions(p_zero), ["v1"])
+                self.assertTrue((p_zero / PROPOSE_TRACE_FILENAME).is_file())
+                self.assertTrue((p_zero / SPEC_BACKUP_FILENAME).is_file())
+
+                # Completed Excel matches LLM proposal (12/12 filled, B-section no longer blank)
+                norm_after, errs_after, _w_after, filled_after, pres_after = read_spec_file_detailed(
+                    p_zero / SPEC_XLSX_FILENAME,
+                    catalog=cat,
+                )
+                self.assertEqual(errs_after, [])
+                self.assertEqual(filled_after, 12)
+                self.assertFalse(pres_after["b_section_unspecified"])
+                self.assertEqual(norm_after["rotor_config"], "X4")
+                self.assertEqual(norm_after["kit_id"], "kit_4s_10in_light")
+                self.assertEqual(norm_after["battery_id"], "gens_ace_4s_5000mah_45c")
+                self.assertAlmostEqual(norm_after["cruise_speed_mps"], 8.5, places=2)
+
+                # CRITICAL: NO confirm_receipt.json, NO model.mo, NO manifest.json, NO judge.json, NO flight_profile.svg!
+                self.assertFalse((p_zero / "confirm_receipt.json").exists())
+                self.assertFalse((p_zero / "model.mo").exists())
+                self.assertFalse((p_zero / "manifest.json").exists())
+                self.assertFalse((p_zero / "judge.json").exists())
+                self.assertFalse((p_zero / "flight_profile.svg").exists())
+
+                # Studio auto-started in writable mode & reachable over local HTTP
+                self.assertIsNotNone(sh_prop.studio_server)
+                assert sh_prop.studio_server is not None
+                self.assertEqual(opened_urls, [sh_prop.studio_server.base_url])
+                code_st, state_json = _http_json(sh_prop.studio_server.base_url, "/api/state")
+                self.assertEqual(code_st, 200)
+                self.assertFalse(state_json.get("readonly", True))
+
+                # Result card displays complete B-section config, rationale, spend, URL, and [c]/[7] guidance
+                self.assertIn("kit_4s_10in_light", out_p11)
+                self.assertIn("gens_ace_4s_5000mah_45c", out_p11)
+                self.assertIn("静态推重比", out_p11)
+                self.assertIn("LLM 选型理由", out_p11)
+                self.assertIn(sh_prop.studio_server.base_url, out_p11)
+                self.assertIn("[c]", out_p11)
+                self.assertIn("[7]", out_p11)
+
+                # Shell state stops cleanly at needs_confirm_assemble (recommended_key = "c")
+                st_after_prop = sh_prop._inspect_state()
+                self.assertEqual(st_after_prop.stage, "needs_confirm_assemble")
+                self.assertEqual(st_after_prop.recommended_key, "c")
+
+                # Pressing Enter executes [c] confirm + assemble model.mo, then next Enter executes [7] simulation!
+                with redirect_stdout(StringIO()):
+                    keep_c, out_c = sh_prop.handle_choice("")
+                self.assertTrue(keep_c)
+                self.assertIn("已锁定确认并装配 model.mo", out_c)
+                self.assertTrue((p_zero / "confirm_receipt.json").is_file())
+                self.assertTrue((p_zero / "model.mo").is_file())
+
+                with redirect_stdout(StringIO()):
+                    keep_7, out_7 = sh_prop.handle_choice("")
+                self.assertTrue(keep_7)
+                self.assertIn("仿真完成", out_7)
+                self.assertTrue((p_zero / "judge.json").is_file())
+            finally:
+                sh_prop.stop_studio()
+            self.assertFalse((p_zero / ".studio.lock").exists())
+
+            # 0-API early stop in interactive_propose on provably infeasible task
+            p_infeas = root / "uav_propose_infeas"
+            pack.new_project(
+                p_infeas,
+                spec_overrides={
+                    "payload_mass_kg": 25.0,
+                    "rotor_config": "",
+                    "kit_id": "",
+                    "battery_id": "",
+                    "wheelbase_m": "",
+                    "cruise_speed_mps": "",
+                },
+            )
+            pack.read_spec(p_infeas)
+            called_infeas = {"n": 0}
+            client_never = OpenAICompatibleLlmClient(
+                transport=lambda *_a: (called_infeas.__setitem__("n", called_infeas["n"] + 1) or None)  # type: ignore[arg-type]
+            )
+            res_infeas = run_uav_llm_interactive_propose(p_infeas, llm_client=client_never)
+            self.assertEqual(res_infeas["status"], "EARLY_STOP_INFEASIBLE")
+            self.assertEqual(res_infeas["llm_calls"], 0)
+            self.assertEqual(called_infeas["n"], 0)
+            self.assertFalse((p_infeas / "model.sysml").exists())
+
+            # `11 auto` shortcut on B-blank still dispatches full `auto-design` when explicitly requested
+            p_auto_sc = root / "uav_blank_auto_shortcut"
+            pack.new_project(
+                p_auto_sc,
+                spec_overrides={
+                    "rotor_config": "",
+                    "kit_id": "",
+                    "battery_id": "",
+                    "wheelbase_m": "",
+                },
+            )
+            pack.read_spec(p_auto_sc)
+            auto_calls: list[tuple[str, list[str]]] = []
+            orig_disp = pack.dispatch_cli
+
+            def _spy_auto(cmd: str, argv: list[str], *, project_dir: Path | None = None) -> int:
+                auto_calls.append((cmd, list(argv)))
+                if cmd == "authorize":
+                    return orig_disp(cmd, argv, project_dir=project_dir)
+                return 0
+
+            sh_auto = MultirotorChatShell(
+                pack,
+                p_auto_sc,
+                color=False,
+                default_backend="rk4",
+                input_fn=lambda _p: "y",
+            )
+            with mock.patch.object(pack, "dispatch_cli", side_effect=_spy_auto):
+                with redirect_stdout(StringIO()):
+                    keep_a11, _out_a11 = sh_auto.handle_choice("11 auto")
+            self.assertTrue(keep_a11)
+            self.assertEqual([c[0] for c in auto_calls], ["authorize", "auto-design"])
+
+            # Headless graceful degradation when auto_open_browser=False: Studio runs without hanging
+            p_headless = root / "uav_propose_headless"
+            pack.new_project(
+                p_headless,
+                spec_overrides={
+                    "cruise_speed_mps": "",
+                    "rotor_config": "",
+                    "kit_id": "",
+                    "battery_id": "",
+                    "wheelbase_m": "",
+                },
+            )
+            pack.read_spec(p_headless)
+            sh_hl = MultirotorChatShell(
+                pack,
+                p_headless,
+                color=False,
+                default_backend="rk4",
+                input_fn=lambda _p: "y",
+                llm_client=mock_client,
+                auto_open_browser=False,
+            )
+            try:
+                with redirect_stdout(StringIO()):
+                    keep_hl, out_hl = sh_hl.handle_choice("11")
+                self.assertTrue(keep_hl)
+                self.assertIsNotNone(sh_hl.studio_server)
+                self.assertIn("跳过自动打开浏览器", out_hl)
+                self.assertTrue((p_headless / "model.sysml").is_file())
+                self.assertFalse((p_headless / "confirm_receipt.json").exists())
+                self.assertFalse((p_headless / "model.mo").exists())
+                self.assertFalse((p_headless / "judge.json").exists())
+            finally:
+                sh_hl.stop_studio()
+
+            # Locked cruise speed (8.0 m/s) rejects mock proposing 8.5 m/s cleanly (NO model.sysml, NO Studio)
+            p_locked_spd = root / "uav_propose_locked_spd"
+            pack.new_project(
+                p_locked_spd,
+                spec_overrides={
+                    "cruise_speed_mps": 8.0,
+                    "rotor_config": "",
+                    "kit_id": "",
+                    "battery_id": "",
+                    "wheelbase_m": "",
+                },
+            )
+            pack.read_spec(p_locked_spd)
+            sh_lk = MultirotorChatShell(
+                pack,
+                p_locked_spd,
+                color=False,
+                default_backend="rk4",
+                input_fn=lambda _p: "y",
+                llm_client=mock_client,
+                auto_open_browser=False,
+            )
+            with redirect_stdout(StringIO()):
+                keep_lk, out_lk = sh_lk.handle_choice("11")
+            self.assertTrue(keep_lk)
+            self.assertIn("INVALID_PROPOSAL", out_lk)
+            self.assertIn("FIXED_CRUISE_SPEED_VIOLATION", out_lk)
+            self.assertIsNone(sh_lk.studio_server)
+            self.assertFalse((p_locked_spd / "model.sysml").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

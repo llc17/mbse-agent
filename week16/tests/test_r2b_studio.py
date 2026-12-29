@@ -1092,6 +1092,61 @@ class TestR2bStudioEndToEnd(unittest.TestCase):
                 # Whitelist kept only `scenario` and stripped unsafe `omc_exe` / `work_dir` / `__dunder__`
                 self.assertEqual(captured_kwargs, [{"scenario": "hover_check"}])
 
+    def test_10_v15_studio_hidden_readonly_banner_and_bottom_source_drawer(self) -> None:
+        """Verify [hidden] beats .readonly-banner flex display and source viewer is a V14-aligned bottom bidirectional drawer."""
+        with tempfile.TemporaryDirectory(prefix="v15_r2b_ui_") as td:
+            proj = _create_uav_project(Path(td) / "uav_ui_check", judge_data=_PASSING_UAV_JUDGE)
+            with GenericStudioServer(proj, port=0, readonly=False) as srv:
+                c_st, st = _http_json(srv.base_url, "/api/state")
+                self.assertEqual(c_st, 200)
+                self.assertFalse(st["readonly"])
+                self.assertFalse(st["readonly_non_subset"])
+
+                c_html, _, html = _http_text(srv.base_url, "/")
+                c_css, _, css = _http_text(srv.base_url, "/style.css")
+                c_js, _, js = _http_text(srv.base_url, "/app.js")
+                self.assertEqual((c_html, c_css, c_js), (200, 200, 200))
+
+                # 1) Global [hidden] rule prevents display:flex elements (such as .readonly-banner) from showing when hidden
+                self.assertRegex(css, re.compile(r"\[hidden\]\s*\{[^}]*display\s*:\s*none\s*!important", re.S))
+                self.assertIn('id="readonly-banner" hidden', html)
+
+                # 2) Right pane keeps only 2 tabs (inspector + quality); source moved to independent collapsible bottom drawer
+                self.assertIn('data-rtab="inspector"', html)
+                self.assertIn('data-rtab="quality"', html)
+                self.assertNotIn('data-rtab="source"', html)
+                self.assertNotIn('id="rpanel-source"', html)
+                self.assertIn('class="source-drawer collapsed" id="source-pane"', html)
+                self.assertIn('id="btn-toggle-source"', html)
+                self.assertIn('id="source-status"', html)
+                self.assertIn('id="source-container"', html)
+                self.assertGreater(html.index('id="source-pane"'), html.index("</main>"))
+
+                # 3) Bidirectional source linkage hooks & valid JS syntax (zero external URLs)
+                for tok in (
+                    "setSourceDrawerExpanded",
+                    "highlightSourceRange",
+                    "findBestElementForLine",
+                    "parent_sysml_id",
+                    "btn-jump-source-line",
+                ):
+                    self.assertIn(tok, js)
+                self.assertNotRegex(html + css + js, re.compile(r"https?://", re.IGNORECASE))
+
+                proc = subprocess.run(
+                    ["node", "--check", str(WEEK16_DIR / "studio_assets" / "v15" / "app.js")],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            # Confirm readonly=True server still exposes readonly=True for banner display
+            with GenericStudioServer(proj, port=0, readonly=True) as ro_srv:
+                c_ro, st_ro = _http_json(ro_srv.base_url, "/api/state")
+                self.assertEqual(c_ro, 200)
+                self.assertTrue(st_ro["readonly"])
+
 
 if __name__ == "__main__":
     unittest.main()

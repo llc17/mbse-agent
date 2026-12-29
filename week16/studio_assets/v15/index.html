@@ -73,12 +73,11 @@
         </div>
       </section>
 
-      <!-- Right: Inspector / Scalar Editor / Judge & eIDS / Source -->
+      <!-- Right: Inspector / Scalar Editor / Judge & eIDS -->
       <aside class="pane pane-right">
         <div class="right-tabs" id="right-tabs">
           <button class="rtab active" data-rtab="inspector" type="button">详情与改数</button>
           <button class="rtab" data-rtab="quality" type="button">Judge / eIDS</button>
-          <button class="rtab" data-rtab="source" type="button">SysML 源码</button>
         </div>
 
         <div class="rpanel active" id="rpanel-inspector">
@@ -140,16 +139,24 @@
             <div id="elk-report-content" class="quality-body"></div>
           </div>
         </div>
-
-        <div class="rpanel" id="rpanel-source">
-          <div class="source-header">
-            <span>model.sysml</span>
-            <span class="mono muted" id="sha-label">-</span>
-          </div>
-          <div class="source-scroll" id="source-container"></div>
-        </div>
       </aside>
     </main>
+
+    <!-- Bottom: Collapsible model.sysml Source Drawer (V14-aligned bidirectional linkage) -->
+    <section class="source-drawer collapsed" id="source-pane" aria-label="SysML 源码抽屉">
+      <div class="source-drawer-header" id="source-drawer-header">
+        <div class="source-drawer-title">
+          <strong>model.sysml</strong>
+          <span class="source-drawer-hint">（唯一物理数值正本 · 点击任意行反向定位图元）</span>
+          <span class="source-status" id="source-status"></span>
+        </div>
+        <div class="source-drawer-actions">
+          <span class="mono source-sha" id="sha-label">-</span>
+          <button class="btn btn-sm source-toggle-btn" id="btn-toggle-source" type="button" aria-expanded="false">展开源码</button>
+        </div>
+      </div>
+      <div class="source-scroll" id="source-container"></div>
+    </section>
   </div>
 
   <!-- Toast Notification Host -->

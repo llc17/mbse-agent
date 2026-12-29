@@ -47,3 +47,12 @@ week7/mini_agent.py
 # V7 本地练习与复盘（保留不提交）
 week8/judge_practice.py
 week8/V7总结.md
+
+# 全局凭据与本地数据库兜底屏蔽
+.env.*
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.key
+

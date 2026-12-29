@@ -69,6 +69,10 @@
     eidsStatusPill: document.getElementById("eids-status-pill"),
     eidsContent: document.getElementById("eids-content"),
     elkReportContent: document.getElementById("elk-report-content"),
+    sourcePane: document.getElementById("source-pane"),
+    sourceDrawerHeader: document.getElementById("source-drawer-header"),
+    sourceStatus: document.getElementById("source-status"),
+    btnToggleSource: document.getElementById("btn-toggle-source"),
     shaLabel: document.getElementById("sha-label"),
     sourceContainer: document.getElementById("source-container"),
     toastHost: document.getElementById("toast-host"),
@@ -300,7 +304,7 @@
       }
 
       row.addEventListener("click", function () {
-        selectElement(node.sysml_id, true);
+        selectElement(node.sysml_id, { allowTabSwitch: true, from: "tree" });
       });
       frag.appendChild(row);
 
@@ -504,7 +508,7 @@
       if (!hit) return;
       const sid = hit.getAttribute("data-sysml-id");
       if (sid) {
-        selectElement(sid, false);
+        selectElement(sid, { allowTabSwitch: false, from: "svg" });
       }
     });
   }
@@ -568,7 +572,7 @@
           "<td>" + (row.locked ? ('<span class="badge badge-lock">🔒 ' + escapeHtml(row.lock_source || "locked") + "</span>") : "-") + "</td>" +
           '<td class="mono">L' + escapeHtml(row.start_line) + "</td>";
         tr.addEventListener("click", function () {
-          selectElement(row.sysml_id, false);
+          selectElement(row.sysml_id, { allowTabSwitch: false, from: "grid" });
         });
         frag.appendChild(tr);
       });
@@ -603,7 +607,7 @@
           '<td class="mono">' + escapeHtml(r.measured_value || "-") + "</td>" +
           '<td><span class="' + statusPillClass(r.verify_status) + '">' + escapeHtml(r.verify_status) + "</span></td>";
         tr.addEventListener("click", function () {
-          selectElement(r.sysml_id, false);
+          selectElement(r.sysml_id, { allowTabSwitch: false, from: "grid" });
         });
         rTbody.appendChild(tr);
       });
@@ -620,7 +624,77 @@
     }
   }
 
-  function selectElement(sysmlId, allowTabSwitch) {
+  function setActiveRightTab(target) {
+    if (!dom.rightTabs) return;
+    dom.rightTabs.querySelectorAll(".rtab").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.rtab === target);
+    });
+    document.querySelectorAll(".rpanel").forEach(function (p) {
+      p.classList.toggle("active", p.id === "rpanel-" + target);
+    });
+  }
+
+  function setSourceDrawerExpanded(expanded) {
+    if (!dom.sourcePane) return;
+    const isCollapsed = !expanded;
+    dom.sourcePane.classList.toggle("collapsed", isCollapsed);
+    if (dom.btnToggleSource) {
+      dom.btnToggleSource.textContent = isCollapsed ? "展开源码" : "折叠源码";
+      dom.btnToggleSource.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    }
+  }
+
+  function highlightSourceRange(startLine, endLine, autoExpandAndScroll) {
+    const s = Number(startLine || 0);
+    const e = Math.max(s, Number(endLine || s));
+    const lines = dom.sourceContainer.querySelectorAll(".code-line");
+    let firstHl = null;
+    lines.forEach(function (lineEl) {
+      const ln = Number(lineEl.dataset.line || 0);
+      const active = s > 0 && ln >= s && ln <= e;
+      lineEl.classList.toggle("hl", active);
+      if (active && !firstHl) firstHl = lineEl;
+    });
+    if (dom.sourceStatus) {
+      dom.sourceStatus.textContent = s > 0
+        ? ("· 已定位 L" + s + (e > s ? ("–L" + e) : ""))
+        : "";
+    }
+    if (autoExpandAndScroll && firstHl) {
+      setSourceDrawerExpanded(true);
+      window.requestAnimationFrame(function () {
+        firstHl.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+    }
+  }
+
+  function findBestElementForLine(lineNo) {
+    const idx = state.model && state.model.elements_index;
+    if (!idx || !Number.isFinite(lineNo) || lineNo < 1) return null;
+    let best = null;
+    let bestSpan = Infinity;
+    Object.values(idx).forEach(function (el) {
+      if (!el) return;
+      const s = Number(el.start_line || 0);
+      const e = Number(el.end_line || s);
+      if (s > 0 && e >= s && lineNo >= s && lineNo <= e) {
+        const span = (e - s) + (el.kind === "attribute" ? 0.1 : 0);
+        if (span < bestSpan) {
+          bestSpan = span;
+          best = el;
+        }
+      }
+    });
+    return best;
+  }
+
+  function selectElement(sysmlId, options) {
+    const opts = (typeof options === "object" && options !== null)
+      ? options
+      : { allowTabSwitch: Boolean(options), from: "tree" };
+    const allowTabSwitch = Boolean(opts.allowTabSwitch);
+    const fromSource = opts.from === "source";
+
     state.selectedSysmlId = sysmlId;
     const model = state.model;
     if (!model) return;
@@ -638,22 +712,40 @@
       }
     }
 
-    highlightSelectedEverywhere(sysmlId, true);
+    setActiveRightTab("inspector");
+    highlightSelectedEverywhere(sysmlId, !fromSource, fromSource);
     renderInspector();
   }
 
-  function highlightSelectedEverywhere(sysmlId, scrollSource) {
-    // 1. Tree highlight without selector interpolation
-    const treeRows = dom.treeContainer.querySelectorAll(".tree-row");
-    treeRows.forEach(function (r) {
-      const match = r.dataset.sysmlId === sysmlId;
-      r.classList.toggle("selected", match);
-    });
+  function highlightSelectedEverywhere(sysmlId, scrollSource, scrollTree) {
+    const el = state.model && state.model.elements_index ? state.model.elements_index[sysmlId] : null;
+    const canvasIds = [sysmlId];
+    if (el && el.parent_sysml_id) {
+      canvasIds.push(el.parent_sysml_id);
+    }
 
-    // 2. SVG highlight without selector interpolation
+    // 1. Tree highlight without selector interpolation (fallback to parent unit if attribute clicked)
+    const treeRows = dom.treeContainer.querySelectorAll(".tree-row");
+    let matchedTreeRow = null;
+    let hasExactTreeRow = false;
+    treeRows.forEach(function (r) {
+      if (r.dataset.sysmlId === sysmlId) hasExactTreeRow = true;
+    });
+    const treeTargetId = hasExactTreeRow ? sysmlId : (el && el.parent_sysml_id ? el.parent_sysml_id : sysmlId);
+    treeRows.forEach(function (r) {
+      const match = r.dataset.sysmlId === treeTargetId;
+      r.classList.toggle("selected", match);
+      if (match && !matchedTreeRow) matchedTreeRow = r;
+    });
+    if (scrollTree && matchedTreeRow) {
+      matchedTreeRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+
+    // 2. SVG highlight without selector interpolation (also highlights parent unit for attribute/port selections)
     const svgNodes = dom.stageHost.querySelectorAll(".v14-clickable");
     svgNodes.forEach(function (node) {
-      const match = node.getAttribute("data-sysml-id") === sysmlId;
+      const nid = node.getAttribute("data-sysml-id");
+      const match = canvasIds.indexOf(nid) !== -1;
       node.classList.toggle("v14-selected", match);
     });
 
@@ -663,21 +755,10 @@
       tr.classList.toggle("selected", tr.dataset.sysmlId === sysmlId);
     });
 
-    // 4. Source code line highlight
-    const el = state.model && state.model.elements_index ? state.model.elements_index[sysmlId] : null;
+    // 4. Bottom source drawer line highlight (auto-expands & scrolls when triggered from tree/canvas/grid)
     const startLine = el ? Number(el.start_line || 0) : 0;
     const endLine = el ? Number(el.end_line || startLine) : 0;
-    const lines = dom.sourceContainer.querySelectorAll(".code-line");
-    let firstHl = null;
-    lines.forEach(function (lineEl) {
-      const ln = Number(lineEl.dataset.line || 0);
-      const active = startLine > 0 && ln >= startLine && ln <= endLine;
-      lineEl.classList.toggle("hl", active);
-      if (active && !firstHl) firstHl = lineEl;
-    });
-    if (scrollSource && firstHl) {
-      firstHl.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
+    highlightSourceRange(startLine, endLine, Boolean(scrollSource));
   }
 
   function renderStudioActions() {
@@ -824,11 +905,17 @@
         '<div class="detail-kv">' +
         '<span class="detail-k">SysML ID</span><span class="mono">' + escapeHtml(el.sysml_id) + "</span>" +
         '<span class="detail-k">中文说明</span><span>' + escapeHtml(el.zh_name || el.doc || "-") + "</span>" +
-        '<span class="detail-k">源码行号</span><span class="mono">L' + escapeHtml(el.start_line) + " - L" + escapeHtml(el.end_line) + "</span>" +
+        '<span class="detail-k">源码行号</span><span><button type="button" class="btn-inline-link mono" id="btn-jump-source-line" title="展开并定位到底部源码对应行">L' + escapeHtml(el.start_line) + " - L" + escapeHtml(el.end_line) + " ↗</button></span>" +
         (el.constraint_expr ? ('<span class="detail-k">约束</span><span class="mono">' + escapeHtml(el.constraint_expr) + "</span>") : "") +
         (el.verify_status ? ('<span class="detail-k">验证状态</span><span><span class="' + statusPillClass(el.verify_status) + '">' + escapeHtml(el.verify_status) + "</span> " + escapeHtml(el.measured_value || "") + "</span>") : "") +
         (badgesHtml ? ('<span class="detail-k">标签</span><span>' + badgesHtml + "</span>") : "") +
         "</div>";
+      const jumpBtn = dom.selectedElementCard.querySelector("#btn-jump-source-line");
+      if (jumpBtn) {
+        jumpBtn.addEventListener("click", function () {
+          highlightSourceRange(el.start_line, el.end_line, true);
+        });
+      }
     }
 
     renderScalarEditor(el);
@@ -1191,14 +1278,35 @@
     dom.rightTabs.addEventListener("click", function (ev) {
       const btn = ev.target.closest(".rtab");
       if (!btn) return;
-      const target = btn.dataset.rtab;
-      dom.rightTabs.querySelectorAll(".rtab").forEach(function (b) {
-        b.classList.toggle("active", b === btn);
-      });
-      document.querySelectorAll(".rpanel").forEach(function (p) {
-        p.classList.toggle("active", p.id === "rpanel-" + target);
-      });
+      setActiveRightTab(btn.dataset.rtab);
     });
+
+    // Bottom collapsible source drawer toggle & reverse click-to-select linkage
+    if (dom.btnToggleSource && dom.sourcePane) {
+      dom.btnToggleSource.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        setSourceDrawerExpanded(dom.sourcePane.classList.contains("collapsed"));
+      });
+    }
+    if (dom.sourceDrawerHeader && dom.sourcePane) {
+      dom.sourceDrawerHeader.addEventListener("click", function () {
+        setSourceDrawerExpanded(dom.sourcePane.classList.contains("collapsed"));
+      });
+    }
+    if (dom.sourceContainer) {
+      dom.sourceContainer.addEventListener("click", function (ev) {
+        const lineEl = ev.target.closest(".code-line");
+        if (!lineEl || !state.model) return;
+        const ln = parseInt(lineEl.dataset.line || "0", 10);
+        if (!Number.isFinite(ln) || ln < 1) return;
+        const best = findBestElementForLine(ln);
+        if (best && best.sysml_id) {
+          selectElement(best.sysml_id, { allowTabSwitch: true, from: "source" });
+        } else {
+          highlightSourceRange(ln, ln, false);
+        }
+      });
+    }
 
     dom.btnZoomIn.addEventListener("click", function () {
       if (!state.activeTab || state.activeTab === "GridView") return;

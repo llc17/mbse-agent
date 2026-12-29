@@ -579,10 +579,45 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             legacy_dir = proj_root / "老爬楼车目录"
             legacy_dir.mkdir()
             (legacy_dir / "model.sysml").write_text("package Legacy { part def Chassis {} }\n", encoding="utf-8")
-            menu_txt = shell.render_menu()
-            self.assertIn("无人机联调01", menu_txt)
-            self.assertIn("老爬楼车目录", menu_txt)
-            self.assertIn("历史回退", menu_txt)
+
+            # Issue 1 & 2 regression:
+            # 1) Landing screen (before selecting a domain) must NOT leak projects from unselected domains
+            keep_back, landing_txt = shell.handle_line("b")
+            self.assertTrue(keep_back)
+            self.assertIn("请先选择领域", landing_txt)
+            self.assertNotIn("老爬楼车目录", landing_txt)
+            self.assertNotIn("无人机联调01", landing_txt)
+
+            # 2) Selecting a domain by number lists ONLY that domain's projects + guided [n] new project
+            domains_order = [d.domain_id for d in reg.list_domains()]
+            uav_idx = str(domains_order.index("uav_quadrotor") + 1)
+            car_idx = str(domains_order.index("stair_climber") + 1)
+            keep_uav, uav_menu = shell.handle_line(uav_idx)
+            self.assertTrue(keep_uav)
+            self.assertIn("无人机联调01", uav_menu)
+            self.assertNotIn("老爬楼车目录", uav_menu)
+            self.assertIn("[n]", uav_menu)
+
+            # 3) Guided zero-flag [n] inside selected domain creates project in that domain without --domain
+            shell.input_fn = lambda _p: "无人机向导新建02"
+            keep_guided, out_guided = shell.handle_line("n")
+            self.assertTrue(keep_guided)
+            self.assertIn("uav_quadrotor", out_guided)
+            self.assertEqual(handed[-1], ("uav_quadrotor", "无人机向导新建02"))
+
+            # 4) Switching to stair_climber domain or all-projects overview (`a`) shows legacy project with 历史回退
+            shell.handle_line("b")
+            keep_car, car_menu = shell.handle_line(car_idx)
+            self.assertTrue(keep_car)
+            self.assertIn("老爬楼车目录", car_menu)
+            self.assertIn("历史回退", car_menu)
+            self.assertNotIn("无人机联调01", car_menu)
+
+            keep_all, all_menu = shell.handle_line("a")
+            self.assertTrue(keep_all)
+            self.assertIn("无人机联调01", all_menu)
+            self.assertIn("老爬楼车目录", all_menu)
+            self.assertIn("历史回退", all_menu)
 
             keep2, out2 = shell.handle_line("use 老爬楼车目录")
             self.assertTrue(keep2)
@@ -593,6 +628,15 @@ class TestM1aRegistryPackAndCli(unittest.TestCase):
             self.assertTrue(keep_bad_dom)
             self.assertIn("缺少领域 ID", out_bad_dom)
             self.assertFalse((proj_root / "缺领域项目").exists())
+
+            # Color toggle and cls smoke on V15ChatShell
+            self.assertNotIn("\x1b[", shell.render_menu())
+            shell_c = v15_chat.V15ChatShell(registry=reg, projects_root=proj_root, handoff_fn=_capture_handoff, color=True)
+            self.assertIn("\x1b[", shell_c.render_menu())
+            shell.handle_line("b")
+            keep_cls, out_cls = shell.handle_line("cls")
+            self.assertTrue(keep_cls)
+            self.assertIn("请先选择领域", out_cls)
 
             keep3, _ = shell.handle_line("q")
             self.assertFalse(keep3)

@@ -39,6 +39,8 @@ BudgetStatus = Literal[
 SlotStatus = Literal["claimed", "finalized", "confirmed_unsent", "unresolved", "settled_conservative"]
 
 DEFAULT_BUDGET_FILENAME = "budget_policy.json"
+DEFAULT_MAX_INPUT_TOKENS_PER_REQ = 1_000_000
+DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ = 393216
 DEFAULT_RECORD_DIRS: tuple[str, ...] = (
     "budget_records/design",
     "budget_records/followup",
@@ -144,8 +146,8 @@ class BudgetPolicy:
     max_cost_usd: Decimal = Decimal("2.00")
     input_usd_per_m: Decimal = Decimal("0.30")
     output_usd_per_m: Decimal = Decimal("1.20")
-    max_input_tokens_per_req: int = 64000
-    max_output_tokens_per_req: int = 8192
+    max_input_tokens_per_req: int = DEFAULT_MAX_INPUT_TOKENS_PER_REQ
+    max_output_tokens_per_req: int = DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ
     timeout_s: float = 180.0
     status: str = "approved"
     bound_sysml_sha256: str = ""
@@ -179,8 +181,12 @@ class BudgetPolicy:
             max_cost_usd=_parse_decimal(data.get("max_cost_usd", "2.00"), "max_cost_usd"),
             input_usd_per_m=_parse_decimal(data.get("input_usd_per_m", "0.30"), "input_usd_per_m"),
             output_usd_per_m=_parse_decimal(data.get("output_usd_per_m", "1.20"), "output_usd_per_m"),
-            max_input_tokens_per_req=int(data.get("max_input_tokens_per_req", 64000)),
-            max_output_tokens_per_req=int(data.get("max_output_tokens_per_req", 8192)),
+            max_input_tokens_per_req=int(
+                data.get("max_input_tokens_per_req", DEFAULT_MAX_INPUT_TOKENS_PER_REQ)
+            ),
+            max_output_tokens_per_req=int(
+                data.get("max_output_tokens_per_req", DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ)
+            ),
             timeout_s=float(data.get("timeout_s", 180.0)),
             status=str(data.get("status") or "").strip(),
             bound_sysml_sha256=str(data.get("bound_sysml_sha256") or "").strip(),
@@ -230,6 +236,8 @@ class BudgetInspectResult:
     max_requests: int = 0
     max_repairs_per_action: int = 0
     max_cost_usd: Decimal = Decimal("0")
+    max_input_tokens_per_req: int = 0
+    max_output_tokens_per_req: int = 0
     requests_used: int = 0
     remaining_requests: int = 0
     repairs_by_action: dict[str, int] = field(default_factory=dict)
@@ -658,6 +666,8 @@ def inspect_budget(
             max_requests=loaded_policy.max_requests,
             max_repairs_per_action=loaded_policy.max_repairs_per_action,
             max_cost_usd=loaded_policy.max_cost_usd,
+            max_input_tokens_per_req=loaded_policy.max_input_tokens_per_req,
+            max_output_tokens_per_req=loaded_policy.max_output_tokens_per_req,
             requests_used=merged["requests_used"],
             remaining_requests=max(0, loaded_policy.max_requests - merged["requests_used"]),
             repairs_by_action=merged["repairs_by_action"],
@@ -687,6 +697,8 @@ def inspect_budget(
             max_requests=loaded_policy.max_requests,
             max_repairs_per_action=loaded_policy.max_repairs_per_action,
             max_cost_usd=loaded_policy.max_cost_usd,
+            max_input_tokens_per_req=loaded_policy.max_input_tokens_per_req,
+            max_output_tokens_per_req=loaded_policy.max_output_tokens_per_req,
             requests_used=merged["requests_used"],
             remaining_requests=remaining_requests,
             repairs_by_action=merged["repairs_by_action"],
@@ -711,6 +723,8 @@ def inspect_budget(
             max_requests=loaded_policy.max_requests,
             max_repairs_per_action=loaded_policy.max_repairs_per_action,
             max_cost_usd=loaded_policy.max_cost_usd,
+            max_input_tokens_per_req=loaded_policy.max_input_tokens_per_req,
+            max_output_tokens_per_req=loaded_policy.max_output_tokens_per_req,
             requests_used=merged["requests_used"],
             remaining_requests=remaining_requests,
             repairs_by_action=merged["repairs_by_action"],
@@ -734,6 +748,8 @@ def inspect_budget(
             max_requests=loaded_policy.max_requests,
             max_repairs_per_action=loaded_policy.max_repairs_per_action,
             max_cost_usd=loaded_policy.max_cost_usd,
+            max_input_tokens_per_req=loaded_policy.max_input_tokens_per_req,
+            max_output_tokens_per_req=loaded_policy.max_output_tokens_per_req,
             requests_used=merged["requests_used"],
             remaining_requests=remaining_requests,
             repairs_by_action=merged["repairs_by_action"],
@@ -759,6 +775,8 @@ def inspect_budget(
         max_requests=loaded_policy.max_requests,
         max_repairs_per_action=loaded_policy.max_repairs_per_action,
         max_cost_usd=loaded_policy.max_cost_usd,
+        max_input_tokens_per_req=loaded_policy.max_input_tokens_per_req,
+        max_output_tokens_per_req=loaded_policy.max_output_tokens_per_req,
         requests_used=merged["requests_used"],
         remaining_requests=remaining_requests,
         repairs_by_action=merged["repairs_by_action"],
@@ -1145,6 +1163,8 @@ __all__ = [
     "BudgetPolicy",
     "BudgetStatus",
     "DEFAULT_BUDGET_FILENAME",
+    "DEFAULT_MAX_INPUT_TOKENS_PER_REQ",
+    "DEFAULT_MAX_OUTPUT_TOKENS_PER_REQ",
     "DEFAULT_RECORD_DIRS",
     "SLOT_META_FILENAME",
     "SLOT_RECEIPT_FILENAME",

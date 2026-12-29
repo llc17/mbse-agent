@@ -1035,11 +1035,15 @@ class TestM3aValidatorClosedLoopAndIntegrations(unittest.TestCase):
             self.assertEqual(ev_data["summary"]["task_count"], 1)
             self.assertEqual(ev_data["summary"]["arms"]["v15_agent"]["tasks_passed"], 1)
 
-            # Chat shell menu includes options 10-12 and handles budget-status
+            # Chat shell compact menu folds non-current steps; expanded menu (`a` / show_all=True) includes [10]-[12]
             shell = MultirotorChatShell(pack, pdir, input_fn=lambda _p: "status")
-            self.assertIn("[10]", shell.render_menu())
-            self.assertIn("[11]", shell.render_menu())
-            self.assertIn("[12]", shell.render_menu())
+            compact_menu = shell.render_menu()
+            self.assertIn("★", compact_menu)
+            self.assertIn("已折叠", compact_menu)
+            full_menu = shell.render_menu(show_all=True)
+            self.assertIn("[10]", full_menu)
+            self.assertIn("[11]", full_menu)
+            self.assertIn("[12]", full_menu)
             with redirect_stdout(io.StringIO()):
                 keep, out_msg = shell.handle_choice("10")
             self.assertTrue(keep)

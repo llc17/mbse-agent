@@ -26,6 +26,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   height: 100%;
   width: 100%;
@@ -659,21 +663,90 @@ html, body {
   background: #f0fdf4;
 }
 
-.source-header {
+.source-drawer {
+  height: 230px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border-top: 2px solid #334155;
+}
+
+.source-drawer.collapsed {
+  height: 34px;
+}
+
+.source-drawer.collapsed .source-scroll {
+  display: none;
+}
+
+.source-drawer-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-soft);
+  gap: 10px;
+  height: 32px;
+  padding: 0 12px;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 12px;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.source-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.source-drawer-hint {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+
+.source-status {
+  color: #38bdf8;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.source-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.source-sha {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.source-toggle-btn {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+.source-toggle-btn:hover:not(:disabled) {
+  background: #475569;
 }
 
 .source-scroll {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   background: var(--code-bg);
   color: var(--code-fg);
-  border-radius: 5px;
-  padding: 8px 0;
+  padding: 6px 0;
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.5;
@@ -683,14 +756,20 @@ html, body {
   display: flex;
   padding: 0 10px;
   white-space: pre;
+  cursor: pointer;
+}
+
+.code-line:hover {
+  background: rgba(148, 163, 184, 0.14);
 }
 
 .code-line.hl {
-  background: rgba(250, 204, 21, 0.22);
+  background: rgba(56, 189, 248, 0.24);
+  box-shadow: inset 3px 0 0 #38bdf8;
 }
 
 .code-ln {
-  width: 38px;
+  width: 42px;
   color: #64748b;
   user-select: none;
   flex-shrink: 0;
@@ -698,9 +777,24 @@ html, body {
   padding-right: 10px;
 }
 
+.btn-inline-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.btn-inline-link:hover {
+  color: #1e40af;
+}
+
 .toast-host {
   position: fixed;
-  bottom: 16px;
+  bottom: 44px;
   right: 16px;
   display: flex;
   flex-direction: column;
